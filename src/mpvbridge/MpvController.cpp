@@ -9,6 +9,13 @@
 
 #include "ui/FilterListWidget.h"
 
+QString MpvController::propertyString(mpv_handle *handle, const char *name) {
+    char *s = mpv_get_property_string(handle, name);
+    QString result = s ? QString::fromUtf8(s) : QString();
+    mpv_free(s);
+    return result;
+}
+
 namespace {
 
 // N121 起播预适配：on_preloaded hook 内等待 GUI 线程完成窗口预适配的上限（毫秒）。
@@ -1051,10 +1058,7 @@ bool MpvController::setProperty(const QString &name, bool value) {
 }
 
 QString MpvController::propertyString(const QString &name) const {
-    char *s = mpv_get_property_string(m_mpv, name.toUtf8().constData());
-    QString result = s ? QString::fromUtf8(s) : QString();
-    mpv_free(s);
-    return result;
+    return propertyString(m_mpv, name.toUtf8().constData());
 }
 
 std::optional<QString> MpvController::propertyStringOpt(const QString &name) const {
@@ -1399,10 +1403,6 @@ void MpvController::handlePropertyChange(const mpv_event *event) {
         emit versionEcho(stringNode ? QString::fromUtf8(node->u.string) : QString(), stringNode);
         break;
     }
-    // N40：PropWidth / PropHeight 分支已随 observe 移除，视频尺寸改由
-    // publishVideoSize 统一取值发布；B18：PropMetadata / PropFileFormat /
-    // PropChapterList 分支已随 observe 移除，改由 handleFileLoaded 主动读
-    // （PropTrackList 自 N93 起重回观察，见上）
     default:
         break;
     }

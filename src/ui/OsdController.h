@@ -27,6 +27,7 @@ class OsdController : public QObject {
     void setMode(Mode mode);
     // 小窗期（N68）：消息照收照丢、不补显——被抑制的消息不排队、退出后不恢复
     void setSuppressed(bool suppressed);
+    void setVideoWidget(QWidget *videoWidget);
 
     void show(const QString &text); // 立即显示（overlay 形态的空串按"清除"处理）
     void queue(Priority priority, const QString &text); // 同事件循环内合并，取优先级最高一条

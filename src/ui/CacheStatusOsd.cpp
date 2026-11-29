@@ -103,6 +103,14 @@ void CacheStatusOsd::onRefreshTick() {
     refreshNow();
 }
 
+// N188：视频面替换后改指新面，尺寸即按新面重算
+void CacheStatusOsd::setVideoWidget(QWidget *videoWidget) {
+    if (m_videoWidget == videoWidget)
+        return;
+    m_videoWidget = videoWidget;
+    reposition();
+}
+
 // res 变了即按新 res 重发（\pos 的 y 依赖 res）；不重启延迟、不改活跃态，
 // 与 N113「尺寸变化不给提示续命」同款
 void CacheStatusOsd::reposition() {

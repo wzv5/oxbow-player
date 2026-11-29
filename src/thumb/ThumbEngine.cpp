@@ -6,6 +6,7 @@
 #include "streams/StreamRelay.h"
 #include "streams/StreamTransit.h"
 #include "thumb/ThumbEngine.h"
+#include "ui/VideoSurface.h"
 
 namespace {
 
@@ -16,7 +17,6 @@ constexpr double kSeekDebounceSecs = 1.0;
 // 高码率长 GOP 上一次 exact 要从关键帧逐帧解完整段（可达秒级），逐请求直发会把
 // 画面钉在"永远追不上光标"的状态；移动中只解一帧才是跟手的关键
 constexpr int kExactSeekDelayMs = 200;
-
 void setOptionOrIgnore(mpv_handle *handle, const char *name, const char *value) {
     mpv_set_option_string(handle, name, value);
 }
@@ -47,32 +47,37 @@ ThumbEngine::ThumbEngine(std::shared_ptr<StreamRelay> relay, QObject *parent)
     m_exactTimer->setSingleShot(true);
     m_exactTimer->setInterval(kExactSeekDelayMs);
     connect(m_exactTimer, &QTimer::timeout, this, [this] {
-        if (m_handle && m_lastSeek >= 0.0)
+        if (m_handle && m_loaded && m_lastSeek >= 0.0)
             seekAbsolute(m_lastSeek, /*exact=*/true);
     });
+    // pending 重问节拍：不设上限，定时器让引擎事件循环仍可处理 endSession / seekTo
+    m_attachTimer = new QTimer(this);
+    m_attachTimer->setSingleShot(true);
+    m_attachTimer->setInterval(kAttachRetryIntervalMs);
+    connect(m_attachTimer, &QTimer::timeout, this, [this] { beginAttach(); });
 }
 
 ThumbEngine::~ThumbEngine() { teardownCore(); }
 
-void ThumbEngine::startSession(quint64 seq, WId hostWid, const QString &path, double startTime) {
+void ThumbEngine::startSession(quint64 seq, VideoSurface *surface, WId nativeHandle, bool x11Egl,
+                               const QString &path, double startTime) {
     teardownCore(); // 防御：上会话的 endSession 未到先到的新会话
     m_seq = seq;
     m_path = path;
+    m_nativeHandle = nativeHandle;
+    m_startTime = startTime;
     // 去抖基准取 loadfile 的 start——画面已由它定格在该刻，同一处再发一发是白发
     m_lastSeek = startTime;
 
     m_handle = mpv_create();
     if (!m_handle) {
         OXBOW_LOG_DEBUG() << "thumb mpv_create failed";
-        m_seq = 0;
-        emit sessionEnded(seq);
+        failSession();
         return;
     }
+    m_surface = surface;
     OXBOW_LOG_DEBUG() << "thumb core start path=" << m_path << "time=" << startTime
-                      << "wid=" << (void *)hostWid;
-
-    // wid 指向缩略图宿主窗（VO 直接渲染进它）
-    setOptionOrIgnore(m_handle, "wid", QByteArray::number(static_cast<qint64>(hostWid)));
+                      << "wid=" << (void *)nativeHandle;
 
     // ——N107 §2 选项集，全部在 initialize 前设完——
     // load-scripts=no 是硬要求：本插件自己就是 cplugin，第二个 core 一旦扫描
@@ -121,8 +126,12 @@ void ThumbEngine::startSession(quint64 seq, WId hostWid, const QString &path, do
     if (mpv_set_option_string(m_handle, "input-vo-keyboard", "no") != 0)
         mpv_set_option_string(m_handle, "input-x11-keyboard", "no");
     setOptionOrIgnore(m_handle, "input-media-keys", "no");
-    if (qEnvironmentVariable("XDG_SESSION_TYPE") == QLatin1String("wayland"))
+    if (x11Egl) {
+        OXBOW_LOG_DEBUG() << "thumb: gpu-context=x11egl for XWayland wid embedding";
         setOptionOrIgnore(m_handle, "gpu-context", "x11egl");
+    }
+#else
+    Q_UNUSED(x11Egl);
 #endif
 
     // 转接协议注册必须早于 initialize（StreamRelay::install 的硬顺序）；失败
@@ -132,21 +141,57 @@ void ThumbEngine::startSession(quint64 seq, WId hostWid, const QString &path, do
 
     if (mpv_initialize(m_handle) != 0) {
         OXBOW_LOG_DEBUG() << "thumb mpv_initialize failed";
-        mpv_terminate_destroy(m_handle);
-        m_handle = nullptr;
-        m_seq = 0;
-        emit sessionEnded(seq);
+        failSession();
         return;
     }
-    if (!loadFile(startTime)) {
-        teardownCore();
-        m_seq = 0;
-        emit sessionEnded(seq);
+    beginAttach();
+}
+
+// 未就绪交给定时器下一拍；只有 attached=false 且 pending=false 才收会话
+void ThumbEngine::beginAttach() {
+    if (!m_handle || !m_surface || m_seq == 0)
+        return;
+    AttachOutcome outcome;
+    if (m_surface->usesNativeWindow()) {
+        outcome = attachSurface(m_surface, m_handle, m_nativeHandle);
+    } else {
+        QMetaObject::invokeMethod(
+            m_surface, [&] { outcome = attachSurface(m_surface, m_handle, m_nativeHandle); },
+            Qt::BlockingQueuedConnection);
+    }
+    if (outcome.attached) {
+        m_surfaceAttached = true;
+        finishStartup();
         return;
     }
+    if (outcome.pending) {
+        m_attachTimer->start();
+        return;
+    }
+    OXBOW_LOG_DEBUG() << "thumb video surface attach failed; thumbnail stays hidden";
+    failSession();
+}
+
+void ThumbEngine::finishStartup() {
+    if (!loadFile(m_startTime)) {
+        failSession();
+        return;
+    }
+    m_loaded = true;
     m_drainTimer->start();
     m_exactTimer->start(); // 首帧同样先 keyframes 后收敛（start 只到关键帧）
+    // attach 等待期间光标已移动过：loadfile 的 start 只到关键帧，按最后请求补一发
+    if (m_lastSeek >= 0.0 && std::abs(m_lastSeek - m_startTime) >= kSeekDebounceSecs)
+        seekAbsolute(m_lastSeek, /*exact=*/false);
     OXBOW_LOG_DEBUG() << "thumb core ready";
+}
+
+void ThumbEngine::failSession() {
+    const quint64 seq = m_seq;
+    m_seq = 0;
+    m_attachTimer->stop();
+    teardownCore();
+    emit sessionEnded(seq);
 }
 
 bool ThumbEngine::loadFile(double startTime) {
@@ -221,6 +266,9 @@ void ThumbEngine::seekTo(double time) {
     if (std::abs(time - m_lastSeek) < kSeekDebounceSecs)
         return;
     m_lastSeek = time;
+    // 未装载时只记目标，装载后补发
+    if (!m_loaded)
+        return;
     // 两级 seek：先发 keyframes（只解一帧，毫秒级，画面立即跟手），并把精确档顺延；
     // 光标静默 kExactSeekDelayMs 后 m_exactTimer 才发 exact 收敛到目标帧。高码率下
     // exact 要从关键帧逐帧解完整段 GOP，逐请求直发会把画面钉在追不上的状态
@@ -251,13 +299,28 @@ void ThumbEngine::endSession() {
     teardownCore();
     if (hadCore)
         emit sessionEnded(seq);
+    emit sessionStopped();
 }
 
 void ThumbEngine::teardownCore() {
+    m_attachTimer->stop();
     m_drainTimer->stop();
     m_exactTimer->stop();
     if (m_handle) {
+        if (m_surface && m_surfaceAttached) {
+            if (m_surface->usesNativeWindow()) {
+                m_surface->detach();
+            } else {
+                QMetaObject::invokeMethod(
+                    m_surface, [surface = m_surface] { surface->detach(); },
+                    Qt::BlockingQueuedConnection);
+            }
+        }
         mpv_terminate_destroy(m_handle); // 阻塞至 core 拆完；此后窗口才可销毁
         m_handle = nullptr;
     }
+    m_surface = nullptr;
+    m_nativeHandle = 0;
+    m_surfaceAttached = false;
+    m_loaded = false;
 }

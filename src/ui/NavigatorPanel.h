@@ -16,6 +16,7 @@ class NavigatorCanvas : public QWidget {
   public:
     explicit NavigatorCanvas(MpvController *controller, QWidget *renderArea,
                              QWidget *parent = nullptr);
+    void setRenderArea(QWidget *renderArea) { m_render = renderArea; }
 
     // 渲染区域尺寸变化时由 MainWindow 驱动重绘；百分比依赖窗口几何，随尺寸刷新
     void refresh() {
@@ -86,6 +87,7 @@ class NavigatorPanel : public QWidget {
   public:
     explicit NavigatorPanel(MpvController *controller, QWidget *renderArea,
                             QWidget *parent = nullptr);
+    void setRenderArea(QWidget *renderArea) { m_canvas->setRenderArea(renderArea); }
 
     // 复位画面（恢复填充窗口）并隐藏；菜单取消勾选与系统关闭钮共用该语义
     void resetAndHide();

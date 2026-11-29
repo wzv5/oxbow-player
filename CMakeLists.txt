@@ -86,7 +86,12 @@ if(OXBOW_WITH_RCLONE_CRYPT)
     endif()
 endif()
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets LinguistTools Concurrent Network)
+# N188：OpenGL 呈现面只在 Windows / Linux 编入，Qt6::OpenGLWidgets 随之条件查找
+set(OXBOW_QT_COMPONENTS Widgets LinguistTools Concurrent Network)
+if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    list(APPEND OXBOW_QT_COMPONENTS OpenGLWidgets)
+endif()
+find_package(Qt6 6.8 REQUIRED COMPONENTS ${OXBOW_QT_COMPONENTS})
 
 # ---------------------------------------------------------------------------
 # 目标 1：加载壳 loader.dll（纯 Win32，无 Qt 依赖，两种链接形态都编）
@@ -114,6 +119,7 @@ endif()
 add_library(oxbowcore MODULE
     src/plugin.cpp
     src/Constants.h
+    src/VideoBackend.h
     src/AppPaths.cpp
     src/AppPaths.h
     src/Logging.cpp
@@ -138,6 +144,8 @@ add_library(oxbowcore MODULE
     src/MainWindow.h
     src/WindowStateHost.h
     src/FrameBackend.h
+    src/platform/PlatformPolicy.cpp
+    src/platform/PlatformPolicy.h
     src/ui/MenuSpec.h # N119：菜单描述表（header-only，唯一消费者是 MainWindow）
     src/ui/WindowTitleBar.cpp
     src/ui/WindowTitleBar.h
@@ -209,6 +217,10 @@ add_library(oxbowcore MODULE
     src/ui/CacheStatusOsd.h
     src/ui/OsdController.cpp
     src/ui/OsdController.h
+    src/ui/VideoSurface.cpp
+    src/ui/VideoSurface.h
+    src/ui/WidVideoSurface.cpp
+    src/ui/WidVideoSurface.h
     src/ui/AppearanceManager.cpp
     src/ui/AppearanceManager.h
     src/playlist/PlaylistWidget.cpp
@@ -275,6 +287,8 @@ add_library(oxbowcore MODULE
     src/ui/ThumbWindow.h
     src/thumb/ThumbEngine.cpp
     src/thumb/ThumbEngine.h
+    src/thumb/ThumbSessionCoordinator.cpp
+    src/thumb/ThumbSessionCoordinator.h
     src/ui/ThemedIconEngine.cpp
     src/ui/ThemedIconEngine.h
     src/ui/MaterialIconCatalog.cpp
@@ -387,6 +401,16 @@ if(OXBOW_PUREQT)
 endif()
 
 target_link_libraries(oxbowcore PRIVATE Qt6::Widgets Qt6::Concurrent Qt6::Network)
+
+# N188：OpenGL 支（实现 + Qt 组件）仅 Windows / Linux 编入
+if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_libraries(oxbowcore PRIVATE Qt6::OpenGLWidgets)
+    target_sources(oxbowcore PRIVATE
+        src/ui/GlVideoSurface.cpp
+        src/ui/GlVideoSurface.h
+    )
+endif()
+
 # N98：rclone crypt 后端整块受 OXBOW_WITH_RCLONE_CRYPT 门禁——scrypt 与 secretbox 交
 # libsodium（形态与 SODIUM_STATIC 宏随 Sodium::Sodium 的导入面决定，OXBOW_STATIC 单
 # 旋钮），AES 后端按平台取 bcrypt / OpenSSL::Crypto；宏同时是 ProviderCatalog 与

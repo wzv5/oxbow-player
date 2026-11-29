@@ -2,6 +2,8 @@
 
 #include "pch.h"
 
+#include "VideoBackend.h"
+
 // 跨模块共享常量唯一出处（N156 起）：改名只动这里。仅单模块消费的数值落所在
 // .cpp 的文件内常量（不因"改名只动一处"的便利污染全局头）；主题派生色函数仍按
 // N143 纪律归 AppearanceManager。
@@ -125,6 +127,9 @@ inline QString colorSchemeDefault() { return QStringLiteral("system"); }
 inline int volumeWheelStepDefault() { return 2; }
 inline int volumeKeyStepDefault() { return 5; }
 inline QString osdModeDefault() { return QStringLiteral("overlay"); }
+inline QString videoBackendDefault() {
+    return QString::fromLatin1(backendChoiceName(BackendChoice::Auto));
+}
 inline bool hoverThumbnailDefault() { return true; }
 inline bool quadraticVolumeCurveDefault() { return false; }
 // N155：Tools 菜单是否前置 mpv menu-data 段（0.42 起 select.lua 会默认填充）

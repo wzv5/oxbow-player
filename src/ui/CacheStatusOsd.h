@@ -17,6 +17,7 @@ class CacheStatusOsd : public QObject {
     void setEnabled(bool enabled);
     // 小窗期抑制；退出后按当前 paused 重新计满 1s 才恢复
     void setSuppressed(bool suppressed);
+    void setVideoWidget(QWidget *videoWidget);
     // 显示期内视频区逻辑尺寸变了按新 res 重发（res 在下发那刻定死，同
     // OsdController::reposition）；不重启延迟、不改活跃态
     void reposition();

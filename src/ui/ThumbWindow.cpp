@@ -10,7 +10,23 @@ ThumbWindow::ThumbWindow(QWidget *parent) : QWidget(parent) {
     QPalette p = palette();
     p.setColor(QPalette::Window, Qt::black);
     setPalette(p);
-    hostWid(); // 构造期即原生化：loadfile 前句柄必须已存在
+
+    auto *layout = new QHBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
 }
 
-WId ThumbWindow::hostWid() { return winId(); }
+void ThumbWindow::setBackend(Backend backend) {
+    if (m_videoSurface && m_videoSurface->backend() == backend)
+        return;
+
+    // 主窗 attach 后才调用，此时没有在飞 core
+    if (m_videoSurface) {
+        layout()->removeWidget(m_videoSurface);
+        m_videoSurface->hide();
+        m_videoSurface->deleteLater();
+        m_videoSurface = nullptr;
+    }
+    m_videoSurface = createVideoSurface(this, backend); // 父对象已是本窗，寿命归 Qt
+    layout()->addWidget(m_videoSurface);
+}

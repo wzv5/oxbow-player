@@ -16,8 +16,11 @@
 #include "MediaInfoHelper.h"
 #include "Util.h" // N164：安全模式环境变量解析复用公共字符串布尔出口
 #include "Version.h"
+#include "VideoBackend.h"
 #include "mpvbridge/MpvController.h"
+#include "platform/PlatformPolicy.h"
 #include "streams/StreamRelay.h"
+#include "ui/VideoSurface.h" // N188：attach 重试节拍与缩略图引擎共用
 #ifdef OXBOW_WITH_OPTIONAL_DEPENDENCY_INSTALLER
 #include "installer/DependencySwap.h" // N150：启动清理上一轮安装器的临时根
 #endif
@@ -25,55 +28,12 @@
 #include "platform/TaskbarIntegration.h"
 #endif
 
-// Windows 上 pfn_* 由加载者填表：经壳即壳转发填充（mpv 只认它亲自加载的壳），mpv
-// 直接加载本模块即 init_sym_table 直接填。入口只做必需项非空校验：缺失即部署或
-// 版本错位，一次列出全部缺失项。N83：Linux 无此宏，走 ELF 全局作用域解析，缺符号
-// 由 mpv 记为脚本加载失败，同样可诊断（宏成立即必为 Windows，内部无平台分支）。
-#ifdef MPV_CPLUGIN_DYNAMIC_SYM
-static bool checkMpvSymbols() {
-    QString missing;
-#define REQUIRE(name)                                                                              \
-    do {                                                                                           \
-        if (!pfn_##name) {                                                                         \
-            if (!missing.isEmpty())                                                                \
-                missing += QStringLiteral(", ");                                                   \
-            missing += QStringLiteral(#name);                                                      \
-        }                                                                                          \
-    } while (0)
-    REQUIRE(mpv_set_property_string);
-    REQUIRE(mpv_set_property);
-    REQUIRE(mpv_observe_property);
-    REQUIRE(mpv_command_string);
-    REQUIRE(mpv_command);
-    REQUIRE(mpv_get_property_string);
-    REQUIRE(mpv_get_property);
-    REQUIRE(mpv_free);
-    REQUIRE(mpv_free_node_contents); // B18：FILE_LOADED 主动读 NODE 属性后释放
-    REQUIRE(mpv_command_node);       // N52：loadfile 逐文件选项的节点通道
-    REQUIRE(mpv_wait_event);
-    REQUIRE(mpv_hook_add);           // N121：on_preloaded 同步预适配
-    REQUIRE(mpv_hook_continue);      // N121：hook 放行
-    REQUIRE(mpv_stream_cb_add_ro);   // N52：oxbow:// 转接协议注册
-    REQUIRE(mpv_get_property_async); // N60：推送会话的屏障读（playlist 终值自带终点）
-    REQUIRE(mpv_command_async); // N87：未认领按键的 keypress 注入（异步，GUI 线程不等用户命令）
-    REQUIRE(mpv_error_string);  // 命令错误码转可读文本（流添加失败反馈用）
-    // N107：缩略图第二 core 的建核三件套与预设选项出口
-    REQUIRE(mpv_create);
-    REQUIRE(mpv_initialize);
-    REQUIRE(mpv_terminate_destroy);
-    REQUIRE(mpv_set_option_string);
-#undef REQUIRE
+constexpr unsigned long kMinimumMpvClientApiVersion = MPV_MAKE_VERSION(2, 4);
 
-    if (!missing.isEmpty()) {
-        // 日志层尚未装配，直写调试器；一次列全，版本 skew 一眼定位
-        const QString msg = QStringLiteral("[%1] missing required mpv symbols: %2\n")
-                                .arg(QString::fromLatin1(App::nameAscii), missing);
-        OutputDebugStringW(reinterpret_cast<const wchar_t *>(msg.utf16()));
-        return false;
-    }
-    return true;
+// 早期门禁失败时日志层尚未装配，走 Qt 警告通道
+static void logBeforeLogging(const QString &message) {
+    qWarning("[%s] %s", App::nameAscii, qPrintable(message));
 }
-#endif // MPV_CPLUGIN_DYNAMIC_SYM
 
 // 安装内嵌翻译：language 键空/auto 跟随系统，en 用原文，其余按 QLocale 加载
 // :/i18n 资源，失败静默回退原文
@@ -109,7 +69,7 @@ static void installTranslator(const QString &configFile) {
 
 // ——N164：安全模式——
 // 启动期发现外部控制面（窗口族选项、IPC、运行形态）命中即整体让位：wid 嵌入下这些
-// 属性的回读是假真相，把窗口与控制权交回 mpv。清单与白名单是全仓唯一表，判定只此一次
+// 属性的回读是假真相，把窗口与控制权交回 mpv
 
 // 判据 2 的命令行清单；fs 与 script 是别名，标记落在 fullscreen / scripts 上，不单列
 constexpr const char *const kSafeModeCmdlineAvoid[] = {
@@ -159,29 +119,14 @@ static bool safeModeSetFromCmdline(mpv_handle *handle, const char *name) {
     return flag != 0;
 }
 
-// 读不到返回空串
-static QString safeModeStringProperty(mpv_handle *handle, const char *name) {
-    char *raw = mpv_get_property_string(handle, name);
-    const QString value = raw ? QString::fromUtf8(raw) : QString();
-    mpv_free(raw);
-    return value;
-}
-
-// 候选逐项与白名单比对，逐字节相等；拆分不丢空段（尾部逗号是回退列表外）
-static bool safeModeEntriesWhitelisted(const QStringList &entries,
-                                       std::initializer_list<const char *> allowed) {
-    for (const QString &entry : entries) {
-        bool ok = false;
-        for (const char *const name : allowed) {
-            if (entry == QLatin1String(name)) {
-                ok = true;
-                break;
-            }
-        }
-        if (!ok)
-            return false;
-    }
-    return true;
+// vo / gpu-context：命令行给具体值即让位，空串 / 读不到 / 单值 auto 不算
+static QString safeModeExplicitBackend(mpv_handle *handle, const char *name, const char *property) {
+    if (!safeModeSetFromCmdline(handle, name))
+        return QString();
+    const QString value = MpvController::propertyString(handle, property);
+    if (value.isEmpty() || value == QLatin1String("auto"))
+        return QString();
+    return QStringLiteral("%1=%2").arg(QLatin1String(name), value);
 }
 
 // 档位与三条判据。返回让位原因（档位 + 判据 / 属性名），空串即不避让
@@ -204,7 +149,7 @@ static QString safeModeShouldYield(mpv_handle *handle, const QString &iniFile) {
     // 判据 1：形态。读不到按保守命中；不问 set-from-commandline——pseudo-gui 由宿主
     // 注入 argv，问了会把正常 GUI 启动误判成外部控制。
     // 走 options/ 通道：裸名到 mpv 0.42 才是只读属性
-    const QString opMode = safeModeStringProperty(handle, "options/player-operation-mode");
+    const QString opMode = MpvController::propertyString(handle, "options/player-operation-mode");
     if (opMode != QLatin1String("pseudo-gui"))
         return QStringLiteral("tier 1: player-operation-mode=%1 (not pseudo-gui)").arg(opMode);
 
@@ -214,40 +159,39 @@ static QString safeModeShouldYield(mpv_handle *handle, const QString &iniFile) {
             return QStringLiteral("tier 1: command-line option '%1'").arg(QLatin1String(name));
     }
 
-    // vo / gpu-context 单独判：白名单（并集口径不按平台过滤）内不构成避让，白名单外
-    // 才让位
-    if (safeModeSetFromCmdline(handle, "vo")) {
-        const QString value = safeModeStringProperty(handle, "options/vo");
-        if (!safeModeEntriesWhitelisted(
-                value.split(u',', Qt::KeepEmptyParts),
-                {"gpu", "gpu-next", "direct3d", "x11", "xv", "vdpau", "vaapi"}))
-            return QStringLiteral("tier 1: command-line option 'vo'=%1 (not wid-compatible)")
-                .arg(value);
-    }
-    if (safeModeSetFromCmdline(handle, "gpu-context")) {
-        const QString value = safeModeStringProperty(handle, "options/gpu-context");
-        // auto 仅单值豁免；混列与尾部逗号都过不了白名单，仍避让
-        const QStringList entries = value.split(u',', Qt::KeepEmptyParts);
-        const bool autoOnly = entries.size() == 1 && entries.first() == QLatin1String("auto");
-        if (!autoOnly && !safeModeEntriesWhitelisted(entries, {"win", "winvk", "angle", "dxinterop",
-                                                               "d3d11", "x11", "x11vk", "x11egl"}))
-            return QStringLiteral("tier 1: command-line option 'gpu-context'=%1 "
-                                  "(not wid-compatible)")
-                .arg(value);
-    }
+    // vo / gpu-context：命令行给出具体后端即让位，不纠结值是否"可兼容"
+    if (const QString hit = safeModeExplicitBackend(handle, "vo", "options/vo"); !hit.isEmpty())
+        return QStringLiteral("tier 1: command-line option '%1'").arg(hit);
+    if (const QString hit = safeModeExplicitBackend(handle, "gpu-context", "options/gpu-context");
+        !hit.isEmpty())
+        return QStringLiteral("tier 1: command-line option '%1'").arg(hit);
 
     // 判据 3：IPC 现值非空即命中，不检测来源
-    if (!safeModeStringProperty(handle, "options/input-ipc-server").isEmpty() ||
-        !safeModeStringProperty(handle, "options/input-ipc-client").isEmpty())
+    if (!MpvController::propertyString(handle, "options/input-ipc-server").isEmpty() ||
+        !MpvController::propertyString(handle, "options/input-ipc-client").isEmpty())
         return QStringLiteral("tier 1: input-ipc-server/input-ipc-client present");
     return QString();
 }
 
+// 日志层尚未装配，非法值随 unexpected 带回，装好日志再落
+std::expected<BackendChoice, QString> videoBackendFromIni(const QString &configFile) {
+    QSettings settings(configFile, QSettings::IniFormat);
+    const QString value =
+        settings.value(QStringLiteral("videoBackend"), App::videoBackendDefault()).toString();
+    if (const auto choice = backendChoiceFromName(value))
+        return *choice;
+    return std::unexpected(value);
+}
+
 extern "C" MPV_EXPORT int mpv_open_cplugin(mpv_handle *handle) {
-#ifdef MPV_CPLUGIN_DYNAMIC_SYM
-    if (!checkMpvSymbols())
-        return 1; // 缺符号：让 mpv 记为脚本加载失败，而非运行期崩溃
-#endif
+    const unsigned long hostApiVersion = mpv_client_api_version();
+    if (hostApiVersion < kMinimumMpvClientApiVersion) {
+        logBeforeLogging(
+            QStringLiteral("mpv client API 2.4 or newer is required; host reports %1.%2")
+                .arg(hostApiVersion >> 16)
+                .arg(hostApiVersion & 0xffff));
+        return 0;
+    }
 
     static bool started = false;
     if (started)
@@ -265,31 +209,54 @@ extern "C" MPV_EXPORT int mpv_open_cplugin(mpv_handle *handle) {
     static int argc = 1;
     static char *argv[] = {App::nameAscii, nullptr};
 
+    if (!qApp)
+        QCoreApplication::setApplicationName(App::name());
+    App::initializePaths();
+    const QString configFile = App::paths().iniFile();
+    const auto backendResult = videoBackendFromIni(configFile);
+    const BackendChoice requestedChoice = backendResult.value_or(BackendChoice::Auto);
+    QString qpaDecision;
+
     if (!qApp) {
-#ifndef Q_OS_WIN
-        // N83：Wayland 的 winId 非 XID（实测 BadWindow），默认强制 xcb（XWayland）；
-        // 用户显式设置过 QT_QPA_PLATFORM 则不覆盖，纯 Wayland 不受支持
-        if (qEnvironmentVariable("QT_QPA_PLATFORM").isEmpty())
-            qputenv("QT_QPA_PLATFORM", "xcb");
-#endif
+        // auto 在 Wayland 会话下可能因 xcb 插件不可用落到 OpenGL，默认格式一并备好
+        if (requestedChoice == BackendChoice::OpenGL ||
+            (requestedChoice == BackendChoice::Auto && Platform::isWaylandSession())) {
+            QSurfaceFormat format;
+            format.setVersion(3, 3);
+            format.setProfile(QSurfaceFormat::CoreProfile);
+            QSurfaceFormat::setDefaultFormat(format);
+        }
+        qpaDecision = Platform::selectQpaPlatform(requestedChoice);
         // 有意不 delete：QApplication 须与进程同生命周期
         (void)new QApplication(argc, argv);
         // N111：Qt 构造会把 LC_NUMERIC 离开 "C"，libmpv 要求恒为 "C"（client.h
         // 「C environment」），违者 mpv_create 失败——复位一次覆盖后续创建点
         setlocale(LC_NUMERIC, "C");
-        QApplication::setApplicationName(App::name());
         // 退出只由 MPV_EVENT_SHUTDOWN 收口：Qt 默认末窗即退会抢先返回，入口一返回
         // mpv 即销毁句柄，与仍在拆核心的主线程互等死锁
         QApplication::setQuitOnLastWindowClosed(false);
     }
 
-    // N147：插件目录与 ini 落点在入口一次算定；须在 setApplicationName 之后（Qt 标准
-    // 位置回落依赖它），Logging::install 之前（日志模式从 ini 读）
-    App::initializePaths();
-    const QString configFile = App::paths().iniFile();
-
-    // N126：日志出口在一切子系统出生前装配，模式只读一次
+    // N126：日志出口先装配，模式只读一次
     Logging::install(configFile);
+
+    if (!backendResult)
+        OXBOW_LOG_WARNING() << "invalid videoBackend value '" << backendResult.error()
+                            << "'; using auto";
+    if (!qpaDecision.isEmpty())
+        OXBOW_LOG_INFO().noquote() << qpaDecision;
+
+    // QApplication 之后定案：auto 按平台选可用后端（wid 优先）；原生 Wayland 上 wid 落 OpenGL
+    const auto resolvedBackend = Platform::resolveBackend(requestedChoice);
+    if (!resolvedBackend) {
+        OXBOW_LOG_WARNING() << "no available video backend on this platform; yielding to mpv";
+        return 0;
+    }
+    const Backend requestedBackend = *resolvedBackend;
+    if (requestedChoice == BackendChoice::Wid && requestedBackend == Backend::OpenGL)
+        OXBOW_LOG_WARNING() << "wid is unavailable on native Wayland; using opengl instead";
+    OXBOW_LOG_INFO() << "video backend preference=" << backendChoiceName(requestedChoice)
+                     << " resolved=" << backendName(requestedBackend);
 
     // N164：安全模式命中即让位（return 0 不算失败）：不建窗口、不下发定值、不注册
     // 协议、不起事件线程；已构造的 QApplication 允许残留（DLL 不卸载）
@@ -325,9 +292,7 @@ extern "C" MPV_EXPORT int mpv_open_cplugin(mpv_handle *handle) {
     // 写只走 change-list append 单条，用户既有项不经插件的手；append 不去重
     // （实测重复调用即累加），故按读回的现值判重后跳过
     {
-        char *raw = mpv_get_property_string(handle, "reset-on-next-file");
-        const QString current = raw ? QString::fromUtf8(raw) : QString();
-        mpv_free(raw);
+        const QString current = MpvController::propertyString(handle, "reset-on-next-file");
         const QStringList items = current.split(u',', Qt::SkipEmptyParts);
         const bool already = items.contains(QStringLiteral("all"), Qt::CaseInsensitive) ||
                              items.contains(QStringLiteral("sub-delay"));
@@ -377,16 +342,13 @@ extern "C" MPV_EXPORT int mpv_open_cplugin(mpv_handle *handle) {
             s.value(QStringLiteral("colorScheme"), App::colorSchemeDefault()).toString());
     }
 
-    auto *window = new MainWindow(controller, &appearance, std::move(relay));
+    auto *window = new MainWindow(controller, &appearance, requestedBackend, std::move(relay));
     controller->setParent(window);
 
     // GUI 宿主：列表播完进 idle 而非退出
     mpv_set_property_string(handle, "idle", "yes");
     // EOF 自动前进，循环行为交给 loop-* 设置
     mpv_set_property_string(handle, "keep-open", "no");
-    // 空闲期保有视频输出：空闲画面是拖放入口，OSD 与 console 键也依赖 VO 存在；
-    // 显式置 yes——删行会让这几项随启动方式（pseudo-gui）漂移
-    mpv_set_property_string(handle, "force-window", "yes");
     // N97：拖放归插件；wid 嵌入下 mpv 的 vo 子窗照样收得到拖放，不关会叠成两份动作
     mpv_set_property_string(handle, "drag-and-drop", "no");
     // N119：输入与光标显式接管，不搭 mpv 实现细节（wid 嵌入下 VO 子窗
@@ -401,10 +363,6 @@ extern "C" MPV_EXPORT int mpv_open_cplugin(mpv_handle *handle) {
     // 那张默认表
     if (mpv_set_property_string(handle, "input-vo-keyboard", "no") != 0)
         mpv_set_property_string(handle, "input-x11-keyboard", "no");
-    // N83：Wayland 会话强制 x11egl（mpv 默认 wayland 上下文与 xcb 嵌入窗口不同源，
-    // vo 落不到 wid 上，实测）；X11 与未知会话类型不干预
-    if (qEnvironmentVariable("XDG_SESSION_TYPE") == QLatin1String("wayland"))
-        mpv_set_property_string(handle, "gpu-context", "x11egl");
 #endif
 
     // N83：全平台先装伴生组件再 show——xcb 下原生窗口链 show 时才定型，过早取
@@ -417,27 +375,73 @@ extern "C" MPV_EXPORT int mpv_open_cplugin(mpv_handle *handle) {
 
     window->show();
 
-    // 视频渲染嵌入 Qt 窗口；wid 不可 const：mpv_set_property 的 data 形参是 void *
-    int64_t wid = int64_t(window->videoWidget()->winId());
-    if (mpv_set_property(handle, "wid", MPV_FORMAT_INT64, &wid) < 0) {
-        OXBOW_LOG_WARNING() << "wid 属性设置失败，视频嵌入将不可用";
-    } else {
-#ifndef Q_OS_WIN
-        // N83：与 xwininfo -root -tree 比对——wid 生效时 mpv 绝不自建顶层窗口
-        OXBOW_LOG_DEBUG().noquote()
-            << QStringLiteral("wid=0x%1 已设置").arg(static_cast<qulonglong>(wid), 0, 16);
-#endif
+    // XWayland + wid 需 x11egl，且必须在 VO 建立前设置
+    if (Platform::needsX11Egl(requestedBackend)) {
+        OXBOW_LOG_INFO() << "XWayland session: gpu-context=x11egl for wid embedding";
+        mpv_set_property_string(handle, "gpu-context", "x11egl");
     }
 
-    // 嵌入就绪后才启动事件线程：首次 mpv_wait_event 解除核心启动门控，过早调用
-    // 会让 mpv 在 wid 生效前先自建窗口再重建，启动闪现原生窗口
-    controller->startEventThread();
+    // 窗口首帧之后再 attach；B17 门控：事件线程在 attach 成功后才起
+    constexpr int kAttachDelayMs = 32;
+    QTimer startTimer;
+    startTimer.setSingleShot(true);
+    startTimer.setInterval(kAttachDelayMs);
+    QTimer retryTimer;
+    retryTimer.setSingleShot(true);
+    retryTimer.setInterval(kAttachRetryIntervalMs);
+    int startupResult = 0;
+    auto tryAttach =
+        [&]() {
+            const bool attachedNow = window->attachVideoSurface(handle);
+            if (!attachedNow && window->videoSurfaceAttachPending()) {
+                // 合成 context 尚未建好：不是失败，按同一节拍再问，等多久由平台决定
+                retryTimer.start();
+                return;
+            }
+            retryTimer.stop();
+            bool attached = attachedNow;
+            if (!attached && requestedBackend == Backend::OpenGL) {
+                // vo 回滚也失败时 core 停在 vo=libmpv，转 wid 也出不了图像，按致命退出
+                const QString voNow = MpvController::propertyString(handle, "vo");
+                if (voNow == QLatin1String("libmpv")) {
+                    OXBOW_LOG_ERROR()
+                        << "OpenGL attach failed with vo left at libmpv; aborting startup";
+                } else {
+                    OXBOW_LOG_WARNING() << "OpenGL attach failed; falling back to wid";
+                    // XWayland 下 wid 仍要 x11egl；VO 尚未建立，此刻设置仍来得及
+                    if (Platform::needsX11Egl(Backend::Wid)) {
+                        OXBOW_LOG_INFO() << "XWayland session: gpu-context=x11egl for wid fallback";
+                        mpv_set_property_string(handle, "gpu-context", "x11egl");
+                    }
+                    attached = window->replaceVideoSurface(handle);
+                }
+            }
+            if (!attached) {
+                OXBOW_LOG_ERROR() << "video surface attach failed";
+                window->abortStartup();
+                window->hide(); // 窗口留到事件循环返回后销毁：本槽正跑在它身上，不当场 delete
+                startupResult = 1;
+                QCoreApplication::exit(1);
+                return;
+            }
 
-    // N174：事件线程启动后才公告就绪——装配完成且读取点已在跑，两件事此刻才
-    // 同时成立
-    window->announceScriptReady();
+            const Backend actualBackend = window->actualVideoBackend();
+            mpv_set_property_string(handle, "force-window", "yes");
+            OXBOW_LOG_INFO() << "video backend=" << backendName(actualBackend);
+
+            // 首次 mpv_wait_event 解除启动门控，过早调用会在 wid 生效前自建窗口
+            controller->startEventThread();
+
+            // N174：事件线程启动后公告就绪
+            window->announceScriptReady();
+        };
+    QObject::connect(&startTimer, &QTimer::timeout, &startTimer, tryAttach);
+    QObject::connect(&retryTimer, &QTimer::timeout, &retryTimer, tryAttach);
+    startTimer.start();
 
     // 只由 SHUTDOWN 收口（onMpvShutdown 内 exit()）：抢先返回会与拆核心互等死锁
     QApplication::exec();
-    return 0;
+    if (startupResult != 0)
+        delete window; // 事件循环已停，窗口不再可能是任何槽的宿主
+    return startupResult;
 }

@@ -3,9 +3,9 @@
 #include "platform/X11FrameBackend.h"
 
 #include "WindowStateHost.h"
+#include "platform/PlatformPolicy.h"
 #include "platform/X11Util.h"
 
-#include <QtGui/qguiapplication_platform.h>
 #include <xcb/xcb.h>
 
 namespace {
@@ -103,5 +103,7 @@ void X11FrameBackend::exitMiniShell() { setWindowSkipTaskbarEwmh(m_window->winId
 
 std::unique_ptr<FrameBackend> createFrameBackend(QWidget *window, WindowTitleBar *,
                                                  WindowStateHost *host) {
+    if (!Platform::isXcb())
+        return std::make_unique<FrameBackend>();
     return std::make_unique<X11FrameBackend>(window, host);
 }

@@ -14,6 +14,9 @@
 class MpvController : public QObject, public MpvApiPort {
     Q_OBJECT
   public:
+    // 裸 handle 读串（读不到返回空串）
+    static QString propertyString(mpv_handle *handle, const char *name);
+
     explicit MpvController(mpv_handle *mpv, QObject *parent = nullptr);
 
     // 端口定义的解析产物类型；沿用 MpvController::X 的既有写法

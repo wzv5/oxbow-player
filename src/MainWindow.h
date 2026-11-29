@@ -7,6 +7,7 @@
 #include "ui/AppearanceManager.h" // N115
 #include "ui/MenuSpec.h"          // N119：菜单描述表
 #include "ui/ScriptActionSpec.h"  // N173：脚本动作存储形态（查表单点的返回类型需要完整类型）
+#include "ui/VideoSurface.h"
 
 #include "Constants.h" // ini 默认值单点（成员初值引用访问器）
 #include "WindowStateHost.h"
@@ -29,17 +30,16 @@ class CustomToolManager; // N134：自定义工具单表（定义于 CustomToolM
 struct CustomTool;       // N134：单条自定义工具（定义于 CustomToolManager.h）
 class ScriptActionHost;  // N173：script-action 协议宿主（定义于 ui/ScriptActionHost.h）
 class ChapterSlider;
-class MarkAggregator;            // N15：章节+书签标记聚合器（定义于 MainWindow.cpp）
-class PlaylistRegistry;          // N57：列表注册表（装配顶点创建并持有，注入 PlaylistWidget）
-class PopupCloseWatch;           // N66：弹层关闭观察器（定义于 MainWindow.cpp）
-class CursorAutoHider;           // N67：播放时视频区光标自动隐藏（定义于 MainWindow.cpp）
-class StreamRelay;               // N52：mpv 自定义协议适配层（定义于 StreamRelay.h）
-class PlaybackReporterRegistry;  // N74：报告者注册表（定义于 PlaybackReporterRegistry.h）
-class PlaybackReportDriver;      // N74：上报驱动器（定义于 PlaybackReportDriver.h）
-class ThumbEngine;               // N107：缩略图第二 core 引擎（定义于 thumb/ThumbEngine.h）
-class ThumbWindow;               // N107：缩略图宿主窗（定义于 ui/ThumbWindow.h）
+class MarkAggregator;           // N15：章节+书签标记聚合器（定义于 MainWindow.cpp）
+class PlaylistRegistry;         // N57：列表注册表（装配顶点创建并持有，注入 PlaylistWidget）
+class PopupCloseWatch;          // N66：弹层关闭观察器（定义于 MainWindow.cpp）
+class CursorAutoHider;          // N67：播放时视频区光标自动隐藏（定义于 MainWindow.cpp）
+class StreamRelay;              // N52：mpv 自定义协议适配层（定义于 StreamRelay.h）
+class PlaybackReporterRegistry; // N74：报告者注册表（定义于 PlaybackReporterRegistry.h）
+class PlaybackReportDriver;     // N74：上报驱动器（定义于 PlaybackReportDriver.h）
+class ThumbSessionCoordinator;  // N107：缩略图会话与停机协调器
+struct mpv_handle;
 class WindowTitleBar;            // N156：主窗自绘标题栏（定义于 ui/WindowTitleBar.h）
-class ThumbHoverWatch;           // N107：进度条悬停缩略图会话机（定义于 MainWindow.cpp）
 class OsdController;             // N113：三形态 OSD 控制器（定义于 ui/OsdController.h）
 class CacheStatusOsd;            // N153：缓冲状态 OSD 控制器（定义于 ui/CacheStatusOsd.h）
 class DependencyInstallJob;      // N150：可选依赖安装作业（主窗持有，应用级寿命）
@@ -77,13 +77,21 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     // appearance 由 plugin.cpp 构造并完成初始 apply 后注入（非拥有），本类只做
     // 运行期 ini 变更的套用
     explicit MainWindow(MpvController *controller, AppearanceManager *appearance,
-                        std::shared_ptr<StreamRelay> relay = nullptr, QWidget *parent = nullptr);
+                        Backend preferredBackend, std::shared_ptr<StreamRelay> relay = nullptr,
+                        QWidget *parent = nullptr);
     // N107：退出序兜底——先阻塞拆缩略图 core（N103 销毁顺序）再停引擎线程；
     // 常规退出走 onMpvShutdown 的同款收口，本处覆盖不经它的销毁路径
     ~MainWindow() override;
 
-    // 视频显示区域（mpv 通过 wid 嵌入的目标窗口）
-    QWidget *videoWidget() const { return m_videoWidget; }
+    // 视频显示区域（wid 嵌入或 OpenGL 合成）
+    QWidget *videoWidget() const;
+    VideoSurface *videoSurface() const;
+    Backend actualVideoBackend() const { return m_videoWidget->backend(); }
+    // OpenGL 合成 context 尚未就绪：attach 是待重试状态，不是失败事务
+    bool videoSurfaceAttachPending() const { return m_videoWidget->attachPending(); }
+    bool attachVideoSurface(mpv_handle *handle);
+    bool replaceVideoSurface(mpv_handle *handle);
+    void abortStartup();
 
     // N174：就绪公告出口
     void announceScriptReady();
@@ -274,6 +282,10 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     void toggleMini();
     void syncVideoGeometry();
     void requestVideoGeometrySync(); // N162：合并落位请求，同一轮事件循环只落一次位
+    // N188：视频面归口的指针流接线（两支都在构造期连好，非活动支隐藏不出流）
+    void bindVideoSurfacePointer(VideoSurface *surface);
+    void onVideoPointerMove(const QPointF &pos);
+    void onVideoPointerLeave();
     // ---- N156：手势路由与自驱动环路 ----
     enum class GestureKind { Move, Resize };
     enum class GesturePhase { Begin, Update, End };
@@ -531,12 +543,8 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     QWidget *m_playlistOverlay = nullptr; // 播放列表浮窗宿主（同上）
     QWidget *m_titleBarOverlay = nullptr; // N156：标题栏浮窗宿主（同上；X11 侧 bypass 同控制栏）
     QWidget *m_fsResizeStrip = nullptr;   // 列表浮窗左缘拖宽热区（宿主内手动几何透明子条）
-    // 视频区 QWindow（WA_NativeWindow 置位即有）：安装与比对同一个指针。
-    // N156 起主窗句柄终身稳定，该 QWindow 全程存活；QPointer 仅作悬空兜底
-    // （构造期断言违约显影）
-    QPointer<QWindow> m_videoWindow = nullptr;
-    int m_bottomBarHeight = 0; // 重挂时记录的 sizeHint 高度（Hidden 态读不到实测高度）
-    int m_titleBarHeight = 0;  // N156：标题栏浮窗高度（同法重挂时记录）
+    int m_bottomBarHeight = 0;            // 重挂时记录的 sizeHint 高度（Hidden 态读不到实测高度）
+    int m_titleBarHeight = 0;             // N156：标题栏浮窗高度（同法重挂时记录）
     int m_fsPlaylistWidth = 0; // 全屏期浮窗宽度（进程内记忆，与窗口态 m_playlistWidth 互不写入）
     // 窗口态面板可见性真相：唯一写点 setPlaylistVisible；saveSettings 读此而非活体
     // isVisible()——全屏期面板被重挂隐藏、A11 二次保存在窗口隐藏后触发，活体不可信。
@@ -549,9 +557,10 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     bool m_fsResizing = false;    // 列表浮窗左缘拖宽进行中（挂起条件之一）
     int m_fsResizeStartX = 0;     // 拖宽起点光标全局 x
     int m_fsResizeStartWidth = 0; // 拖宽起点浮窗宽度
-    // 视频显示区域（mpv wid 嵌入目标）：主窗直接子控件（N3），
+    // 视频显示区域（N188 VideoSurface）：主窗直接子控件（N3），
     // 脱离布局管理由 syncVideoGeometry 手动同步，父链构造期定死后全程不动
-    QWidget *m_videoWidget = nullptr;
+    VideoSurface *m_videoWidget = nullptr;
+    VideoSurface *m_alternateVideoWidget = nullptr;
     // N3：布局槽位占位符，普通态视频区几何的锚点；最小尺寸约束在此
     QWidget *m_videoPlaceholder = nullptr;
     // N67：播放时视频区光标自动隐藏（构造期创建，事件过滤由类自身接管）
@@ -738,9 +747,6 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     BookmarkManager::Group m_jumpSourceGroup;
 
     // ---- N107：时间轴悬停缩略图 ----
-    QThread *m_thumbThread = nullptr;        // 引擎专属线程（引擎对象随 finished 销毁）
-    ThumbEngine *m_thumbEngine = nullptr;    // 第二 mpv core 引擎（affine 引擎线程）
-    ThumbWindow *m_thumbWindow = nullptr;    // 缩略图宿主窗（一套复用，hide/show 切换）
-    ThumbHoverWatch *m_thumbWatch = nullptr; // 会话机（事件域 = 进度条控件）
+    ThumbSessionCoordinator *m_thumbs = nullptr; // 引擎线程、宿主窗、会话机与停机状态
     bool m_hoverThumbnailEnabled = App::hoverThumbnailDefault(); // INI 键 hoverThumbnail（缺键开）
 };

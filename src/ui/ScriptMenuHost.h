@@ -17,6 +17,7 @@ class ScriptMenuHost : public QObject {
     // controller 供条目预绑命令与自连 mpvShutdown 置退出标志；window 是弹层父指针基线
     explicit ScriptMenuHost(ScriptMessageBus *bus, MpvController *controller, MainWindow *window,
                             QWidget *video);
+    void setVideoWidget(QWidget *video) { m_video = video; }
 
   private slots:
     void shutdown();

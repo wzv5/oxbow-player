@@ -20,9 +20,10 @@
 #include "ai/AiSubtitleJob.h"     // N146：任务归主窗持有
 #include "mpvbridge/MpvApiPort.h"
 #include "mpvbridge/MpvController.h"
-#include "mpvbridge/MpvKeyName.h"                    // N87：未认领按键的 mpv 键名翻译
-#include "mpvbridge/ScriptMessageBus.h"              // N174：脚本客户端消息总线装配
-#include "mpvbridge/ScriptVersionHost.h"             // N174：版本协议宿主装配
+#include "mpvbridge/MpvKeyName.h"        // N87：未认领按键的 mpv 键名翻译
+#include "mpvbridge/ScriptMessageBus.h"  // N174：脚本客户端消息总线装配
+#include "mpvbridge/ScriptVersionHost.h" // N174：版本协议宿主装配
+#include "platform/PlatformPolicy.h"
 #include "playbackreport/PlaybackReportDriver.h"     // N74：上报驱动器装配与退出序
 #include "playbackreport/PlaybackReporterRegistry.h" // N74：报告者注册表 provide 与判据现查
 #include "playbackreport/ReporterSwitchCatalog.h"    // N99：上报开关账目（登记与聚合单点）
@@ -34,12 +35,13 @@
 #include "providers/ProviderCatalog.h"  // N181：默认 tab 的静态提供者经静态工厂出生，只此一处调用
 #include "streams/StreamRelay.h"
 #include "streams/StreamTransit.h" // N55 §2.7：书签存储串的转接形态分岔（判据与 §3.6 同一条）
-#include "thumb/ThumbEngine.h"     // N107：缩略图第二 core 引擎
+#include "thumb/ThumbSessionCoordinator.h" // N107：缩略图会话与停机收口
 #include "ui/AboutDialog.h"
 #include "ui/AiSubtitleDialog.h" // N146：AI 字幕生成对话框（按需创建，视图侧收步骤与进度）
 #include "ui/ScriptActionHost.h" // N173：script-action 协议宿主装配
 #include "ui/ScriptActionSpec.h" // N173：@id 绑定识别与动作查表
 #include "ui/ScriptMenuHost.h"   // N172：脚本上下文菜单宿主装配
+#include "ui/VideoSurface.h"
 #ifdef OXBOW_WITH_OPTIONAL_DEPENDENCY_INSTALLER
 #include "installer/DependencyInstallJob.h" // N150：安装作业（主窗持有）
 #include "ui/DependencyInstallerWizard.h"   // N150：安装向导（按需创建）
@@ -72,24 +74,6 @@ const QEvent::Type kVideoGeometrySyncEvent = static_cast<QEvent::Type>(QEvent::r
 
 // ——文件级调档值——唯一使用点均在本文件，故不入 Constants.h（那里只放跨文件共享的
 // 全局常量与默认清单）。集中置顶：调档只动这一处
-
-// N107 悬停缩略图：待裁决 1 的实测调档就改这一族
-// dwell：光标进滑条后停留此时长才建窗建核（快速掠过整条进度条根本不建）
-constexpr int kHoverDwellMs = 200;
-// 宽限：离开后保留此时长，期间回落即续、不重建；到期复核光标，仍在热区即自续
-// 同一节拍（复核节拍即本值，不另立）
-constexpr int kHoverGraceMs = 500;
-// 会话期光标轮询间隔：热区的上下外扩段都不在任何带 tracking 的控件内，光标在那
-// 两段移动不产生 MouseMove，seek 与重定位靠本节拍的轮询驱动
-constexpr int kHoverPollMs = 30;
-// 热区纵向：滑条上下各外扩的宽度（逻辑 px，两向同值——纵向正是用户找落点的那一度）
-constexpr int kHoverBandPx = 8;
-// 缩略图窗下沿与热区上沿的间隙（逻辑 px）：窗锚在带顶之上，热区因此不与窗矩形重叠，
-// 光标不会停在"自己刚建出来的窗口"上
-constexpr int kHoverGapPx = 2;
-// 缩略图内接框边长（逻辑 px，固定一档）：等于迷你默认视频区宽的一半，不随主窗
-// 尺寸与全屏切换变化
-constexpr int kThumbBoxPx = 200;
 
 // N67 视频区光标自动隐藏：播放中光标停在视频区且持续该时长无鼠标活动即隐藏
 // （Qt::BlankCursor）；任何鼠标活动立即恢复并重新计时
@@ -347,17 +331,23 @@ class PopupCloseWatch : public QObject {
 // 光标行为单源于本类（N67 §二-1）
 class CursorAutoHider : public QObject {
   public:
-    explicit CursorAutoHider(QWidget *video, QObject *parent) : QObject(parent), m_video(video) {
+    explicit CursorAutoHider(VideoSurface *video, QObject *parent)
+        : QObject(parent), m_video(video) {
         m_timer.setSingleShot(true);
         m_timer.setInterval(kCursorAutoHideMs);
         connect(&m_timer, &QTimer::timeout, this, &CursorAutoHider::onTimeout);
-        // WA_NativeWindow 置位即有 QWindow；N156 起主窗句柄终身稳定，该 QWindow
-        // 全程存活、过滤器无须重装。QPointer 仅作悬空兜底（失效模式退化为自动
-        // 隐藏静默失灵，而非悬空比对）
-        m_videoWindow = m_video->windowHandle();
-        Q_ASSERT(m_videoWindow);
-        if (m_videoWindow)
-            m_videoWindow->installEventFilter(this);
+        bindVideo(video);
+    }
+
+    void setVideoSurface(VideoSurface *video) {
+        if (m_video == video)
+            return;
+        showCursor();
+        m_timer.stop();
+        unbindVideo();
+        m_video = video;
+        bindVideo(video);
+        updateState();
     }
 
     // 播放态喂入（MpvController::pauseChanged / idleActive 转发）。两属性观察均
@@ -385,19 +375,12 @@ class CursorAutoHider : public QObject {
 
   protected:
     bool eventFilter(QObject *watched, QEvent *event) override {
-        if (watched != m_videoWindow)
+        if (watched != m_video)
             return false; // 只服务自己的安装点
         switch (event->type()) {
-        case QEvent::MouseMove:
         case QEvent::MouseButtonPress:
         case QEvent::Wheel:
             onActivity();
-            break;
-        case QEvent::Leave:
-            // 离开视频区：无条件恢复 + 停表。不走 updateState——Leave 瞬间光标
-            // 坐标可能仍落在边界内，误重布防会在 3 秒后藏走已离区的光标
-            showCursor();
-            m_timer.stop();
             break;
         default:
             break;
@@ -406,6 +389,23 @@ class CursorAutoHider : public QObject {
     }
 
   private:
+    void bindVideo(VideoSurface *video) {
+        video->installEventFilter(this);
+        connect(video, &VideoSurface::pointerMove, this, &CursorAutoHider::onActivity);
+        connect(video, &VideoSurface::pointerLeave, this, [this] {
+            // Leave 瞬间坐标可能仍在边界内，不走 updateState 以免误重布防
+            showCursor();
+            m_timer.stop();
+        });
+    }
+
+    void unbindVideo() {
+        if (!m_video)
+            return;
+        m_video->removeEventFilter(this);
+        disconnect(m_video, nullptr, this, nullptr);
+    }
+
     bool playing() const { return !m_paused && !m_idle; }
 
     bool cursorInVideo() const {
@@ -441,256 +441,11 @@ class CursorAutoHider : public QObject {
     }
 
     QTimer m_timer;
-    QWidget *m_video;
-    QPointer<QWindow> m_videoWindow;
+    VideoSurface *m_video;
     bool m_paused = true; // 初值即"暂停"：接线后由属性观察初值推送校正
     bool m_idle = true;
     bool m_mini = false; // 小窗期不布防，初值即"非小窗"（启动不进小窗）
     bool m_hidden = false;
-};
-
-// N107：进度条悬停缩略图会话机（文件内类，PopupCloseWatch / CursorAutoHider 同款
-// 口径；唯一调用方是 MainWindow，不另立文件）。
-// 会话只由进度条控件的鼠标事件驱动——Enter / Leave / MouseMove 三个事件即会话的
-// 全部输入，事件域就是控件自身，不往外装 tracking；过滤器只观察不消费，tooltip
-// 与常规派发不受影响。dwell 到期才建窗建核（快速掠过整条进度条根本不建）；离开
-// 不销毁，宽限到期复核光标：仍在热区内即自续同一节拍（不 seek 不重建），不在才
-// 收会话。一切"在不在"都是 QCursor::pos() 与热区矩形的比对（N67 cursorInVideo /
-// N66 右缘唤起同源）。热区以滑条 frameGeometry 实时推得（浮窗贴边跟随与重挂都不
-// 影响），纵向上下各外扩同一宽度、与宿主的容器边距无关；缩略图窗锚在热区上沿之
-// 上，故带顶到窗下沿恰为让开的间隙。会话期另有低频轮询兜事件盲区：热区的上下外
-// 扩段都不在任何带 tracking 的控件内，光标在那两段移动不产生 MouseMove，seek 与
-// 重定位由轮询驱动（滑条上的 MouseMove 仍即时响应）。
-// 播放侧事实（源串、能力位、时长、视频比例、开关位）由 MainWindow 一次性下发；
-// 引擎调用为跨线程队列投递，本类不做任何阻塞等待，sessionEnded 回执按会话代次
-// 校验后才隐藏窗口（N103 销毁顺序：core 拆完 → 窗口隐藏；代次用于挡掉上一场
-// core 的迟到回执误杀刚建好的新一场）。
-class ThumbHoverWatch : public QObject {
-  public:
-    ThumbHoverWatch(ChapterSlider *slider, ThumbWindow *window, ThumbEngine *engine,
-                    QWidget *mainWindow)
-        : QObject(mainWindow), m_slider(slider), m_window(window), m_engine(engine),
-          m_main(mainWindow) {
-        m_slider->installEventFilter(this);
-        m_dwellTimer = new QTimer(this);
-        m_dwellTimer->setSingleShot(true);
-        m_dwellTimer->setInterval(kHoverDwellMs);
-        connect(m_dwellTimer, &QTimer::timeout, this, [this] {
-            if (m_state != State::DwellPending)
-                return;
-            m_state = State::Idle;
-            buildSession(); // 条件不成立即静默不建
-        });
-        m_graceTimer = new QTimer(this);
-        m_graceTimer->setSingleShot(true);
-        m_graceTimer->setInterval(kHoverGraceMs);
-        connect(m_graceTimer, &QTimer::timeout, this, [this] {
-            if (m_state != State::Active)
-                return;
-            if (hotBand().contains(QCursor::pos())) {
-                m_graceTimer->start(); // 自续同一节拍：画面保持，不 seek 不重建
-                return;
-            }
-            m_pollTimer->stop();
-            m_state = State::Idle;
-            QMetaObject::invokeMethod(
-                m_engine, [e = m_engine] { e->endSession(); }, Qt::QueuedConnection);
-        });
-        m_pollTimer = new QTimer(this);
-        m_pollTimer->setInterval(kHoverPollMs);
-        connect(m_pollTimer, &QTimer::timeout, this, [this] {
-            if (m_state != State::Active)
-                return;
-            // 轮询兜事件盲区：热区的上下外扩段都不在任何带 tracking 的控件内，光标
-            // 在那两段移动不产生 MouseMove，seek 与重定位只靠轮询驱动
-            const QPoint cursor = QCursor::pos();
-            // 滑条被隐藏（小窗态整条底部条 hide）：宿主窗不随之隐藏，而复核读到的
-            // 是陈旧几何、判"仍在带内"会自续成永不销毁 —— 当场收
-            if (!m_slider->isVisible()) {
-                invalidateSession();
-                return;
-            }
-            if (!hotBand().contains(cursor))
-                return;
-            const double t = m_slider->timeAtGlobalX(cursor.x());
-            if (t >= 0.0) {
-                QMetaObject::invokeMethod(
-                    m_engine, [e = m_engine, t] { e->seekTo(t); }, Qt::QueuedConnection);
-            }
-            positionWindow(cursor);
-        });
-    }
-
-    // ——播放侧事实下发（MainWindow 各通路调用；判据本身收在本类）——
-    void setEnabled(bool on) {
-        m_enabled = on;
-        if (!on)
-            invalidateSession(); // 关：当场收掉在飞会话；开：下一次悬停即生效
-    }
-    void setSource(const QString &path, bool allowed) {
-        m_sourcePath = path;
-        m_allowed = allowed;
-    }
-    void setDuration(double v) { m_duration = v; }
-    void setVideoSize(int w, int h) {
-        m_videoW = w;
-        m_videoH = h;
-    }
-    // 换文件 / 停止 / 空闲：当场收掉在飞会话（dwell 一并取消）——旧条目的画面
-    // 不跨文件残留；引擎调用幂等，重复调用安全
-    void invalidateSession() {
-        m_dwellTimer->stop();
-        m_graceTimer->stop();
-        m_pollTimer->stop();
-        if (m_state != State::Idle) {
-            m_state = State::Idle;
-            QMetaObject::invokeMethod(
-                m_engine, [e = m_engine] { e->endSession(); }, Qt::QueuedConnection);
-        }
-    }
-    // 无事件的"已离开"（全屏控制带浮窗收起、滑条被隐藏或重挂、主窗挪位）：
-    // dwell 取消；会话期起宽限复核——带随几何实时重算，光标若仍在带内自续
-    void notifyLeft() {
-        if (m_state == State::DwellPending) {
-            m_dwellTimer->stop();
-            m_state = State::Idle;
-        } else if (m_state == State::Active) {
-            m_graceTimer->start();
-        }
-    }
-    bool isSessionActive() const { return m_state == State::Active; }
-    // 引擎 sessionEnded 回执：core 已拆完，此刻才可隐藏窗口。回执带代次，只认
-    // 当前在飞那一场——上一场 core 的迟到回执（拆解阻塞、投递无序）不得收掉刚
-    // show 的新窗口，否则新场 core 会在已 unmap 的宿主窗上继续渲染（N103 纪律②）
-    void handleSessionEnded(quint64 seq) {
-        if (seq != m_sessionSeq)
-            return;
-        m_window->hide();
-        m_pollTimer->stop();
-        if (m_state == State::Active)
-            m_state = State::Idle;
-    }
-
-  protected:
-    bool eventFilter(QObject *watched, QEvent *event) override {
-        if (watched != m_slider)
-            return QObject::eventFilter(watched, event);
-        switch (event->type()) {
-        case QEvent::Enter:
-            OXBOW_LOG_DEBUG() << "thumb enter state=" << int(m_state);
-            if (m_state == State::Active)
-                m_graceTimer->stop(); // 回到滑条即继续
-            else if (m_state == State::Idle) {
-                m_state = State::DwellPending;
-                m_dwellTimer->start(); // dwell 只在 Enter 那一刻起，不重复起
-            }
-            break;
-        case QEvent::Leave:
-            if (m_state == State::DwellPending) {
-                m_dwellTimer->stop();
-                m_state = State::Idle;
-            } else if (m_state == State::Active) {
-                m_graceTimer->start(); // 到期复核兜底，期间回落即取消
-            }
-            break;
-        case QEvent::MouseMove:
-            if (m_state == State::Active) {
-                const QPoint cursor = QCursor::pos();
-                const double t = m_slider->timeAtGlobalX(cursor.x());
-                if (t >= 0.0) {
-                    QMetaObject::invokeMethod(
-                        m_engine, [e = m_engine, t] { e->seekTo(t); }, Qt::QueuedConnection);
-                }
-                positionWindow(cursor);
-            }
-            break;
-        default:
-            break;
-        }
-        return false;
-    }
-
-  private:
-    enum class State { Idle, DwellPending, Active };
-
-    // 热区：滑条全局矩形纵向上下各外扩 bandPx、横向不扩。上下对称是有意的——纵向
-    // 正是用户找落点的那一度（§5），往上挪光标不该退出会话；锚点只从滑条自身几何
-    // 推得，与宿主容器的边距无关
-    QRect hotBand() const {
-        const int band = kHoverBandPx;
-        return QRect(m_slider->mapToGlobal(QPoint(0, 0)), m_slider->size())
-            .adjusted(0, -band, 0, band);
-    }
-
-    void buildSession() {
-        // 诊断日志（thumb）：一次悬停一行，列全部闸口取值，失败定位用
-        OXBOW_LOG_DEBUG() << "thumb build"
-                          << "enabled=" << m_enabled << "allowed=" << m_allowed
-                          << "path=" << m_sourcePath << "dur=" << m_duration
-                          << "slider=" << m_slider->isVisible() << m_slider->isEnabled();
-        if (!m_enabled || !m_allowed || m_sourcePath.isEmpty() || m_duration <= 0.0)
-            return;
-        if (!m_slider->isVisible() || !m_slider->isEnabled())
-            return; // 小窗 / 停止态滑条不可见不可用，悬停无从发生
-        const QPoint cursor = QCursor::pos();
-        if (!hotBand().contains(cursor))
-            return; // dwell 期光标可能已离开
-        const double start = m_slider->timeAtGlobalX(cursor.x());
-        if (start < 0.0)
-            return;
-        const int box = kThumbBoxPx;
-        QSize size(box, box);
-        if (m_videoW > 0 && m_videoH > 0) {
-            // 按片源宽高比内接、不留黑边；极宽片源缩成扁条是正确结果（N68 纪律同源）
-            const double scale = qMin(double(box) / m_videoW, double(box) / m_videoH);
-            size = QSize(qMax(1, qRound(m_videoW * scale)), qMax(1, qRound(m_videoH * scale)));
-        }
-        m_window->resize(size);
-        positionWindow(cursor);
-        m_window->show();  // show 必须早于 VO 开始渲染（N103 纪律①），引擎调用为
-        m_window->raise(); // 队列投递，show 先于 loadfile 落地有保证
-        // 引擎调用一律队列投递（引擎 affine 专属线程，mpv_command 的同步阻塞
-        // 不得落 GUI 线程）；functor 形态免 metatype 注册。代次随会话递增，回执
-        // 按号比对
-        const quint64 seq = ++m_sessionSeq;
-        QMetaObject::invokeMethod(
-            m_engine,
-            [e = m_engine, seq, wid = m_window->hostWid(), path = m_sourcePath, start] {
-                e->startSession(seq, wid, path, start);
-            },
-            Qt::QueuedConnection);
-        m_state = State::Active;
-        m_pollTimer->start();
-    }
-
-    // 水平以光标为中心夹在主窗内；垂直锚在热区上沿之上——窗下沿 = 带顶 −
-    // kHoverGapPx（让开的间隙，与 §5"热区不与窗口矩形重叠"同源）；frameless
-    // 窗 move() 定位即外框左上角（N1⑥ 的 frameGeometry 语义在此等价）
-    void positionWindow(const QPoint &cursor) {
-        const QRect frame = m_main->frameGeometry();
-        const int x = qBound(frame.left(), cursor.x() - m_window->width() / 2,
-                             frame.right() - m_window->width() + 1);
-        const int y = hotBand().top() - kHoverGapPx - m_window->height();
-        if (m_window->geometry().topLeft() == QPoint(x, y))
-            return; // 光标静止的轮询节拍不空转 SetWindowPos
-        m_window->move(x, y);
-    }
-
-    ChapterSlider *m_slider;
-    ThumbWindow *m_window;
-    ThumbEngine *m_engine;
-    QWidget *m_main;
-    QTimer *m_dwellTimer = nullptr;
-    QTimer *m_graceTimer = nullptr;
-    QTimer *m_pollTimer = nullptr; // 会话期光标轮询（热区外扩段的事件盲区）
-    State m_state = State::Idle;
-    quint64 m_sessionSeq = 0; // 会话代次：引擎回执按号比对，0 = 从未建场
-    bool m_enabled = true;    // INI 键 hoverThumbnail（restoreSettings / 运行期切换下发）
-    bool m_allowed = false;   // 条目能力位（fileLoaded 一次性下发）
-    QString m_sourcePath;     // 在播身份串（fileLoaded 一次性下发）
-    double m_duration = 0.0;
-    int m_videoW = 0;
-    int m_videoH = 0;
 };
 
 // N156：子控件边缘的缩放热区与光标。视频区 / 列表 / 控制行铺满客户区，容器边距
@@ -795,8 +550,80 @@ class MainWindow::EdgeGestureWatch : public QObject {
     QPointer<QWidget> m_grabWidget; // 自驱动环路起步时接管事件流的控件（Begin 所在子控件）
 };
 
+QWidget *MainWindow::videoWidget() const { return m_videoWidget; }
+
+VideoSurface *MainWindow::videoSurface() const { return m_videoWidget; }
+
+bool MainWindow::attachVideoSurface(mpv_handle *handle) {
+    const WId nativeHandle = m_videoWidget->nativeHandle();
+    if (!m_videoWidget->attach(handle, nativeHandle))
+        return false;
+    if (m_thumbs)
+        m_thumbs->setBackend(m_videoWidget->backend());
+    return true;
+}
+
+// N188：两支视频面构造期都连好，非活动支隐藏不出流
+void MainWindow::bindVideoSurfacePointer(VideoSurface *surface) {
+    connect(surface, &VideoSurface::pointerMove, this, &MainWindow::onVideoPointerMove);
+    connect(surface, &VideoSurface::pointerLeave, this, &MainWindow::onVideoPointerLeave);
+}
+
+void MainWindow::onVideoPointerMove(const QPointF &pos) {
+    if (mouseForwardingActive())
+        forwardMouseMove(pos);
+    // N66：全屏期唤起——原始 move 早于 widget 层追踪门闸
+    if (m_fullscreen)
+        evaluateOverlayVisibility(m_videoWidget->mapTo(this, pos.toPoint()));
+}
+
+void MainWindow::onVideoPointerLeave() {
+    if (mouseForwardingActive())
+        forwardMouseLeave();
+}
+
+bool MainWindow::replaceVideoSurface(mpv_handle *handle) {
+    if (!m_alternateVideoWidget)
+        return false;
+
+    // N117：焦点若在旧视频面（Tab 进入），换面后原样交给新面；旧面本来无焦点则维持 null
+    const bool restoreVideoFocus = QApplication::focusWidget() == m_videoWidget;
+    clearForwardedMouseState();
+    m_videoWidget->detach();
+    m_videoWidget->removeEventFilter(this);
+    m_videoWidget->hide();
+    m_videoWidget->deleteLater(); // 旧面不再参与切换，销毁推迟到本轮事件循环之后
+
+    m_videoWidget = m_alternateVideoWidget;
+    m_alternateVideoWidget = nullptr;
+
+    m_cursorHider->setVideoSurface(m_videoWidget);
+    m_osd->setVideoWidget(m_videoWidget);
+    m_cacheOsd->setVideoWidget(m_videoWidget);
+    if (m_scriptMenu)
+        m_scriptMenu->setVideoWidget(m_videoWidget);
+    if (m_navigator)
+        m_navigator->setRenderArea(m_videoWidget);
+
+    m_videoWidget->installEventFilter(this);
+    m_videoWidget->show();
+    syncVideoGeometry();
+    m_videoWidget->raise();
+    if (restoreVideoFocus)
+        m_videoWidget->setFocus(Qt::TabFocusReason);
+    return attachVideoSurface(handle);
+}
+
+void MainWindow::abortStartup() {
+    if (m_videoWidget)
+        m_videoWidget->detach();
+    if (m_thumbs)
+        m_thumbs->abortStartup();
+}
+
 MainWindow::MainWindow(MpvController *controller, AppearanceManager *appearance,
-                       std::shared_ptr<StreamRelay> relay, QWidget *parent)
+                       Backend preferredBackend, std::shared_ptr<StreamRelay> relay,
+                       QWidget *parent)
     : QMainWindow(parent), m_controller(controller), m_relay(std::move(relay)),
       m_appearance(appearance) {
     // N156：主窗 flags 构造期一次定死（先于 m_videoWidget 装配触发的 windowHandle()
@@ -866,38 +693,21 @@ MainWindow::MainWindow(MpvController *controller, AppearanceManager *appearance,
     // syncVideoGeometry 手动同步。父链构造期确定后全程不动——setParent 会
     // 销毁重建原生 HWND 使 mpv wid 失效。与后装配的窗框容器同为原生兄弟，
     // 后创建者默认压在本窗之上，故装配末须把视频区提到同级 Z 序顶端
-    m_videoWidget = new QWidget(this);
-    m_videoWidget->setAttribute(Qt::WA_NativeWindow);
-    m_videoWidget->setAttribute(Qt::WA_DontCreateNativeAncestors);
-    m_videoWidget->setAutoFillBackground(true);
-    QPalette videoPal = m_videoWidget->palette();
-    videoPal.setColor(QPalette::Window, Qt::black);
-    m_videoWidget->setPalette(videoPal);
-    m_videoWidget->installEventFilter(this); // 单击/双击分流
-    // N97：视频区接受本地文件拖放（三类事件在同一 eventFilter 分支内受理与分派）
-    m_videoWidget->setAcceptDrops(true);
-    // N117：只作 Tab 落点（ClickFocus 会让点击置焦与 N5 清焦同轮竞争）；持焦与
-    // 归空在键盘语义上等价，FocusIn 由本类 eventFilter 按 reason 自清。Tab 能否
-    // 走到 TabFocus 单挂的控件由 styleHints()->tabFocusBehavior() 决定（Windows
-    // 缺省 TabFocusAllControls，判据即 TabFocus；macOS 缺省只认 StrongFocus）
-    m_videoWidget->setFocusPolicy(Qt::TabFocus);
-    // N66 §三-4：唤起固定走 QWindow 层——WA_NativeWindow 置位即有 QWindow，平台
-    // 投递给原生 HWND 的每条 move 由 Qt 无条件转发到该 QWindow，早于 widget 层的
-    // 鼠标追踪门闸，无须开追踪、无回退分支。指针落成员：安装与 eventFilter 比对
-    // 同一个对象（N156 起句柄终身稳定，该 QWindow 全程存活）
-    m_videoWindow = m_videoWidget->windowHandle();
-    Q_ASSERT(m_videoWindow);
-    if (m_videoWindow)
-        m_videoWindow->installEventFilter(this);
+    m_videoWidget = createVideoSurface(this, preferredBackend);
+    // N188：只建 OpenGL → wid 回退面
+    if (preferredBackend == Backend::OpenGL && !Platform::isNativeWayland()) {
+        m_alternateVideoWidget = createVideoSurface(this, Backend::Wid);
+        m_alternateVideoWidget->hide();
+        bindVideoSurfacePointer(m_alternateVideoWidget);
+    }
+    m_videoWidget->installEventFilter(this); // 单击/双击、拖放、滚轮、右键菜单分流
+    bindVideoSurfacePointer(m_videoWidget);  // 移动/离开由视频面按后端源层归口出流
     // N67：视频区光标自动隐藏——构造即接管事件过滤；播放态由 connectController
     // 的两条转发 connect 喂入
     m_cursorHider = new CursorAutoHider(m_videoWidget, this);
 
-    // N113：OSD 控制器——紧跟视频区装配就位。必须早于 ThumbWindow 创建：其内部
-    // hostWid() 会触发主窗 QMoveEvent，落位末尾要读 m_osd；这些调用点不做空指针
-    // 容错，装配序就是防线，错序靠崩溃显影
+    // N113/N153：OSD 控制器须先于缩略图宿主创建
     m_osd = new OsdController(this, m_videoWidget, m_controller);
-    // N153：缓冲状态 OSD——与 m_osd 同一装配序约束，同样必须早于 ThumbWindow
     m_cacheOsd = new CacheStatusOsd(this, m_videoWidget, m_controller);
 
     // N66 §三-4：弹层关闭补重评经 qApp 级过滤器观察——观察器为独立对象（原因见
@@ -940,19 +750,10 @@ MainWindow::MainWindow(MpvController *controller, AppearanceManager *appearance,
 
     m_marks = new MarkAggregator(m_bookmarkMgr); // N15：标记聚合器
 
-    // N107：缩略图装配——引擎跑专属线程（无 parent，随 finished 的 deleteLater 收尾，
-    // 析构在引擎线程内执行使 core 拆解不落 GUI 线程）；窗口与会话机留 GUI 线程，
-    // 窗口复用一套，hide/show 切换。relay 与主 core 同一实例（端点表不分份）
-    m_thumbThread = new QThread(this);
-    m_thumbThread->setObjectName(QStringLiteral("thumb-engine"));
-    m_thumbEngine = new ThumbEngine(m_relay);
-    m_thumbEngine->moveToThread(m_thumbThread);
-    connect(m_thumbThread, &QThread::finished, m_thumbEngine, &QObject::deleteLater);
-    m_thumbThread->start();
-    m_thumbWindow = new ThumbWindow(this);
-    m_thumbWatch = new ThumbHoverWatch(m_progressSlider, m_thumbWindow, m_thumbEngine, this);
-    connect(m_thumbEngine, &ThumbEngine::sessionEnded, this,
-            [this](quint64 seq) { m_thumbWatch->handleSessionEnded(seq); });
+    // N107：缩略图一侧全部交给协调器持有（引擎线程、宿主窗、会话机、停机握手）
+    m_thumbs = new ThumbSessionCoordinator(m_progressSlider, this, m_relay, this);
+    // 正常退出的异步收口点：协调器已隐藏宿主窗，Qt 循环只由 SHUTDOWN 出口收
+    connect(m_thumbs, &ThumbSessionCoordinator::stopped, this, [] { QCoreApplication::exit(0); });
 
     // ---- N156：自绘窗框装配 ----
     // 标题栏容器放中央容器首行、不进 QMainWindow 菜单区：样式或平台主题经 menuBar()
@@ -1074,6 +875,9 @@ MainWindow::MainWindow(MpvController *controller, AppearanceManager *appearance,
 }
 
 MainWindow::~MainWindow() {
+    if (m_videoWidget)
+        m_videoWidget->detach();
+    Q_ASSERT(!m_thumbs || m_thumbs->engineStopped());
     // N179：脚本列表通道先关——注册表里的端口是控制器的非拥有句柄，关后不得再发送
     if (m_scriptListChannel)
         m_scriptListChannel->close();
@@ -1090,15 +894,6 @@ MainWindow::~MainWindow() {
     m_aiSubtitleDialog = nullptr;
     if (m_aiSubtitleJob)
         m_aiSubtitleJob->cancel();
-    // N107：N103 销毁顺序——先阻塞拆缩略图 core 再停引擎线程，子控件（宿主窗）
-    // 随基类析构在其后销毁。常规退出已由 onMpvShutdown 收口（幂等），本处兜底
-    if (m_thumbEngine)
-        QMetaObject::invokeMethod(
-            m_thumbEngine, [e = m_thumbEngine] { e->endSession(); }, Qt::BlockingQueuedConnection);
-    if (m_thumbThread) {
-        m_thumbThread->quit();
-        m_thumbThread->wait();
-    }
 }
 
 QWidget *MainWindow::createLeftArea() {
@@ -1913,22 +1708,21 @@ void MainWindow::connectController() {
         // N107 §4：装载完成查条目能力位并一次性下发，此后该文件生命周期内不再查询。
         // 行号与 tab 现读（镜像时序不可靠，与 forwardReportSegment 同款口径）
         const PlaylistEntity::Ptr e = livePlayingEntity();
-        m_thumbWatch->setSource(m_controller->currentPlayingPath(),
-                                e && e->supportsSecondaryDecode());
+        m_thumbs->setSource(m_controller->currentPlayingPath(), e && e->supportsSecondaryDecode());
     });
     connect(m_controller, &MpvController::durationChanged, this,
-            [this](const QString &, double v) { m_thumbWatch->setDuration(v); });
+            [this](const QString &, double v) { m_thumbs->setDuration(v); });
     // N110：喂缩略图的是**片源像素尺寸**，不是信号载荷的有效尺寸——第二 core
     // 呈现未拉伸的像素帧（N110 §四-3.1），故经源尺寸出口现读再喂
     connect(m_controller, &MpvController::videoSizeChanged, this, [this](int, int) {
         const QSize src = m_controller->sourceVideoSize();
-        m_thumbWatch->setVideoSize(src.width(), src.height());
+        m_thumbs->setVideoSize(src.width(), src.height());
     });
     connect(m_controller, &MpvController::endFile, this,
-            [this](int) { m_thumbWatch->invalidateSession(); });
+            [this](int) { m_thumbs->invalidateSession(); });
     connect(m_controller, &MpvController::idleActive, this, [this](bool active) {
         if (active)
-            m_thumbWatch->invalidateSession();
+            m_thumbs->invalidateSession();
     });
 
     connect(m_playlist, &PlaylistWidget::playRequested, this, &MainWindow::onPlayRequested);
@@ -2174,7 +1968,7 @@ void MainWindow::onPluginIniKeysChanged(const QStringList &keys) {
                     .toBool();
             if (on != m_hoverThumbnailEnabled) {
                 m_hoverThumbnailEnabled = on;
-                m_thumbWatch->setEnabled(on);
+                m_thumbs->setEnabled(on);
             }
         }
         // N155：Tools 菜单开关——更新成员，下一次展开按新值构建
@@ -3014,8 +2808,8 @@ void MainWindow::moveEvent(QMoveEvent *event) {
     if (m_restoreRefitPending && m_frameBackend->restoreGeometryDeferred())
         tryRestoreRefit();
     repositionNavigator();
-    if (m_thumbWatch)
-        m_thumbWatch->notifyLeft(); // N107 §2：主窗挪位使热区挪位，无事件按"已离开"起复核
+    if (m_thumbs)
+        m_thumbs->notifyLeft(); // N107 §2：主窗挪位使热区挪位，无事件按"已离开"起复核
     // 纯移动不改视频矩形，落位只为 OSD 浮窗跟随全局位置（N162）
     requestVideoGeometrySync();
     // OS 驱动的几何当场兑现：模态拖拽循环里 posted 事件整段不派发。须窗口已可见——
@@ -3043,8 +2837,8 @@ void MainWindow::changeEvent(QEvent *event) {
     // 窗，随 owner 一起隐掉，而带内复核读到的仍是旧几何、判"在"即自续，会话与
     // core 会挂在已 unmap 的窗口上永不销毁（N103 纪律②），故当场收
     if (event->type() == QEvent::WindowStateChange && (windowState() & Qt::WindowMinimized) &&
-        m_thumbWatch)
-        m_thumbWatch->invalidateSession();
+        m_thumbs)
+        m_thumbs->invalidateSession();
     // 插在覆盖态早退守卫之前，覆盖态内部的窗口态转移也幂等重算
     if (event->type() == QEvent::WindowStateChange)
         applyFrame();
@@ -3095,6 +2889,8 @@ void MainWindow::syncVideoGeometry() {
                                               m_videoPlaceholder->size());
     if (target != m_videoWidget->geometry())
         m_videoWidget->setGeometry(target);
+    // N188：离屏目标按设备像素下推
+    m_videoWidget->resizeSurface(m_videoWidget->size() * m_videoWidget->devicePixelRatioF());
     m_osd->reposition();
     m_cacheOsd->reposition();
     repositionFullscreenOverlays(); // N66：两条带几何与视频区对位同源（§三-3 挂载点并列）
@@ -3130,7 +2926,7 @@ void MainWindow::ensureFullscreenOverlays() {
         // WM 堆叠——Windows 侧本就是这一机制。附带收益：播放列表需要键盘焦点（搜索框
         // / 列表导航），受管即恢复 WM 的焦点指派。标志只在构造期给，此后不碰任何
         // flags（§8 重建律：StaysOnTop 经 Qt 通道变更实测触发平台窗口销毁重建）
-        if (bypassWm)
+        if (bypassWm && Platform::isXcb())
             flags |= Qt::X11BypassWindowManagerHint;
 #else
         Q_UNUSED(bypassWm);
@@ -3164,8 +2960,8 @@ void MainWindow::ensureFullscreenOverlays() {
 void MainWindow::reparentIntoOverlay(QWidget *what, QWidget *host) {
     host->layout()->addWidget(what);
     what->setVisible(true);
-    if (what == m_bottomBar && m_thumbWatch)
-        m_thumbWatch->notifyLeft(); // N107 §2：滑条随带重挂，无事件按"已离开"处理
+    if (what == m_bottomBar && m_thumbs)
+        m_thumbs->notifyLeft(); // N107 §2：滑条随带重挂，无事件按"已离开"处理
 }
 
 // §三-3：挂回原位——播放列表回 splitter（末位追加即索引 1，左 pane 恒在 0，
@@ -3183,8 +2979,8 @@ void MainWindow::restoreOriginalParent(QWidget *what) {
         m_leftPane->layout()->addWidget(what);
         what->setVisible(true);
     }
-    if (what == m_bottomBar && m_thumbWatch)
-        m_thumbWatch->notifyLeft(); // N107 §2：滑条随带重挂，无事件按"已离开"处理
+    if (what == m_bottomBar && m_thumbs)
+        m_thumbs->notifyLeft(); // N107 §2：滑条随带重挂，无事件按"已离开"处理
 }
 
 // §三-3：浮窗显隐唯一出口（§三-5 末条：显隐只经此，不在别处直接 setVisible/show）。
@@ -3203,8 +2999,8 @@ void MainWindow::setOverlayShown(Overlay which, bool shown) {
     }
     overlay->setVisible(shown);
     // N107 §2：控制带浮窗收起即无事件的"已离开"——当场起宽限复核收掉缩略图
-    if (!shown && which == Overlay::ControlBar && m_thumbWatch)
-        m_thumbWatch->notifyLeft();
+    if (!shown && which == Overlay::ControlBar && m_thumbs)
+        m_thumbs->notifyLeft();
     if (shown)
         overlay->raise(); // §二-6：各浮窗 show 时自行 raise，互不干预对方 Z 序
 }
@@ -3244,7 +3040,7 @@ void MainWindow::evaluateOverlayVisibility(const QPoint &clientPos) {
     const bool popup = QApplication::activePopupWidget() != nullptr;
     const bool holdControl = m_progressSlider->isSliderDown() || m_volumeSlider->isSliderDown() ||
                              popup || m_fsResizing ||
-                             (m_thumbWatch && m_thumbWatch->isSessionActive()); // N107 §5②
+                             (m_thumbs && m_thumbs->isSessionActive()); // N107 §5②
     const bool holdPlaylist = m_fsResizing || popup;
     const bool holdTitle = popup;
     // §二-3 "光标停在浮窗内无限期保持显示"：已显示的浮窗以自身矩形保活（Leave 收起
@@ -3285,19 +3081,17 @@ void MainWindow::repositionFullscreenOverlays() {
             QRect(client.left(), client.top(), client.width(), m_titleBarHeight));
     if (m_playlistOverlay) {
         const int w = qBound(m_playlist->minimumWidth(), m_fsPlaylistWidth, client.width() / 2);
-#ifndef Q_OS_WIN
-        // N83：播放列表回受管体系后几何会被 WM 按 strut 约束到工作区——若仍按全屏高
-        // 下发，WM 会把它压回来、进出各有一段可见回弹。直接按所在屏工作区与主窗客户区
-        // 的交叠下发：所求即所得（不再满屏高，底部让给面板）
-        const QRect work = screen()->availableGeometry();
-        const int top = qMax(client.top(), work.top());
-        const int bottom = qMin(client.bottom(), work.bottom());
-        m_playlistOverlay->setGeometry(
-            QRect(client.right() - w + 1, top, w, qMax(1, bottom - top + 1)));
-#else
-        m_playlistOverlay->setGeometry(
-            QRect(client.right() - w + 1, client.top(), w, client.height()));
-#endif
+        if (Platform::isXcb()) {
+            // N83：回受管体系后按全屏高下发会被 WM 压回工作区；直接取工作区与客户区交叠
+            const QRect work = screen()->availableGeometry();
+            const int top = qMax(client.top(), work.top());
+            const int bottom = qMin(client.bottom(), work.bottom());
+            m_playlistOverlay->setGeometry(
+                QRect(client.right() - w + 1, top, w, qMax(1, bottom - top + 1)));
+        } else {
+            m_playlistOverlay->setGeometry(
+                QRect(client.right() - w + 1, client.top(), w, client.height()));
+        }
         if (m_fsResizeStrip) { // 热区条随宿主高度走（手动几何，不进布局）
             m_fsResizeStrip->setGeometry(0, 0, kFullscreenResizeHotspotWidth,
                                          m_playlistOverlay->height());
@@ -3651,7 +3445,7 @@ void MainWindow::toggleFullscreen() {
         // showFullScreen 原地生效、不重建平台窗口，wid 与 mpv 嵌入不受连坐。
         // N141：全程不碰 flags（withdraw 使 EWMH 状态请求无人受理）；最大化态改走
         // EWMH 直发，免掉 Qt 分条发状态差的中间帧
-        m_fsStateDirect = m_preFsMaximized;
+        m_fsStateDirect = m_preFsMaximized && Platform::isXcb();
         if (m_fsStateDirect)
             m_frameBackend->enterFullscreenNative();
         else
@@ -4027,22 +3821,7 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
             break;
         }
     }
-    if (watched == m_videoWindow) {
-        // N157：本层只转 move / leave，按键在 widget 层单点转发；转发后一律续流
-        if (mouseForwardingActive()) {
-            if (event->type() == QEvent::MouseMove) {
-                forwardMouseMove(static_cast<const QMouseEvent *>(event)->position());
-            } else if (event->type() == QEvent::Leave) {
-                forwardMouseLeave();
-            }
-        }
-        // N66 §三-4：唤起——QWindow 层原始 move（早于 widget 层追踪门闸，无须
-        // 开追踪）。非全屏早退；全屏时转主窗客户区坐标交分区判据
-        if (event->type() == QEvent::MouseMove && m_fullscreen) {
-            const auto *me = static_cast<QMouseEvent *>(event);
-            evaluateOverlayVisibility(m_videoWidget->mapTo(this, me->position().toPoint()));
-        }
-    } else if (watched == m_controlOverlay || watched == m_playlistOverlay) {
+    if (watched == m_controlOverlay || watched == m_playlistOverlay) {
         // N66 §三-4：浮窗 Leave → 按当前光标重评一次。挂起与保活判据的唯一实现在
         // evaluateOverlayVisibility（§三-3），此处不重复——光标已离开浮窗，保活
         // 分支自然为假即收起；"离开控制栏甩进右缘带"的切换也由同一处收口
@@ -4074,7 +3853,7 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
             auto *ce = static_cast<QContextMenuEvent *>(event);
             if (ce->reason() == QContextMenuEvent::Keyboard)
                 break;
-            // N157：透传开启吞掉，右键归 mpv 的上下文菜单
+            // N157：透传开启吞掉本事件，右键归 mpv；补投键事件会双开菜单
             if (mouseForwardingActive())
                 return true;
             showVideoContextMenu(ce->globalPos());
@@ -4082,12 +3861,16 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
         }
         case QEvent::MouseButtonPress:
         case QEvent::MouseButtonDblClick: {
-            // N157：门控判在前（全按钮转发，表外按钮由取名落空跳过）；清焦保留
-            // （N5：点击画面使方向键回全局音量，对全部按钮生效）
+            // N157：门控判在前（全按钮转发，表外按钮由取名落空跳过）
             if (mouseForwardingActive()) {
+                const auto *me = static_cast<const QMouseEvent *>(event);
+                // N5：早退前先把焦点交回全局，否则右键后方向键仍落在播放列表
                 if (auto *fw = QApplication::focusWidget())
                     fw->clearFocus();
-                forwardMouseButton(static_cast<const QMouseEvent *>(event), true);
+                // mpv 原生输入面自己收得到右键，代投会双开菜单
+                if (me->button() == Qt::RightButton && m_videoWidget->voOwnsInputSurface())
+                    return true;
+                forwardMouseButton(me, true);
                 return true;
             }
             auto *me = static_cast<QMouseEvent *>(event);
@@ -4117,7 +3900,10 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
         case QEvent::MouseButtonRelease:
             // N157：透传开启转发抬起并按需释放 grab；关闭态不处理（落默认）
             if (mouseForwardingActive()) {
-                forwardMouseButton(static_cast<const QMouseEvent *>(event), false);
+                const auto *me = static_cast<const QMouseEvent *>(event);
+                if (me->button() == Qt::RightButton && m_videoWidget->voOwnsInputSurface())
+                    return true; // 按下未代投，抬起也不投
+                forwardMouseButton(me, false);
                 return true;
             }
             break;
@@ -4851,6 +4637,11 @@ void MainWindow::updateVolumeSliderRange() {
 void MainWindow::announceScriptReady() { m_scriptVersion->announce(); }
 
 void MainWindow::onMpvShutdown() {
+    if (m_thumbs && m_thumbs->shutdownPending())
+        return; // 重复 SHUTDOWN：停机握手已在途，不重跑落盘与上报收口
+    m_closing = true;
+    m_videoWidget->detach();
+
     // mpv 侧发起退出（终端按 q、其他脚本发 quit）时 closeEvent 不会触发，
     // 在此补保存会话；窗口关闭路径随后到来的重复保存写同值幂等无害
     saveSettings();
@@ -4860,16 +4651,11 @@ void MainWindow::onMpvShutdown() {
     // aboutToQuit 的传输闸门（g_appQuitting）一旦落位，最后那条 Stop 会被 HttpClient
     // 静默吞掉且无任何日志
     m_reportDriver->flushAndJoin(200);
-    // N107：先阻塞拆缩略图 core（引擎线程循环仍在跑，BlockingQueuedConnection 可达）
-    // 并收起窗口——不留孤悬窗口进退出生序，第二 core 也不与 mpv 宿主收尾并发
-    // （N103 销毁顺序同源；无在飞会话时为瞬时空调用）
-    QMetaObject::invokeMethod(
-        m_thumbEngine, [e = m_thumbEngine] { e->endSession(); }, Qt::BlockingQueuedConnection);
-    m_thumbWindow->hide();
-    // 收口用 exit() 而非 quit()：本插件的 Qt 循环跑在 mpv 的 cplugin 线程（非进程主线程），
-    // quit() 在这种布局下只往 qApp 投递一个 Quit 事件、实测永不兑现；exit() 当场同步退出
-    // 本线程循环栈上的全部循环（模态对话框还开着时一并收掉）
-    QCoreApplication::exit(0);
+    // shutdown() 返回 true 表示引擎已停机、当场走出口；quit() 在 cplugin 线程实测不兑现
+    if (m_thumbs && m_thumbs->shutdown()) {
+        QCoreApplication::exit(0);
+        return;
+    }
 }
 
 void MainWindow::saveSettings() {
@@ -4942,7 +4728,7 @@ void MainWindow::restoreSettings() {
     // 会话机已在构造期装配，此处置位即生效）
     m_hoverThumbnailEnabled =
         settings.value(QStringLiteral("hoverThumbnail"), App::hoverThumbnailDefault()).toBool();
-    m_thumbWatch->setEnabled(m_hoverThumbnailEnabled);
+    m_thumbs->setEnabled(m_hoverThumbnailEnabled);
     // N155：Tools 菜单的 mpv menu-data 段开关（INI 键 showMpvMenuData，缺键关；
     // 运行期变更经 onPluginIniKeysChanged 更新成员）
     m_showMpvMenuData =

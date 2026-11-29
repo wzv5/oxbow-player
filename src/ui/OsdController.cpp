@@ -4,6 +4,7 @@
 
 #include "Constants.h"
 #include "mpvbridge/MpvController.h"
+#include "platform/PlatformPolicy.h"
 
 // ---- N113：OSD 三形态控制器（通道分派 / 合并队列 / 2s 时限）----
 
@@ -132,6 +133,13 @@ OsdController::Mode OsdController::modeFromIniValue(const QString &raw) {
     if (v == QLatin1String("standalone"))
         return Mode::Standalone;
     return Mode::Overlay; // "overlay" 与其余一切值（缺键时调用方取 "overlay" 传入）
+}
+
+void OsdController::setVideoWidget(QWidget *videoWidget) {
+    if (m_videoWidget == videoWidget)
+        return;
+    m_videoWidget = videoWidget;
+    reposition();
 }
 
 void OsdController::setMode(Mode mode) {
@@ -280,12 +288,10 @@ void OsdController::ensureOverlay() {
         return;
     Qt::WindowFlags overlayFlags = Qt::Tool | Qt::FramelessWindowHint |
                                    Qt::WindowDoesNotAcceptFocus | Qt::WindowTransparentForInput;
-#ifndef Q_OS_WIN
-    // Linux/X11：合成器对受管 Tool 窗施加"保持在屏内"的保屏钳制（四向、逐轴），
-    // 主窗拖出工作区后 OSD 冻在屏缘不再跟随；绕过窗口管理器即脱离该路径，恢复
-    // 自由定位。Windows 的 SetWindowPos 无此钳制，不引入该 hint（语义也与 X11 不同）
-    overlayFlags |= Qt::X11BypassWindowManagerHint;
-#endif
+    if (Platform::isXcb()) {
+        // Linux/X11：受管 Tool 窗被合成器钳制在屏内，绕过 WM 才不冻在屏缘；Windows 无此钳制
+        overlayFlags |= Qt::X11BypassWindowManagerHint;
+    }
     m_videoOverlay = new QWidget(m_host, overlayFlags);
     m_videoOverlay->setAttribute(Qt::WA_TranslucentBackground);
     m_videoOverlay->setAttribute(Qt::WA_ShowWithoutActivating);
