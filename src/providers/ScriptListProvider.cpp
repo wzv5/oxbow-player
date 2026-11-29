@@ -168,6 +168,8 @@ class ScriptListSettingsPage : public ProviderSettingsPage {
         m_idCombo->addItem(QString());
         if (const auto channel = registry ? registry->resolve<ScriptListChannel>() : nullptr)
             m_idCombo->addItems(channel->registeredIds());
+        // Breeze 按 sizeHint 定宽，空首项令宽度提示塌到箭头宽，显式钉最小宽
+        m_idCombo->setMinimumWidth(220);
         form->addRow(tr("ID"), m_idCombo);
 
         auto *note =
