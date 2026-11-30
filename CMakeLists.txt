@@ -143,9 +143,9 @@ add_library(oxbowcore MODULE
     src/MainWindow.cpp
     src/MainWindow.h
     src/WindowStateHost.h
-    src/FrameBackend.h
-    src/platform/PlatformPolicy.cpp
-    src/platform/PlatformPolicy.h
+    src/platform/FrameBackend.h
+    src/platform/FrameBackendFactory.h
+    src/platform/PlatformUtil.h
     src/ui/MenuSpec.h # N119：菜单描述表（header-only，唯一消费者是 MainWindow）
     src/ui/WindowTitleBar.cpp
     src/ui/WindowTitleBar.h

@@ -2,7 +2,7 @@
 
 #include "pch.h"
 
-#include "FrameBackend.h"
+#include "platform/FrameBackend.h"
 
 // 原生 Wayland 窗框后端：只用 Qt 公开 API。xdg_toplevel 无坐标字段与堆叠位（置顶、跳
 // 任务栏同无协议），窗口交互只能走状态请求与系统手势，故基类默认（空实现 / 假 / 空矩形）

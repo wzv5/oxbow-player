@@ -18,7 +18,7 @@
 #include "Version.h"
 #include "VideoBackend.h"
 #include "mpvbridge/MpvController.h"
-#include "platform/PlatformPolicy.h"
+#include "platform/PlatformUtil.h"
 #include "streams/StreamRelay.h"
 #include "ui/VideoSurface.h" // N188：attach 重试节拍与缩略图引擎共用
 #ifdef OXBOW_WITH_OPTIONAL_DEPENDENCY_INSTALLER
@@ -183,6 +183,35 @@ std::expected<BackendChoice, QString> videoBackendFromIni(const QString &configF
     return std::unexpected(value);
 }
 
+// 构造 QApplication 前按偏好施加 QPA：只有 Wayland 会话的 wid 偏好需要强制 xcb
+static void applyQpaPlatform(BackendChoice choice) {
+#ifdef Q_OS_WIN
+    Q_UNUSED(choice);
+#else
+    if (qApp)
+        return;
+    const QString explicitPlatform = qEnvironmentVariable("QT_QPA_PLATFORM");
+    // Wayland 会话的 wid 偏好必须经 XWayland；其余组合交给 Qt 默认（X11 落 xcb、
+    // OpenGL 落 wayland），不插手
+    if (Platform::isWaylandSession() && choice != BackendChoice::OpenGL) {
+        qputenv("QT_QPA_PLATFORM", "xcb");
+        OXBOW_LOG_INFO() << "QPA=xcb (wayland session, wid preferred)";
+    } else if (!explicitPlatform.isEmpty()) {
+        OXBOW_LOG_INFO().noquote() << "QPA=" << explicitPlatform << " (from QT_QPA_PLATFORM)";
+    }
+#endif
+}
+
+// 构造 QApplication 后解析后端
+static Backend resolveBackend(BackendChoice choice) {
+    // 原生 Wayland 无可嵌 XID，wid 偏好落 OpenGL
+    if (Platform::isNativeWayland())
+        return Backend::OpenGL;
+    if (choice == BackendChoice::OpenGL)
+        return Backend::OpenGL;
+    return Backend::Wid; // wid 优先，auto 也落此
+}
+
 extern "C" MPV_EXPORT int mpv_open_cplugin(mpv_handle *handle) {
     const unsigned long hostApiVersion = mpv_client_api_version();
     if (hostApiVersion < kMinimumMpvClientApiVersion) {
@@ -215,18 +244,22 @@ extern "C" MPV_EXPORT int mpv_open_cplugin(mpv_handle *handle) {
     const QString configFile = App::paths().iniFile();
     const auto backendResult = videoBackendFromIni(configFile);
     const BackendChoice requestedChoice = backendResult.value_or(BackendChoice::Auto);
-    QString qpaDecision;
+
+    // N126：日志出口先装配，模式只读一次
+    Logging::install(configFile);
+
+    if (!backendResult)
+        OXBOW_LOG_WARNING() << "invalid videoBackend value '" << backendResult.error()
+                            << "'; using auto";
 
     if (!qApp) {
-        // auto 在 Wayland 会话下可能因 xcb 插件不可用落到 OpenGL，默认格式一并备好
-        if (requestedChoice == BackendChoice::OpenGL ||
-            (requestedChoice == BackendChoice::Auto && Platform::isWaylandSession())) {
-            QSurfaceFormat format;
-            format.setVersion(3, 3);
-            format.setProfile(QSurfaceFormat::CoreProfile);
-            QSurfaceFormat::setDefaultFormat(format);
-        }
-        qpaDecision = Platform::selectQpaPlatform(requestedChoice);
+        // 渲染路着色器为 GLSL 330 core；默认格式须先于任何 context（含 Qt 内部的分享
+        // context）定下，只能在此设。不按后端分档：无 GL 时 Qt 不建 context，格式不生效
+        QSurfaceFormat format;
+        format.setVersion(3, 3);
+        format.setProfile(QSurfaceFormat::CoreProfile);
+        QSurfaceFormat::setDefaultFormat(format);
+        applyQpaPlatform(requestedChoice);
         // 有意不 delete：QApplication 须与进程同生命周期
         (void)new QApplication(argc, argv);
         // N111：Qt 构造会把 LC_NUMERIC 离开 "C"，libmpv 要求恒为 "C"（client.h
@@ -237,22 +270,8 @@ extern "C" MPV_EXPORT int mpv_open_cplugin(mpv_handle *handle) {
         QApplication::setQuitOnLastWindowClosed(false);
     }
 
-    // N126：日志出口先装配，模式只读一次
-    Logging::install(configFile);
-
-    if (!backendResult)
-        OXBOW_LOG_WARNING() << "invalid videoBackend value '" << backendResult.error()
-                            << "'; using auto";
-    if (!qpaDecision.isEmpty())
-        OXBOW_LOG_INFO().noquote() << qpaDecision;
-
     // QApplication 之后定案：auto 按平台选可用后端（wid 优先）；原生 Wayland 上 wid 落 OpenGL
-    const auto resolvedBackend = Platform::resolveBackend(requestedChoice);
-    if (!resolvedBackend) {
-        OXBOW_LOG_WARNING() << "no available video backend on this platform; yielding to mpv";
-        return 0;
-    }
-    const Backend requestedBackend = *resolvedBackend;
+    const Backend requestedBackend = resolveBackend(requestedChoice);
     if (requestedChoice == BackendChoice::Wid && requestedBackend == Backend::OpenGL)
         OXBOW_LOG_WARNING() << "wid is unavailable on native Wayland; using opengl instead";
     OXBOW_LOG_INFO() << "video backend preference=" << backendChoiceName(requestedChoice)

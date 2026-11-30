@@ -125,8 +125,3 @@ void WinFrameBackend::enterMiniShell(bool fromMaximized) {
 }
 
 void WinFrameBackend::exitMiniShell() { WinFrameless::setMiniShell(m_window->winId(), false); }
-
-std::unique_ptr<FrameBackend> createFrameBackend(QWidget *window, WindowTitleBar *titleBar,
-                                                 WindowStateHost *host) {
-    return std::make_unique<WinFrameBackend>(window, titleBar, host);
-}

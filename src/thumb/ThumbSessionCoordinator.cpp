@@ -1,7 +1,7 @@
 #include "pch.h"
 
 #include "Logging.h"
-#include "platform/PlatformPolicy.h"
+#include "platform/PlatformUtil.h"
 #include "thumb/ThumbEngine.h"
 #include "thumb/ThumbSessionCoordinator.h"
 #include "ui/ChapterSlider.h"

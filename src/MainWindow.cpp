@@ -8,7 +8,6 @@
 #include "Constants.h"
 #include "CustomToolManager.h"
 #include "ExternalTool.h" // N142：MediaInfo 条目的 ini 键名单点
-#include "FrameBackend.h"
 #include "HttpClient.h"
 #include "Logging.h"
 #include "MediaInfoHelper.h"
@@ -23,7 +22,9 @@
 #include "mpvbridge/MpvKeyName.h"        // N87：未认领按键的 mpv 键名翻译
 #include "mpvbridge/ScriptMessageBus.h"  // N174：脚本客户端消息总线装配
 #include "mpvbridge/ScriptVersionHost.h" // N174：版本协议宿主装配
-#include "platform/PlatformPolicy.h"
+#include "platform/FrameBackend.h"
+#include "platform/FrameBackendFactory.h"
+#include "platform/PlatformUtil.h"
 #include "playbackreport/PlaybackReportDriver.h"     // N74：上报驱动器装配与退出序
 #include "playbackreport/PlaybackReporterRegistry.h" // N74：报告者注册表 provide 与判据现查
 #include "playbackreport/ReporterSwitchCatalog.h"    // N99：上报开关账目（登记与聚合单点）

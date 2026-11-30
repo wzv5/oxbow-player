@@ -2,9 +2,6 @@
 
 #include "pch.h"
 
-class WindowStateHost;
-class WindowTitleBar;
-
 // 窗框平台后端基类；默认实现即「本平台没有额外动作」
 class FrameBackend {
   public:
@@ -42,6 +39,3 @@ class FrameBackend {
     virtual void enterMiniShell(bool /*fromMaximized*/) {}
     virtual void exitMiniShell() {}
 };
-
-std::unique_ptr<FrameBackend> createFrameBackend(QWidget *window, WindowTitleBar *titleBar,
-                                                 WindowStateHost *host);
