@@ -36,3 +36,11 @@ void setWindowSkipTaskbarEwmh(unsigned long long win, bool on);
 // grab 属 Qt 的 xcb 连接、本单元自建的那条放不掉——ungrab 由调用方在 Qt 连接上先做
 // （X11FrameBackend）。X 环境不可用时静默跳过
 void sendMoveResizeEwmh(unsigned long long win, int rootX, int rootY, int direction);
+
+// N193：两个只读出口，供窗口轨迹记录器在拍边界上取一次。**禁止在原生事件回调里
+// 调用**——往 Qt 的 xcb 通道做同步取属性会插队改时序，等于观测者改变被测。
+// _NET_WM_STATE 命中掩码：1 maximized_vert，2 maximized_horz，4 fullscreen，其余忽略；
+// 取不到返回 -1。_NET_FRAME_EXTENTS 返回左/上/右/下四值拼成的矩形（宽高非几何尺寸），
+// 取不到返回空矩形
+int netWmStateMask(unsigned long long win);
+QRect frameExtents(unsigned long long win);

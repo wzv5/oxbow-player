@@ -18,6 +18,8 @@ option(OXBOW_WITH_RCLONE_CRYPT "Build the rclone crypt backend (read-only encryp
 # 非 Windows 直接关（不 FATAL_ERROR）：Linux 构建不因一个 Windows 专属特性而失败
 option(OXBOW_WITH_OPTIONAL_DEPENDENCY_INSTALLER
        "Build the graphical installer for optional external dependencies (Windows only)" ON)
+# N193：窗口轨迹记录器与剧本驱动（测试专用）
+option(OXBOW_WINTRACE "Build the window-trace recorder and scenario driver (test aid)" OFF)
 if(NOT WIN32)
     set(OXBOW_WITH_OPTIONAL_DEPENDENCY_INSTALLER OFF CACHE BOOL "" FORCE)
 endif()
@@ -479,6 +481,24 @@ if(NOT WIN32)
         src/platform/X11Util.cpp
         src/platform/X11Util.h
     )
+endif()
+
+# N193：轨迹记录器与剧本驱动
+if(OXBOW_WINTRACE)
+    target_sources(oxbowcore PRIVATE
+        src/windowtrace/TraceNative.h
+        src/windowtrace/TraceTable.h
+        src/windowtrace/WindowTrace.cpp
+        src/windowtrace/WindowTrace.h
+        src/windowtrace/WindowTraceDriver.cpp
+        src/windowtrace/WindowTraceDriver.h
+    )
+    if(WIN32)
+        target_sources(oxbowcore PRIVATE src/windowtrace/TraceNative_win.cpp)
+    else()
+        target_sources(oxbowcore PRIVATE src/windowtrace/TraceNative_linux.cpp)
+    endif()
+    target_compile_definitions(oxbowcore PRIVATE OXBOW_WINTRACE)
 endif()
 
 # 预编译头：Qt 与标准库集中进 src/pch.h，加快编译

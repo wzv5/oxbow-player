@@ -2,6 +2,7 @@
 
 #include "X11Util.h"
 
+#include <X11/Xatom.h>
 #include <X11/Xlib.h>
 
 // N83：实现见头注释。自建 Display 连接（与 Qt 的 xcb 连接互不共享，无线程 / 锁
@@ -65,8 +66,63 @@ void sendMoveResizeEwmh(unsigned long long win, int rootX, int rootY, int direct
     XFlush(dpy);
 }
 
-// N156：与 setWindowAboveEwmh 同一条通道，一条消息携带 SKIP_TASKBAR 与
-// SKIP_PAGER 两个 atom
+// N193：只读出口，语义与"禁止在事件回调里调用"的理由见头文件
+int netWmStateMask(unsigned long long win) {
+    static Display *dpy = XOpenDisplay(nullptr);
+    if (!dpy || !win)
+        return -1;
+    const Atom netWmState = XInternAtom(dpy, "_NET_WM_STATE", False);
+    const Atom maxVert = XInternAtom(dpy, "_NET_WM_STATE_MAXIMIZED_VERT", False);
+    const Atom maxHorz = XInternAtom(dpy, "_NET_WM_STATE_MAXIMIZED_HORZ", False);
+    const Atom fullscreen = XInternAtom(dpy, "_NET_WM_STATE_FULLSCREEN", False);
+    Atom actualType = 0;
+    int actualFormat = 0;
+    unsigned long count = 0;
+    unsigned long remaining = 0;
+    unsigned char *data = nullptr;
+    const int status =
+        XGetWindowProperty(dpy, static_cast<Window>(win), netWmState, 0, 64, False, XA_ATOM,
+                           &actualType, &actualFormat, &count, &remaining, &data);
+    if (status != Success || !data)
+        return -1;
+    int mask = 0;
+    const Atom *atoms = reinterpret_cast<const Atom *>(data);
+    for (unsigned long i = 0; i < count; ++i) {
+        if (atoms[i] == maxVert)
+            mask |= 1;
+        else if (atoms[i] == maxHorz)
+            mask |= 2;
+        else if (atoms[i] == fullscreen)
+            mask |= 4;
+    }
+    XFree(data);
+    return mask;
+}
+
+QRect frameExtents(unsigned long long win) {
+    static Display *dpy = XOpenDisplay(nullptr);
+    if (!dpy || !win)
+        return QRect();
+    const Atom atom = XInternAtom(dpy, "_NET_FRAME_EXTENTS", False);
+    Atom actualType = 0;
+    int actualFormat = 0;
+    unsigned long count = 0;
+    unsigned long remaining = 0;
+    unsigned char *data = nullptr;
+    const int status =
+        XGetWindowProperty(dpy, static_cast<Window>(win), atom, 0, 16, False, XA_CARDINAL,
+                           &actualType, &actualFormat, &count, &remaining, &data);
+    if (status != Success || !data)
+        return QRect();
+    QRect extent;
+    if (count >= 4) {
+        const unsigned long *values = reinterpret_cast<const unsigned long *>(data);
+        extent = QRect(int(values[0]), int(values[1]), int(values[2]), int(values[3]));
+    }
+    XFree(data);
+    return extent;
+}
+
 void setWindowSkipTaskbarEwmh(unsigned long long win, bool on) {
     static Display *dpy = XOpenDisplay(nullptr);
     if (!dpy)

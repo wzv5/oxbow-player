@@ -47,6 +47,9 @@
 #include "installer/DependencyInstallJob.h" // N150：安装作业（主窗持有）
 #include "ui/DependencyInstallerWizard.h"   // N150：安装向导（按需创建）
 #endif
+#ifdef OXBOW_WINTRACE
+#include "windowtrace/WindowTrace.h" // N193：记录器装配入口（仅 ON 构建可见）
+#endif
 #include "ui/BookmarkEditorDialog.h"
 #include "ui/CacheStatusOsd.h" // N153：缓冲状态 OSD
 #include "ui/ChapterSlider.h"
@@ -873,6 +876,11 @@ MainWindow::MainWindow(MpvController *controller, AppearanceManager *appearance,
                     status == UpdateChecker::Status::UpdateAvailable)
                     showUpdateDialog(false); // 结果已就绪，不再发起检查
             });
+
+#ifdef OXBOW_WINTRACE
+    // N193：装配末尾唯一调用点。构造期窗口尚未 map，故记录器自己等首个 Show 才写 ready
+    WindowTrace::attach(this, m_actions);
+#endif
 }
 
 MainWindow::~MainWindow() {
