@@ -801,7 +801,8 @@ if(OXBOW_BUILD_TESTS)
             list(APPEND _oxbow_test_files "$<TARGET_FILE:${_exe}>")
         endforeach()
         add_custom_command(TARGET ${_oxbow_test_last} POST_BUILD
-            COMMAND ${WINDEPLOYQT_EXE} --no-translations --compiler-runtime ${_oxbow_test_files})
+            COMMAND ${WINDEPLOYQT_EXE} --no-translations --compiler-runtime
+                    --include-plugins qoffscreen ${_oxbow_test_files})
         if(_oxbow_test_targets)
             add_dependencies(${_oxbow_test_last} ${_oxbow_test_targets})
         endif()
