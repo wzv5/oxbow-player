@@ -472,6 +472,8 @@ if(NOT WIN32)
     find_package(X11 REQUIRED COMPONENTS xcb)
     target_link_libraries(oxbowcore PRIVATE X11::X11 X11::xcb)
     target_sources(oxbowcore PRIVATE
+        src/platform/WaylandFrameBackend.cpp
+        src/platform/WaylandFrameBackend.h
         src/platform/X11FrameBackend.cpp
         src/platform/X11FrameBackend.h
         src/platform/X11Util.cpp

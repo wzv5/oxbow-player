@@ -4,9 +4,8 @@
 
 #include "Constants.h"
 #include "mpvbridge/MpvController.h"
-#include "platform/PlatformPolicy.h"
 
-// ---- N113：OSD 三形态控制器（通道分派 / 合并队列 / 2s 时限）----
+// ---- N113：OSD 两形态控制器（通道分派 / 合并队列 / 2s 时限）----
 
 namespace {
 
@@ -22,74 +21,33 @@ QString escapeOverlayText(const QString &text) {
     return escaped;
 }
 
-// 独立形态 20pt 的逻辑像素 em：pt → 逻辑像素按 Windows 的 96 dpi 约定折算，与显示器
-// DPI 与缩放无关。overlay 的 res 取视频区逻辑尺寸 ⇒ 1 ASS 单位 = 1 逻辑像素，两侧同尺，
-// 故"与 20pt 等大"的目标 em 就是这个常量
-constexpr double kStandaloneEmPx = 20.0 / 72.0 * 96.0;
+// 目标字号的逻辑像素 em：pt → 逻辑像素按 96 dpi 约定折算，与显示器 DPI 与缩放无关。
+// overlay 的 res 取视频区逻辑尺寸 ⇒ 1 ASS 单位 = 1 逻辑像素，故 20pt 的目标 em 即此常量
+constexpr double kOverlayEmPx = 20.0 / 72.0 * 96.0;
 
-// N113 §3.2：ASS 的 `\fs` 在 libass 里锚的是「上伸 + 下伸」（libass 以
-// FT_SIZE_REQUEST_TYPE_REAL_DIM 申请字号），独立形态的 20pt 锚的是 em——两者差一个
-// 随字体变的系数 (ascent + descent) / units_per_EM，故按主窗字体现算而非写死：
-// `\fs` = 目标 em 逻辑像素 × 系数。
-// 探测口径：把 QRawFont 的 pixelSize 设成 units_per_EM，此时 1 设计单位 = 1 像素，
-// ascent() / descent() 直接就是设计度量——比值与 Qt 返回逻辑像素还是设备像素无关
+// N113：ASS 的 `\fs` 在 libass 里锚的是「上伸 + 下伸」（以 FT_SIZE_REQUEST_TYPE_REAL_DIM
+// 申请字号），20pt 锚的是 em——两者差一个随字体变的系数 (ascent + descent) / units_per_EM，
+// 故按主窗字体现算。探测口径：QRawFont 的 pixelSize 设成 units_per_EM 时 1 设计单位 =
+// 1 像素，ascent() / descent() 直接就是设计度量
 double overlayFontSize(const QFont &font) {
     QRawFont raw = QRawFont::fromFont(font);
     const double upem = raw.isValid() ? raw.unitsPerEm() : 0.0;
     if (upem <= 0)
-        return kStandaloneEmPx; // 度量取不到：按系数 1 下发（em 口径），不做折算
+        return kOverlayEmPx; // 度量取不到：按系数 1 下发（em 口径），不做折算
     raw.setPixelSize(upem);
-    const double scaled = kStandaloneEmPx * (raw.ascent() + raw.descent()) / upem;
+    const double scaled = kOverlayEmPx * (raw.ascent() + raw.descent()) / upem;
     // 度量异常（系数非正）同退 em 口径——宁可字号差一档，不可下发一条画不出来的 `\fs`
-    return scaled > 0 ? scaled : kStandaloneEmPx;
+    return scaled > 0 ? scaled : kOverlayEmPx;
 }
 
-// N113 §3.2 ASS 模板：\rDefault 把基底钉在「全默认」那一套（与用户 --osd-* 无关），
-// 其余可视属性逐项显式覆盖；res 取视频区逻辑尺寸 ⇒ 1 ASS 单位 = 1 逻辑像素，\fs 即
-// 固定逻辑字号。\pos(22,18) = 独立形态的容器边距 12 + 标签内绘偏移 (10, 6)；\bord 取
-// 2.5 对齐 QPen 总宽 5 的居中外延（libass 的 \bord 直接是外延宽度）
+// N113：ASS 模板——\rDefault 把基底钉在「全默认」那套（与用户 --osd-* 无关），其余可视
+// 属性逐项显式覆盖；res 取视频区逻辑尺寸 ⇒ 1 ASS 单位 = 1 逻辑像素，\fs 即固定逻辑字号。
+// \pos(22,18) = 左边距 12 + 文字内绘偏移 (10, 6)；\bord 2.5 = 总宽 5 的描边外延
 QString assembleOverlayAss(const QString &family, double fontSize, const QString &text) {
     return QStringLiteral("{\\rDefault\\an7\\pos(22,18)\\fn%1\\fs%2\\b1\\i0\\u0\\s0\\fsp0\\fscx100"
                           "\\fscy100\\bord2.5\\shad0\\alpha&H00&\\c&HFFFFFF&\\3c&H000000&\\q2}%3")
         .arg(family, QString::number(fontSize, 'f', 2), escapeOverlayText(text));
 }
-
-// 无背景，仅描边白字（20pt），不使用 style sheet
-class OsdLabel : public QLabel {
-  public:
-    using QLabel::QLabel;
-
-  protected:
-    void paintEvent(QPaintEvent *) override {
-        QPainter p(this);
-        p.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
-        const QString text = this->text();
-        if (text.isEmpty())
-            return;
-        QFont f = font();
-        f.setPointSize(20);
-        f.setBold(true);
-        p.setFont(f);
-        QFontMetrics fm(f);
-        const int padX = 10;
-        const int padY = 6;
-        QPainterPath path;
-        path.addText(padX, padY + fm.ascent(), f, text);
-        QPen pen(Qt::black, 5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-        p.strokePath(path, pen);
-        p.fillPath(path, QBrush(Qt::white));
-    }
-    QSize sizeHint() const override {
-        QFont f = font();
-        f.setPointSize(20);
-        f.setBold(true);
-        QFontMetrics fm(f);
-        const QString t = text();
-        const int w = fm.horizontalAdvance(t) + 20;
-        const int h = fm.height() + 12;
-        return QSize(w, h);
-    }
-};
 
 } // namespace
 
@@ -102,26 +60,11 @@ OsdController::OsdController(QWidget *hostWindow, QWidget *videoWidget, MpvContr
     QFont probeFont = m_host->font();
     probeFont.setBold(true);
     m_overlayFontSize = overlayFontSize(probeFont);
-    // 2s 定时器各形态分派共用（独立形态隐藏叠加窗；overlay 形态发 format=none），
-    // 构造期创建——overlay 通道不经过 ensureOverlay
+    // 2s 时限只在 overlay 通道起（show-text 交 --osd-duration 自收，关态无消息），
+    // 到期唯一动作是发 format=none 收掉正显示那条
     m_osdTimer = new QTimer(this);
     m_osdTimer->setSingleShot(true);
-    connect(m_osdTimer, &QTimer::timeout, this, [this] {
-        switch (m_mode) {
-        case Mode::Standalone:
-            if (m_osdLabel)
-                m_osdLabel->hide();
-            if (m_videoOverlay && !m_osdLabel->isVisible())
-                m_videoOverlay->hide();
-            break;
-        case Mode::Overlay:
-            clearOverlay();
-            break;
-        case Mode::ShowText:
-        case Mode::Off:
-            break; // show-text 不起本定时器；关态无消息
-        }
-    });
+    connect(m_osdTimer, &QTimer::timeout, this, &OsdController::clearOverlay);
 }
 
 OsdController::Mode OsdController::modeFromIniValue(const QString &raw) {
@@ -130,9 +73,7 @@ OsdController::Mode OsdController::modeFromIniValue(const QString &raw) {
         return Mode::Off;
     if (v == QLatin1String("show-text"))
         return Mode::ShowText;
-    if (v == QLatin1String("standalone"))
-        return Mode::Standalone;
-    return Mode::Overlay; // "overlay" 与其余一切值（缺键时调用方取 "overlay" 传入）
+    return Mode::Overlay; // "overlay"、已废止的 "standalone" 与其余一切值
 }
 
 void OsdController::setVideoWidget(QWidget *videoWidget) {
@@ -145,22 +86,11 @@ void OsdController::setVideoWidget(QWidget *videoWidget) {
 void OsdController::setMode(Mode mode) {
     if (mode == m_mode)
         return;
-    // 离开当前形态：先做该形态的清除，再落新值
-    switch (m_mode) {
-    case Mode::Overlay:
+    // 离态只有 overlay 欠一次收口（show-text 那条由 mpv 按时限自消，关态本来无消息），
+    // 定时器也只在 overlay 通道跑
+    if (m_mode == Mode::Overlay) {
         m_osdTimer->stop();
         clearOverlay(); // format=none：正显示的立即消失
-        break;
-    case Mode::Standalone:
-        m_osdTimer->stop();
-        if (m_videoOverlay)
-            m_videoOverlay->hide(); // 立即收起，不留 2s 残影
-        break;
-    case Mode::ShowText:
-        m_osdTimer->stop(); // 本形态不在定时器上，停一下统一离态口径（无害）
-        break;
-    case Mode::Off:
-        break;
     }
     m_mode = mode;
 }
@@ -169,22 +99,12 @@ void OsdController::setSuppressed(bool suppressed) { m_suppressed = suppressed; 
 
 void OsdController::show(const QString &text) {
     // 小窗与关：消息照收照丢，不排队、不补显——暂停提示 / 书签确认等均有时效，
-    // 退出小窗后补显已失意义，故退出路径不涉及 OSD 恢复（N68 / 四态语义）
+    // 退出小窗后补显已失意义，故退出路径不涉及 OSD 恢复（N68 / 三态语义）
     if (m_suppressed || m_mode == Mode::Off)
         return;
     switch (m_mode) {
     case Mode::Overlay:
         showOverlay(text);
-        break;
-    case Mode::Standalone:
-        ensureOverlay();
-        m_osdLabel->setText(text);
-        m_osdLabel->adjustSize();
-        reposition();
-        m_videoOverlay->show();
-        m_osdLabel->show();
-        m_videoOverlay->raise();
-        m_osdTimer->start(2000);
         break;
     case Mode::ShowText:
         // 完全跟随用户 --osd-*（位置 / 字号 / 颜色随配置，时长随 --osd-duration）；
@@ -215,20 +135,17 @@ void OsdController::queue(Priority priority, const QString &text) {
     }
 }
 
+// 显示期内视频区逻辑尺寸变了：按新 res 重发同一条（窗口 resize / 起播自适应 / 播放列表
+// 显隐 / 全屏与小窗进出都经本路）。res 在下发那刻定死，mpv 侧 PlayRes 恒等于命令 res，
+// 尺寸一变二者之比就把整条等比缩放；不重启 2s 定时器，尺寸变化不给这条续命
 void OsdController::reposition() {
-    if (!m_videoWidget)
+    if (!m_overlayActive)
         return;
-    // overlay 形态：res 在下发那刻定死，mpv 侧 overlay 的 ASS frame 恒等于 vo 输出
-    // 尺寸、PlayRes 恒等于命令 res——尺寸一变，二者之比就把整条等比缩放（冷起播时
-    // 小窗发出、紧随其后的分辨率自适应把窗口撑大，字即被放大数倍），故按新 res 重发
-    if (m_mode == Mode::Overlay) {
-        refreshOverlay();
+    const int w = m_videoWidget->width();
+    const int h = m_videoWidget->height();
+    if (w <= 0 || h <= 0 || (w == m_overlayResW && h == m_overlayResH))
         return;
-    }
-    if (!m_videoOverlay)
-        return;
-    const QPoint globalPos = m_videoWidget->mapToGlobal(QPoint(0, 0));
-    m_videoOverlay->setGeometry(QRect(globalPos, m_videoWidget->size()));
+    sendOverlay(m_overlayText, w, h);
 }
 
 void OsdController::showOverlay(const QString &text) {
@@ -250,19 +167,6 @@ void OsdController::showOverlay(const QString &text) {
     m_osdTimer->start(2000); // 同 id 重发即替换，重启 2s 定时器
 }
 
-// 显示期内视频区逻辑尺寸变了：按新 res 重发同一条（窗口 resize / 起播自适应 /
-// 播放列表显隐 / 全屏与小窗进出都经本路）。寿命不变——不重启 2s 定时器，一条消息
-// 自始至终活 2s，尺寸变化不给它续命（连续拖窗也不会把提示一直留着）
-void OsdController::refreshOverlay() {
-    if (!m_overlayActive)
-        return;
-    const int w = m_videoWidget->width();
-    const int h = m_videoWidget->height();
-    if (w <= 0 || h <= 0 || (w == m_overlayResW && h == m_overlayResH))
-        return;
-    sendOverlay(m_overlayText, w, h);
-}
-
 void OsdController::sendOverlay(const QString &text, int w, int h) {
     m_overlayResW = w;
     m_overlayResH = h;
@@ -281,35 +185,6 @@ void OsdController::clearOverlay() {
     m_controller->command({QStringLiteral("osd-overlay"),
                            QString::number(static_cast<int>(App::OsdOverlayId::Message)),
                            QStringLiteral("none"), QString()});
-}
-
-void OsdController::ensureOverlay() {
-    if (m_videoOverlay)
-        return;
-    Qt::WindowFlags overlayFlags = Qt::Tool | Qt::FramelessWindowHint |
-                                   Qt::WindowDoesNotAcceptFocus | Qt::WindowTransparentForInput;
-    if (Platform::isXcb()) {
-        // Linux/X11：受管 Tool 窗被合成器钳制在屏内，绕过 WM 才不冻在屏缘；Windows 无此钳制
-        overlayFlags |= Qt::X11BypassWindowManagerHint;
-    }
-    m_videoOverlay = new QWidget(m_host, overlayFlags);
-    m_videoOverlay->setAttribute(Qt::WA_TranslucentBackground);
-    m_videoOverlay->setAttribute(Qt::WA_ShowWithoutActivating);
-    m_videoOverlay->setAttribute(Qt::WA_TransparentForMouseEvents, true);
-    // 容器透明，内部控件自绘
-    auto *layout = new QVBoxLayout(m_videoOverlay);
-    layout->setContentsMargins(12, 12, 12, 12);
-    layout->setSpacing(0);
-    // B12：SetNoConstraint——浮窗几何恒由 setGeometry(视频区矩形) 决定，
-    // 不被内容 sizeHint 撑大；超宽文本（长文件名）由父窗口边界自然硬切，
-    // 杜绝默认约束模式把内容最小尺寸施加为顶级窗口尺寸而压过播放列表
-    layout->setSizeConstraint(QLayout::SetNoConstraint);
-    m_osdLabel = new OsdLabel(m_videoOverlay);
-    m_osdLabel->setAttribute(Qt::WA_TransparentForMouseEvents, true);
-    m_osdLabel->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-    m_osdLabel->hide();
-    layout->addWidget(m_osdLabel, 0, Qt::AlignTop | Qt::AlignLeft);
-    layout->addStretch(1);
 }
 
 void OsdController::flush() {

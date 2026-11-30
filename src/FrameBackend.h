@@ -21,6 +21,8 @@ class FrameBackend {
     virtual QRect normalPlacementRect() const { return {}; }
     // true = 还原矩形分拍抵达，须等落定
     virtual bool restoreGeometryDeferred() const { return false; }
+    // true = 程序性摆位与位置读数有效；假（合成器独占顶层位置）时只信尺寸分量
+    virtual bool positionAuthoritative() const { return true; }
     virtual void setPlacementAtomic(const QRect & /*normalRect*/, bool /*maximized*/) {}
     // 最大化来源专用；目标矩形由后端自取所在屏
     virtual void enterFullscreenNative() {}

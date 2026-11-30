@@ -308,6 +308,9 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     }
     // ---- N66：全屏浮窗装配与显隐收口（规格 §三-3）----
     enum class Overlay { ControlBar, Playlist, TitleBar }; // N156：加标题栏浮窗宿主
+    // N191：视频面是原生子窗（wid）时浮层须独立顶层，窗内合成（OpenGL）时收进主窗做
+    // 普通子件——只认视频面形态，不认平台名
+    bool overlaysAreChildWidgets() const;
     void ensureFullscreenOverlays();
     void reparentIntoOverlay(QWidget *what, QWidget *host);
     void restoreOriginalParent(QWidget *what);
@@ -327,6 +330,8 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     void tryRestoreRefit();
     // 最大化态的还原位快照：平台还原位优先，无此通道回落 Qt 普通几何
     QRect restoredNormalRect() const;
+    // N191：撤窗口态请求的落定判据——configure 回灌表现为自发 resize，且窗口态已回到普通
+    bool normalStateSettled(const QResizeEvent *event) const;
     // N122：普通态视频区尺寸收口，N10 自适应与倍率命令共用（细节见定义处）
     void resizeVideoAreaTo(const QSize &wantLogical);
     // N122：窗口尺寸倍率命令（一次性、不记忆），最大化先还原再应用显式尺寸
@@ -346,6 +351,9 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     // N156 外框越出工作区即按最小移动原则收回（未越界空操作）。只由程序性场景
     // 调用：换片自适应与倍率命令；用户拖动/松手不钳（N68 第 8 条裁决）
     void clampMiniIntoWorkArea();
+    // N191：原生 Wayland 小窗保比——协议层无 aspect hint，改比靠 configure 回灌里自选
+    // 尺寸（提交的缓冲尺寸即窗口尺寸）；只改尺寸，摆位归合成器
+    void applyMiniAspectLock(const QSize &configureSize);
     // A20：播放列表显隐几何联动——左 pane 宽度不变、主窗口向右扩展，
     // 空间不足先压视频区触底再压播放列表宽度（实测值写回记忆）
     void applyPlaylistGeometry(bool expanding, int leftAnchor);
@@ -706,6 +714,21 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     // N141：置真 ⟹ 本轮全屏走的是 EWMH 直发（不进 Qt 的 WindowFullScreen 状态机），
     // Qt 侧窗口态全程记作最大化、全屏的真相只在 m_fullscreen；退出侧据此对称收口
     bool m_fsStateDirect = false;
+    // ---- N191：原生 Wayland 的三条两拍链（发起在一轮代码内，兑现等 configure 回灌）----
+    // 退出全屏回最大化：第一拍只撤全屏，configure 落定后再请求最大化——同一轮下发的
+    // 差集先发 set_maximized，被合成器丢弃
+    bool m_fsReturnToMaximizePending = false;
+    // 从最大化进小窗：撤最大化后紧跟的几何会被 0 尺寸 configure 按 m_normalSize 踩回，
+    // 目标矩形挂待办、等首个自发 resize 落定再发
+    bool m_miniRectPending = false;
+    QRect m_pendingMiniRect;
+    // 小窗保比：上一帧改比后的尺寸（下一帧的驱动轴基准，兼作"这一拍是自己写的"凭据）
+    // 与驱动轴粘性（真为宽为准）
+    QSize m_wlLastConfigureSize;
+    bool m_wlAspectWidthDriven = true;
+    // 最大化态倍率命令：撤最大化的 configure 同样踩几何，目标视频尺寸挂待办、等落定再定尺
+    bool m_scalePending = false;
+    QSize m_pendingScaleWant;
 
     // ---- N13：轨道选择 ----
     QList<MpvController::TrackInfo> m_tracks;

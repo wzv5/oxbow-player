@@ -232,14 +232,13 @@ QList<SettingChoice> stepChoices() {
     return l;
 }
 
-// N113：OSD 形态四档（插件 INI 后端，写串）——顺序即 UI 顺序，值与 OsdController
+// N113：OSD 形态三档（插件 INI 后端，写串）——顺序即 UI 顺序，值与 OsdController
 // 的 modeFromIniValue 对表
 QList<SettingChoice> osdModeChoices() {
     return {
         {QT_TRANSLATE_NOOP("SettingsDialog", "Off"), QStringLiteral("off"), {}},
         {QT_TRANSLATE_NOOP("SettingsDialog", "mpv overlay"), QStringLiteral("overlay"), {}},
         {QT_TRANSLATE_NOOP("SettingsDialog", "mpv show-text"), QStringLiteral("show-text"), {}},
-        {QT_TRANSLATE_NOOP("SettingsDialog", "Standalone"), QStringLiteral("standalone"), {}},
     };
 }
 

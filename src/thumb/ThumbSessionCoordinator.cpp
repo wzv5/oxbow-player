@@ -297,10 +297,17 @@ void ThumbSessionCoordinator::buildSession() {
 // 水平以光标为中心夹在主窗内；垂直锚在热区上沿之上——窗下沿 = 带顶 −
 // kHoverGapPx（让开的间隙，与热区不与窗口矩形重叠同源）
 void ThumbSessionCoordinator::positionWindow(const QPoint &cursor) {
-    const QRect frame = m_main->frameGeometry();
-    const int x = qBound(frame.left(), cursor.x() - m_window->width() / 2,
-                         frame.right() - m_window->width() + 1);
-    const int y = hotBand().top() - kHoverGapPx - m_window->height();
+    // N191：宿主是主窗内普通子件（OpenGL）时 move() 落父窗局域坐标——边界取主窗矩形、
+    // 光标与带顶各折一次局域；顶层形态沿用全局口径（frameGeometry 与光标同空间）
+    const bool childForm = !m_window->isWindow();
+    const QRect bounds = childForm ? m_main->rect() : m_main->frameGeometry();
+    const QPoint pos = childForm ? m_main->mapFromGlobal(cursor) : cursor;
+    const int x = qBound(bounds.left(), pos.x() - m_window->width() / 2,
+                         bounds.right() - m_window->width() + 1);
+    // 带顶是水平线，折一次只取 y
+    const int bandTop =
+        childForm ? m_main->mapFromGlobal(QPoint(0, hotBand().top())).y() : hotBand().top();
+    const int y = bandTop - kHoverGapPx - m_window->height();
     if (m_window->geometry().topLeft() == QPoint(x, y))
         return; // 光标静止的轮询节拍不空转 SetWindowPos
     m_window->move(x, y);

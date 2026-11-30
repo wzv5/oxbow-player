@@ -1232,6 +1232,13 @@ void MainWindow::connectActions() {
         m_controller->setProperty(QStringLiteral("ontop"), on);
         m_osd->show(on ? tr("Always on Top: On") : tr("Always on Top: Off"));
     });
+    // N191：原生 Wayland 无置顶协议（xdg_toplevel 无堆叠位），条目照常显示但禁用——连带
+    // 快捷键失效、勾选位恒 false
+    if (Platform::isNativeWayland()) {
+        m_ontopAction->setEnabled(false);
+        QSignalBlocker blocker(m_ontopAction);
+        m_ontopAction->setChecked(false);
+    }
     // 菜单栏开关：勾选态即偏好
     connect(act(AM::Id::MenuBar), &QAction::toggled, this, [this](bool on) {
         m_menuBarVisibleTruth = on;
@@ -1838,6 +1845,12 @@ void MainWindow::connectController() {
     // N160：ontop 镜像分派——无 Qt 侧真相，幂等即守卫；全屏恒撤顶、迷你恒置顶、
     // 普通态驱动 applyTopmost
     connect(m_controller, &MpvController::ontopChanged, this, [this](bool on) {
+        // N191：原生 Wayland 窗口永不可能置顶，写值只回写成真值、不碰窗口
+        if (Platform::isNativeWayland()) {
+            if (on)
+                m_controller->setProperty(QStringLiteral("ontop"), false);
+            return;
+        }
         if (m_fullscreen) {
             m_frameBackend->applyTopmost(false);
             if (on)
@@ -2568,14 +2581,17 @@ void MainWindow::applyStartupGeometry() {
 // 末尾过一遍最小移动钳回，兜住"窗口比工作区还大"的退化（此时居中会让四周越界）。
 // 居中必须是启动几何的最后一步：定宽/定高都会改变外框，先居中会被后续 resize 破坏
 void MainWindow::centerOnScreen() {
-    const QRect avail = screen()->availableGeometry();
-    const QRect fr = frameGeometry();
-    move(avail.left() + (avail.width() - fr.width()) / 2,
-         avail.top() + (avail.height() - fr.height()) / 2);
-    const QRect after = frameGeometry();
-    const QPoint clamped = minimalMoveTopLeft(after, avail);
-    if (clamped != after.topLeft())
-        move(clamped);
+    // N191：摆位无效的平台（合成器独占顶层位置）跳过居中与钳回，尺寸分量照常兑现
+    if (m_frameBackend->positionAuthoritative()) {
+        const QRect avail = screen()->availableGeometry();
+        const QRect fr = frameGeometry();
+        move(avail.left() + (avail.width() - fr.width()) / 2,
+             avail.top() + (avail.height() - fr.height()) / 2);
+        const QRect after = frameGeometry();
+        const QPoint clamped = minimalMoveTopLeft(after, avail);
+        if (clamped != after.topLeft())
+            move(clamped);
+    }
 }
 
 // 导航器面板显隐（N1 显隐语义 + N3 按需创建生命周期）：零持久化——
@@ -2792,13 +2808,18 @@ void MainWindow::refreshAiSubtitleFile() {
 void MainWindow::repositionNavigator() {
     if (!m_navigator || !m_navigator->isVisible())
         return;
-    const QPoint corner = mapToGlobal(QPoint(width(), height()));
-    const QRect frame = m_navigator->frameGeometry();
-    QPoint pos(corner.x() - frame.width() - 12, corner.y() - frame.height() - 12);
-    // 可用区来源是导航器所在屏而非主窗屏，替换最小移动实现时保留口径（A20 3.8）
-    const QRect avail = m_navigator->screen()->availableGeometry();
-    pos = minimalMoveTopLeft(QRect(pos, frame.size()), avail); // 顺带修正旧实现缺失 +1 的 1px 过移
-    m_navigator->move(pos);
+    // N191：摆位无效的平台只跳过 move（首次打开由合成器摆位），refresh() 照常——它是
+    // 视口矩形与视频区映射的唯一重算点
+    if (m_frameBackend->positionAuthoritative()) {
+        const QPoint corner = mapToGlobal(QPoint(width(), height()));
+        const QRect frame = m_navigator->frameGeometry();
+        QPoint pos(corner.x() - frame.width() - 12, corner.y() - frame.height() - 12);
+        // 可用区来源是导航器所在屏而非主窗屏，替换最小移动实现时保留口径（A20 3.8）
+        const QRect avail = m_navigator->screen()->availableGeometry();
+        pos = minimalMoveTopLeft(QRect(pos, frame.size()),
+                                 avail); // 顺带修正旧实现缺失 +1 的 1px 过移
+        m_navigator->move(pos);
+    }
     m_navigator->refresh(); // 渲染区域尺寸可能已变，视口矩形需重算
 }
 
@@ -2818,8 +2839,42 @@ void MainWindow::moveEvent(QMoveEvent *event) {
         QCoreApplication::sendPostedEvents(this, kVideoGeometrySyncEvent);
 }
 
+// N191：撤窗口态请求的落定判据——configure 回灌表现为自发 resize，且窗口态已回到普通。
+// 写入窗口态的那一拍会当场改判据，各兑现分支须逐个现读、不得取值复用
+bool MainWindow::normalStateSettled(const QResizeEvent *event) const {
+    return event->spontaneous() && !m_fullscreen && !m_mini &&
+           !(windowState() & (Qt::WindowMaximized | Qt::WindowFullScreen | Qt::WindowMinimized));
+}
+
 void MainWindow::resizeEvent(QResizeEvent *event) {
     QMainWindow::resizeEvent(event);
+    // N191：退出全屏回最大化的第二拍——第一拍只撤全屏，回最大化须等这一拍落定
+    // （同一轮下发会被合成器丢弃）；只发状态请求，不写几何
+    if (m_fsReturnToMaximizePending && normalStateSettled(event)) {
+        m_fsReturnToMaximizePending = false;
+        setWindowState(Qt::WindowMaximized);
+    }
+    // N191：最大化态倍率命令的落点——同因（撤最大化的 configure 踩几何），等落定再定尺
+    if (m_scalePending && normalStateSettled(event)) {
+        m_scalePending = false;
+        resizeVideoAreaTo(m_pendingScaleWant);
+    }
+    // N191：从最大化进小窗的两拍兑现——首个自发 resize 即撤最大化的 configure 回灌
+    // （其间尺寸被踩回 m_normalSize，目标矩形须等它落地再发）
+    if (m_mini && m_miniRectPending && event->spontaneous()) {
+        m_miniRectPending = false;
+        const QRect target = m_pendingMiniRect;
+        m_pendingMiniRect = QRect();
+        setGeometry(target); // non-spontaneous：改比与驱动轴不介入
+        requestVideoGeometrySync();
+    } else if (m_mini && event->spontaneous() && Platform::isNativeWayland()) {
+        applyMiniAspectLock(event->size());
+    } else if (!event->spontaneous() && event->size() != m_wlLastConfigureSize) {
+        // 尺寸不等于改比基准的程序性写（进出小窗 / 换片自适应 / 倍率命令）：清驱动轴
+        // 粘性与观察基准；改比自写那一拍尺寸即基准，落不到这里
+        m_wlLastConfigureSize = QSize();
+        m_wlAspectWidthDriven = true;
+    }
     if (m_restoreRefitPending && m_frameBackend->restoreGeometryDeferred())
         tryRestoreRefit();
     repositionNavigator();
@@ -2904,54 +2959,62 @@ void MainWindow::requestVideoGeometrySync() {
 
 // ---- N66：全屏浮窗控制栏与播放列表 ----
 
-// §三-2：两个宿主浮窗按需创建（同 ensureNavigator / OsdController::ensureOverlay 的生命周期：
-// 首次进全屏才构造，成员指针为 null 即未创建）。焦点标志两窗分叉（§二-1）：控制栏带
+// N191：浮层形态的唯一判据。wid 嵌入下 alien 子控件画不过原生子窗，浮层须独立顶层；窗内
+// 合成（OpenGL）下收进主窗做普通子件。只认视频面形态，三条 OpenGL 组合（Windows /
+// XWayland / 原生 Wayland）同走子件；后端在事件线程启动前定案，此后不再变，现读即一致
+bool MainWindow::overlaysAreChildWidgets() const { return !m_videoWidget->usesNativeWindow(); }
+
+// 两个宿主浮窗按需创建：首次进全屏才构造，成员指针为 null 即未创建。控制栏带
 // WindowDoesNotAcceptFocus（控件全 NoFocus 无须键盘）；播放列表不带——搜索框与列表
 // 键盘导航需要激活窗口，点它成为活动窗口后快捷键经 Qt::Tool + parent 回落仍作用主窗
 void MainWindow::ensureFullscreenOverlays() {
     if (m_controlOverlay)
         return;
-    // bypassWm：是否绕开 WM（override-redirect，仅非 Windows 生效）。控制栏要啃住
-    // 屏底、覆盖面板区域，必须绕；播放列表不绕——它是自家模态对话框的宿主，留在
-    // 受管体系内才能换回 WM 的堆叠序与焦点指派（N83 §10）
-    const auto makeOverlay = [this](bool acceptFocus, bool bypassWm) {
-        Qt::WindowFlags flags = Qt::Tool | Qt::FramelessWindowHint;
+    const bool childForm = overlaysAreChildWidgets();
+    // bypassWm：是否走 override-redirect（仅非 Windows 生效）
+    const auto makeOverlay = [this, childForm](bool acceptFocus, bool bypassWm) {
+        QWidget *w = nullptr;
+        if (childForm) {
+            // 子件形态：不设顶层窗口标志（WindowDoesNotAcceptFocus 在子件无意义，一并省去）
+            w = new QWidget(this);
+        } else {
+            Qt::WindowFlags flags = Qt::Tool | Qt::FramelessWindowHint;
 #ifndef Q_OS_WIN
-        // N83：X11 下受 WM 管理的浮窗几何按 strut 被约束（要给停靠面板让位）——主窗
-        // 带 _NET_WM_STATE_FULLSCREEN 豁免，浮窗没有，于是被顶起一条面板高、底边留空。
-        // 控制栏必须覆盖面板区域，故走 override-redirect：WM 不参与定框，setGeometry
-        // 直落且与具体 WM 无关，堆叠序靠 setOverlayShown 的 raise 维持。播放列表不走
-        // OR：右键属性 / 列表设置等模态对话框都从它弹出，而 OR 窗恒在所有受管窗之上，
-        // WM 无力把对话框提到它上面；留在受管体系内则按「transient 压在其父之上」由
-        // WM 堆叠——Windows 侧本就是这一机制。附带收益：播放列表需要键盘焦点（搜索框
-        // / 列表导航），受管即恢复 WM 的焦点指派。标志只在构造期给，此后不碰任何
-        // flags（§8 重建律：StaysOnTop 经 Qt 通道变更实测触发平台窗口销毁重建）
-        if (bypassWm && Platform::isXcb())
-            flags |= Qt::X11BypassWindowManagerHint;
+            // N83：受管浮窗的几何按 strut 被约束（要给停靠面板让位），主窗因
+            // _NET_WM_STATE_FULLSCREEN 豁免、浮窗没有，于是被顶起一条面板高、底边留空。
+            // 控制栏须覆盖面板区域，故走 override-redirect：WM 不定框，setGeometry 直落，
+            // 堆叠序靠 setOverlayShown 的 raise。播放列表不绕——它是自家模态对话框的宿主，
+            // OR 窗恒在所有受管窗之上，WM 无力把对话框提上来。标志只在构造期给，此后不碰
+            // 任何 flags（重建律：StaysOnTop 经 Qt 通道变更会重建平台窗口）
+            if (bypassWm && Platform::isXcb())
+                flags |= Qt::X11BypassWindowManagerHint;
 #else
-        Q_UNUSED(bypassWm);
+            Q_UNUSED(bypassWm);
 #endif
-        auto *w = new QWidget(
-            this, flags | (acceptFocus ? Qt::WindowFlags() : Qt::WindowDoesNotAcceptFocus));
+            w = new QWidget(
+                this, flags | (acceptFocus ? Qt::WindowFlags() : Qt::WindowDoesNotAcceptFocus));
+        }
         w->setAttribute(Qt::WA_ShowWithoutActivating);
         auto *lay = new QVBoxLayout(w);
         lay->setContentsMargins(0, 0, 0, 0);
         lay->setSpacing(0);
         lay->setSizeConstraint(QLayout::SetNoConstraint); // B12：几何不被内容 sizeHint 反推
-        w->installEventFilter(this);                      // §三-4：Leave 收起
+        w->installEventFilter(this);                      // Leave 收起
         return w;
     };
-    m_controlOverlay = makeOverlay(false, /*bypassWm=*/true);  // 啃屏底，绕开 WM
+    // N191：创建序列表（随后其热区条）→ 控制带 → 标题栏，控制带与标题栏须压在列表之上；
+    // 二者分居顶底不交叠，相对次序无视觉意义。wid 顶层形态的叠放由 raise 维持，不受此序影响
     m_playlistOverlay = makeOverlay(true, /*bypassWm=*/false); // 回受管，换回堆叠与焦点
+    // 左缘拖宽热区——宿主被面板子控件全覆盖、自身收不到鼠标事件，以宿主内手动几何的
+    // 透明子条承载 6px 热区（按下即隐式鼠标 grab，拖出浮窗事件仍可达）
+    m_fsResizeStrip = new QWidget(m_playlistOverlay);
+    m_fsResizeStrip->setCursor(Qt::SizeHorCursor);
+    m_fsResizeStrip->installEventFilter(this);
+    m_controlOverlay = makeOverlay(false, /*bypassWm=*/true); // 啃屏底，绕开 WM
     // N156：标题栏浮窗——X11 侧与控制栏同走 bypass：贴顶须豁免面板 strut（受管即
     // 被顶下一条面板高，N83 同因），且本浮窗无键盘焦点需求（组件与按钮全 NoFocus）、
     // Floating 态无菜单按钮即无模态弹层，OR 恒在受管窗之上的代价可接受
     m_titleBarOverlay = makeOverlay(false, /*bypassWm=*/true); // 啃屏顶，绕开 WM
-    // §二-8：左缘拖宽热区——宿主被面板子控件全覆盖、自身收不到鼠标事件，以宿主内
-    // 手动几何的透明子条承载 6px 热区（按下即隐式鼠标 grab，拖出浮窗事件仍可达）
-    m_fsResizeStrip = new QWidget(m_playlistOverlay);
-    m_fsResizeStrip->setCursor(Qt::SizeHorCursor);
-    m_fsResizeStrip->installEventFilter(this);
 }
 
 // §三-3：重挂收口。QLayout::addWidget 代办 setParent，但 Qt 契约的重挂隐式隐藏
@@ -3047,15 +3110,16 @@ void MainWindow::evaluateOverlayVisibility(const QPoint &clientPos) {
     // 的等价判据），触发带只负责唤出——否则拖宽松手 / 弹层关闭等重评点会因光标不在
     // 触发带内而把浮窗误收起。保活兼作让位规则：光标已被某浮窗占住时，其它带在该
     // 位置不再唤出——三带 target 由单一表达式收口（先判标题栏、控制栏次之、播放
-    // 列表收尾），同时最多一个浮窗可见。浮窗 geometry() 为全局坐标，光标须先转全局
-    // 再比对（本地坐标混比在副屏即错）
-    const QPoint globalPos = mapToGlobal(clientPos);
+    // 列表收尾），同时最多一个浮窗可见
+    // N191：保活比对按浮层形态换坐标源——子件形态下浮窗 geometry() 与入参同为父窗局域
+    // 坐标；顶层形态是全局口径，须先把光标折成全局（混比在原点非 (0,0) 的屏上必错）
+    const QPoint cursorPos = overlaysAreChildWidgets() ? clientPos : mapToGlobal(clientPos);
     const bool cursorOnControl =
-        m_controlOverlay->isVisible() && m_controlOverlay->geometry().contains(globalPos);
+        m_controlOverlay->isVisible() && m_controlOverlay->geometry().contains(cursorPos);
     const bool cursorOnPlaylist =
-        m_playlistOverlay->isVisible() && m_playlistOverlay->geometry().contains(globalPos);
+        m_playlistOverlay->isVisible() && m_playlistOverlay->geometry().contains(cursorPos);
     const bool cursorOnTitle =
-        m_titleBarOverlay->isVisible() && m_titleBarOverlay->geometry().contains(globalPos);
+        m_titleBarOverlay->isVisible() && m_titleBarOverlay->geometry().contains(cursorPos);
     const bool titleTarget = (inTop && !cursorOnControl && !cursorOnPlaylist) || cursorOnTitle;
     const bool controlTarget = (inBottom && !cursorOnPlaylist && !cursorOnTitle) || cursorOnControl;
     const bool playlistTarget =
@@ -3068,11 +3132,13 @@ void MainWindow::evaluateOverlayVisibility(const QPoint &clientPos) {
         setOverlayShown(Overlay::Playlist, playlistTarget);
 }
 
-// 浮窗取全局屏幕坐标；最大化态进全屏时 Qt 的客户区原点带帧偏移，按屏幕矩形定位
+// 浮窗坐标源按浮层形态分流：顶层形态取全局屏幕矩形（最大化态进全屏时客户区原点带帧
+// 偏移）；子件形态取父窗局域矩形（全屏期即整窗）
 void MainWindow::repositionFullscreenOverlays() {
     if (!m_fullscreen || !m_controlOverlay)
         return;
-    const QRect client = screen()->geometry();
+    const bool childForm = overlaysAreChildWidgets();
+    const QRect client = childForm ? rect() : screen()->geometry();
     const int h = m_bottomBarHeight;
     m_controlOverlay->setGeometry(QRect(client.left(), client.bottom() - h + 1, client.width(), h));
     // N156：标题栏浮窗贴顶满宽（高度取重挂时记录的 sizeHint，同 m_bottomBarHeight 记录法）
@@ -3081,8 +3147,9 @@ void MainWindow::repositionFullscreenOverlays() {
             QRect(client.left(), client.top(), client.width(), m_titleBarHeight));
     if (m_playlistOverlay) {
         const int w = qBound(m_playlist->minimumWidth(), m_fsPlaylistWidth, client.width() / 2);
-        if (Platform::isXcb()) {
+        if (!childForm) {
             // N83：回受管体系后按全屏高下发会被 WM 压回工作区；直接取工作区与客户区交叠
+            // （client 是全局屏幕矩形，故本分支只对顶层形态有效）
             const QRect work = screen()->availableGeometry();
             const int top = qMax(client.top(), work.top());
             const int bottom = qMin(client.bottom(), work.bottom());
@@ -3287,7 +3354,10 @@ void MainWindow::scheduleRestoreRefit() {
 void MainWindow::tryRestoreRefit() {
     if (!m_restoreRefitPending)
         return;
-    if (m_frameBackend->restoreGeometryDeferred() && QRect(pos(), size()) != m_restoreRefitRect)
+    // N191：摆位无效的平台只比尺寸——位置活在假空间，比对位置恒不成立会把待办挂死
+    if (m_frameBackend->restoreGeometryDeferred() &&
+        (m_frameBackend->positionAuthoritative() ? QRect(pos(), size()) != m_restoreRefitRect
+                                                 : size() != m_restoreRefitRect.size()))
         return;
     m_restoreRefitPending = false;
     adaptWindowSizeToVideo(m_pendingVideoW, m_pendingVideoH);
@@ -3318,6 +3388,32 @@ void MainWindow::refitMiniToAspect() {
     const int videoH = qRound(videoW / ratio);
     const QSize client = FrameMetrics::miniClientSize(QSize(videoW, videoH));
     resize(client.width(), client.height());
+}
+
+// N191：原生 Wayland 小窗保比——协议层无 aspect hint（只有两轴各一的 min / max 夹取），
+// 改比只能在 configure 回灌里自选尺寸：宽高只是建议，客户端提交的缓冲尺寸就是窗口尺寸。
+// 此刻尚未成帧，同步 resize() 把平台窗与缓冲一起改成目标，中途尺寸不上屏。只改尺寸，
+// 摆位归合成器
+void MainWindow::applyMiniAspectLock(const QSize &configureSize) {
+    // 驱动轴：Qt 丢弃了 RESIZING、也拿不到被拖的是哪条边，只能逐帧观察 + 粘性——恰一轴
+    // 变化即以该轴为准，两轴皆变或首帧无基准沿用上一轴（缺省宽为准）
+    if (m_wlLastConfigureSize.isValid()) {
+        const bool widthChanged = configureSize.width() != m_wlLastConfigureSize.width();
+        const bool heightChanged = configureSize.height() != m_wlLastConfigureSize.height();
+        if (widthChanged != heightChanged)
+            m_wlAspectWidthDriven = widthChanged;
+    }
+    // 派生在视频域做：以驱动轴那一轴的视频尺寸为准反推另一轴；下限只钳宽（钳后按宽定高）
+    const double ratio = videoRatio();
+    const QSize video = FrameMetrics::miniVideoSize(configureSize);
+    const int videoW = qMax(m_wlAspectWidthDriven ? video.width() : qRound(video.height() * ratio),
+                            App::miniMinWidth());
+    const QSize target = FrameMetrics::miniClientSize(QSize(videoW, qRound(videoW / ratio)));
+    // 先记后写：基准记改比后的尺寸，下一帧按它判驱动轴；同步再入那一拍也据此认出是
+    // 自己写的，不清基准
+    m_wlLastConfigureSize = target;
+    if (target != configureSize)
+        resize(target);
 }
 
 // N68 外框越出工作区即按最小移动原则收回（越界多少移多少，未越界空转）。
@@ -3357,6 +3453,13 @@ void MainWindow::applyWindowScale(double factor) {
     if (isMaximized()) {
         m_refitAfterMaximize = false;
         showNormal();
+        if (Platform::isNativeWayland()) {
+            // N191：撤最大化的 configure（常带 0 尺寸，按 m_normalSize 补齐）会把紧随的
+            // 几何踩回，等首个自发 resize 落定后再按目标定尺
+            m_scalePending = true;
+            m_pendingScaleWant = want;
+            return;
+        }
         QTimer::singleShot(0, this, [this, want] { resizeVideoAreaTo(want); });
         return;
     }
@@ -3428,6 +3531,9 @@ void MainWindow::toggleFullscreen() {
         m_subtitleBrowserAction->setEnabled(false);
         m_fullscreen = true;
         finishGesture(); // 跨形态残留清理（同 toggleMini）：拖拽中进全屏不留残环
+        // N191：上一轮悬着的"回最大化 / 定尺"待办随进入作废
+        m_fsReturnToMaximizePending = false;
+        m_scalePending = false;
         applyFrame();
         m_refitAfterFullscreen = false; // 进全屏清空：仅记录"本次全屏期内是否换片"
         m_restoreRefitPending = false;
@@ -3501,6 +3607,12 @@ void MainWindow::toggleFullscreen() {
             // setWindowState / showMaximized——那会连 MAXIMIZED 一起撤掉，退回两步
             m_fsStateDirect = false;
             m_frameBackend->exitFullscreenNative();
+        } else if (Platform::isNativeWayland() && m_preFsMaximized) {
+            // N191：回最大化须两拍——同一轮下发时差集先发 set_maximized、后发
+            // unset_fullscreen，前者被合成器丢弃（掉成覆盖前尺寸的普通窗），故第一拍只
+            // 撤全屏，第二拍挂在自发 resize 上
+            m_fsReturnToMaximizePending = true;
+            setWindowState(Qt::WindowNoState);
         } else {
             // 一行几何都不发：窗口管理器记得进全屏前的几何并会分两拍恢复（第一拍只回尺寸、
             // 装饰仍读 0，第二拍装饰与位置才回位），按活体尺寸的下发都会抢在中间帧上把它钉歪。
@@ -3603,6 +3715,9 @@ void MainWindow::toggleMini() {
         m_videoPlaceholder->setMinimumSize(QSize(0, 0));
         m_mini = true;
         m_restoreRefitPending = false;
+        // N191：新一轮全屏悬着的"回最大化 / 定尺"待办随进入作废
+        m_fsReturnToMaximizePending = false;
+        m_scalePending = false;
         // 清手势状态与原生循环原点锚（同退出侧）——拖拽中进窗不留残环
         finishGesture();
         // N157：mini 下门控恒假，清透传残留——按住态无人释放，OSC 会卡在拖拽态
@@ -3628,10 +3743,21 @@ void MainWindow::toggleMini() {
         const QSize client = FrameMetrics::miniClientSize(video);
         const QRect work = screen()->availableGeometry();
         const QPoint tl(work.right() + 1 - client.width(), work.bottom() + 1 - client.height());
-        setGeometry(QRect(tl, client));
+        if (Platform::isNativeWayland() && m_preMiniMaximized) {
+            // N191：从最大化进入几何须两拍——撤最大化后紧随的几何会被 0 尺寸 configure
+            // 按 m_normalSize 踩回大窗，故先挂待办，兑现点在自发 resize
+            m_miniRectPending = true;
+            m_pendingMiniRect = QRect(tl, client); // 位置分量只为记账一致，无实际效果
+        } else {
+            setGeometry(QRect(tl, client));
+        }
         requestVideoGeometrySync();
     } else {
         m_mini = false;
+        // N191：撤掉悬着的小窗两拍待办（会话已结束，兑现窗口关闭）——待办为真期间不会
+        // 再次进入，兑现点因此不需要代次判据
+        m_miniRectPending = false;
+        m_pendingMiniRect = QRect();
         // 占位符最小尺寸恢复（普通态下限回归 kVideoDefaultSize）
         m_videoPlaceholder->setMinimumSize(kVideoDefaultSize);
         // 清手势状态与原生循环原点锚——跨形态残留会让下一次拖动按旧基准判距
@@ -3690,9 +3816,11 @@ void MainWindow::toggleMini() {
     // true）；互斥早退分支（全屏态）不经过这里，彼时属性已由 toggleFullscreen
     // 写成 true，无需重写。m_mini 已先落定，回灌由分派守卫吸收
     m_controller->setProperty(QStringLiteral("fullscreen"), false);
-    // N160：置顶随形态收口——迷你恒置顶、退出撤顶；先效果后属性
-    m_frameBackend->applyTopmost(m_mini);
-    m_controller->setProperty(QStringLiteral("ontop"), m_mini);
+    // N160：置顶随形态收口——迷你置顶、退出撤顶；先效果后属性。N191：原生 Wayland 无
+    // 置顶协议，迷你态也不写 true（属性恒为假、条目已禁用）
+    const bool topmost = m_mini && !Platform::isNativeWayland();
+    m_frameBackend->applyTopmost(topmost);
+    m_controller->setProperty(QStringLiteral("ontop"), topmost);
     // N161：小窗态发布
     m_controller->setProperty(QString::fromLatin1(App::miniWindowProperty), m_mini);
     // 同一收口喂给光标行为机：进小窗即解除布防并恢复已藏的指针，退出重新计时长
