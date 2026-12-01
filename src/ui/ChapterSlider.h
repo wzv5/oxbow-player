@@ -7,10 +7,7 @@ class ChapterSlider : public QSlider {
     explicit ChapterSlider(QWidget *parent = nullptr);
     void setMarkTimes(const QList<double> &times);
     void setDuration(double duration);
-    // N107：全局 X → 悬停时刻（秒）。纯几何换算，无状态、不发信号；算法与
-    // QSlider 自身点击定位同口径（样式反查 groove/handle，扣滑块半宽后线性
-    // 映射）。全仓悬停时刻换算只此一份：进度条 tooltip 那一路同样调它。
-    // 时长未定返回 -1。
+    // 全局 X → 悬停时刻（秒）；纯几何换算、无状态、不发信号，时长未定返回 -1（N107）
     double timeAtGlobalX(int globalX) const;
 
   protected:
@@ -18,10 +15,26 @@ class ChapterSlider : public QSlider {
     void changeEvent(QEvent *event) override;
 
   private:
-    // 标记层预渲染为透明位图，热路径仅 blit——重建只在标记/时长/尺寸/
-    // 调色板变化时发生（N15 实测后保留的冗余保险，见 cpp 注释）
+    // 手柄中心的行程，即 QSlider 画手柄、判点击的那一段；只作水平滑条用
+    struct Geometry {
+        QRect groove;       // 只服务纵向基准
+        int handleMinX = 0; // 手柄中心在量程 minimum 处的 x
+        int handleMaxX = 0; // 手柄中心在量程 maximum 处的 x
+    };
+    Geometry geometry() const;
+    // 比例 ↔ 手柄中心 x，越界钳到端点。取整与 QSlider 定手柄位同口径，
+    // 使同一比例下标记与手柄落在同一像素
+    static int xAt(const Geometry &g, double fraction);
+    static double fractionAt(const Geometry &g, int x);
+
+    bool layerNeedsRebuild() const;
+    // 预渲染标记层，热路径只 blit
     void rebuildMarksLayer();
+
     QList<double> m_markTimes;
     double m_duration = 0.0;
-    QPixmap m_marksLayer; // 预渲染标记层；null 即待重建
+    bool m_layerDirty = true; // 标记 / 时长 / 调色板 / 样式变化后置位
+    QPixmap m_marksLayer;     // 可为空：空内容不等于层过期，判据只看层键
+    QSize m_layerSize;        // 层键：建层时的逻辑尺寸
+    qreal m_layerDpr = 0.0;   // 层键：建层时的 DPR
 };
