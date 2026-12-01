@@ -253,10 +253,10 @@ extern "C" MPV_EXPORT int mpv_open_cplugin(mpv_handle *handle) {
                             << "'; using auto";
 
     if (!qApp) {
-        // 渲染路着色器为 GLSL 330 core；默认格式须先于任何 context（含 Qt 内部的分享
+        // 渲染路着色器为 GLSL 150 core；默认格式须先于任何 context（含 Qt 内部的分享
         // context）定下，只能在此设。不按后端分档：无 GL 时 Qt 不建 context，格式不生效
         QSurfaceFormat format;
-        format.setVersion(3, 3);
+        format.setVersion(3, 2);
         format.setProfile(QSurfaceFormat::CoreProfile);
         QSurfaceFormat::setDefaultFormat(format);
         applyQpaPlatform(requestedChoice);

@@ -572,9 +572,9 @@ class GlCompositorWidget : public QOpenGLWidget {
 
         m_program = std::make_unique<QOpenGLShaderProgram>();
         if (!m_program->addShaderFromSourceCode(QOpenGLShader::Vertex,
-                                                "#version 330 core\n"
-                                                "layout(location = 0) in vec2 a_position;\n"
-                                                "layout(location = 1) in vec2 a_texCoord;\n"
+                                                "#version 150 core\n"
+                                                "in vec2 a_position;\n"
+                                                "in vec2 a_texCoord;\n"
                                                 "out vec2 v_texCoord;\n"
                                                 "void main(){ gl_Position = vec4(a_position, 0.0, "
                                                 "1.0); v_texCoord = a_texCoord; }")) {
@@ -583,7 +583,7 @@ class GlCompositorWidget : public QOpenGLWidget {
         }
         if (!m_program->addShaderFromSourceCode(
                 QOpenGLShader::Fragment,
-                "#version 330 core\n"
+                "#version 150 core\n"
                 "uniform sampler2D u_texture;\n"
                 "in vec2 v_texCoord;\n"
                 "out vec4 fragColor;\n"
@@ -591,6 +591,9 @@ class GlCompositorWidget : public QOpenGLWidget {
             OXBOW_LOG_WARNING() << "OpenGL compositor fragment shader failed:" << m_program->log();
             return;
         }
+        // GLSL 150 没有 layout(location)；属性索引在 link 前显式指定，与下方 VBO 布局对齐
+        m_program->bindAttributeLocation("a_position", 0);
+        m_program->bindAttributeLocation("a_texCoord", 1);
         if (!m_program->link()) {
             OXBOW_LOG_WARNING() << "OpenGL compositor shader link failed:" << m_program->log();
             return;
