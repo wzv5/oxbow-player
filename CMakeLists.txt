@@ -152,6 +152,8 @@ add_library(oxbowcore MODULE
     src/ui/WindowTitleBar.cpp
     src/ui/WindowTitleBar.h
     src/ui/FrameMetrics.h
+    src/ui/WindowPlacementState.h # N192：窗口态对象（纯头）
+    src/ui/MiniAspectTracker.h     # N192：小窗保比追踪器（纯头）
     src/mpvbridge/MpvController.cpp
     src/mpvbridge/MpvController.h
     src/mpvbridge/MpvApiPort.h
@@ -696,6 +698,10 @@ if(OXBOW_BUILD_TESTS)
         src/ai/AiSubtitleCatalog.h
         src/ai/SrtAssembler.cpp
         src/ai/SrtAssembler.h
+        # 窗口态契约头（tst_WindowPlacementState / tst_MiniAspectTracker 被测头）
+        src/WindowStateHost.h
+        src/ui/WindowPlacementState.h
+        src/ui/MiniAspectTracker.h
     )
     target_include_directories(oxbow_testlib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
                                                     ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -797,6 +803,9 @@ if(OXBOW_BUILD_TESTS)
     oxbow_add_test(MaterialIconCatalog)
     oxbow_add_test(AiSubtitleCatalog)
     oxbow_add_test(SrtAssembler)
+    # N192：窗口形态纯类型两套件
+    oxbow_add_test(WindowPlacementState)
+    oxbow_add_test(MiniAspectTracker)
     # rclone crypt 的两套件与特性同进退（关掉就没有被测对象）；FileByteStream 是通用
     # L3 传输，不受本门禁影响
     if(OXBOW_WITH_RCLONE_CRYPT)

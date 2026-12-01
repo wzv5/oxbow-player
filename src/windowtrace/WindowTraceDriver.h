@@ -41,6 +41,7 @@ class WindowTraceDriver : public QObject {
     ActionManager *m_actions = nullptr;
 
     Plan m_plan;
+    int m_burstShots = 0; // burst 步型的连发数（剧本表带，与轮数各自独立）
     int m_round = 1;
     int m_index = 0;
     int m_driftPx = 0;

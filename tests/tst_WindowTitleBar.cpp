@@ -137,9 +137,10 @@ void TestWindowTitleBar::maximizeGlyphFollowsWindowState() {
     QVERIFY(!bar.maximizeGlyphRestore());
     host.show();
     QVERIFY(QTest::qWaitForWindowExposed(&host));
-    host.showMaximized();
+    // glyph 形态由主窗推送，不跟随宿主 Qt 记账
+    bar.setMaximizedIndicator(true);
     QTRY_VERIFY(bar.maximizeGlyphRestore());
-    host.showNormal();
+    bar.setMaximizedIndicator(false);
     QTRY_VERIFY(!bar.maximizeGlyphRestore());
 }
 

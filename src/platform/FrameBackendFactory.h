@@ -23,7 +23,7 @@ inline std::unique_ptr<FrameBackend> createFrameBackend(QWidget *window, WindowT
     Q_UNUSED(titleBar);
     // 原生 Wayland 优先判：显式 QT_QPA_PLATFORM=xcb 的 XWayland 仍走 X11 后端
     if (Platform::isNativeWayland())
-        return std::make_unique<WaylandFrameBackend>(window);
+        return std::make_unique<WaylandFrameBackend>(window, host);
     if (!Platform::isXcb())
         return std::make_unique<FrameBackend>();
     return std::make_unique<X11FrameBackend>(window, host);

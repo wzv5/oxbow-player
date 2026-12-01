@@ -2,7 +2,25 @@
 
 #include "pch.h"
 
-// 窗框平台后端基类；默认实现即「本平台没有额外动作」
+#include "WindowStateHost.h"
+
+// 窗口放置计划：主窗发起、后端执行的事实副本。generation 由主窗递增，旧计划的
+// 结果不得收口新计划；from / to / normalRect 发起后不变，stage 由后端推进。
+// 退出替代形态的目的地即 to（主窗按 base 真相置值），不再另存一份。
+struct PlacementPlan {
+    quint64 generation = 0;
+    WindowPlacement from = WindowPlacement::Normal; // 发起前的产品形态
+    WindowPlacement to = WindowPlacement::Normal;   // 本次请求后的产品形态（Leave 即 base）
+    QRect normalRect;                               // base 的普通矩形快照
+    int stage = 0;                                  // 后端私有推进阶段
+};
+
+enum class PlanStep { Done, AwaitSettle };
+
+// 窗框平台后端基类；默认实现即「本平台没有额外动作」。
+// 后端只持机制、不持窗口态真相：形态转移经 PlacementPlan 推进，每次
+// advancePlacement 只执行一个幂等原语或推进一个阶段，返回 AwaitSettle 等平台回包，
+// Done 收口。
 class FrameBackend {
   public:
     virtual ~FrameBackend() = default;
@@ -16,15 +34,12 @@ class FrameBackend {
 
     // workspace 逻辑坐标；失败返回空矩形
     virtual QRect normalPlacementRect() const { return {}; }
-    // true = 还原矩形分拍抵达，须等落定
-    virtual bool restoreGeometryDeferred() const { return false; }
+    // true = 形态转移的几何分拍抵达（xcb configure 两拍 / Wayland configure 异步）
+    virtual bool geometrySettlesAsynchronously() const { return false; }
     // true = 程序性摆位与位置读数有效；假（合成器独占顶层位置）时只信尺寸分量
     virtual bool positionAuthoritative() const { return true; }
-    virtual void setPlacementAtomic(const QRect & /*normalRect*/, bool /*maximized*/) {}
-    // 最大化来源专用；目标矩形由后端自取所在屏
-    virtual void enterFullscreenNative() {}
-    virtual void exitFullscreenNative() {}
-
+    // true = 本平台支持置顶（原生 Wayland 无协议）
+    virtual bool supportsTopmost() const { return true; }
     virtual void applyTopmost(bool /*topmost*/) {}
 
     // true = 已吞
@@ -36,6 +51,21 @@ class FrameBackend {
     virtual void beginSystemMove(const QPoint & /*globalPos*/) {}
     virtual void beginSystemResize(Qt::Edges /*edges*/, const QPoint & /*globalPos*/) {}
 
-    virtual void enterMiniShell(bool /*fromMaximized*/) {}
-    virtual void exitMiniShell() {}
+    // ---- 计划推进 ----
+    // 判断 plan 当前阶段是否已落定（由 resizeEvent / moveEvent / 状态回灌驱动），
+    // spontaneous 取自当拍事件；阶段判据由后端结合 plan.stage 表达。
+    virtual bool placementReadyToAdvance(const PlacementPlan & /*plan*/,
+                                         bool /*spontaneous*/) const {
+        return true;
+    }
+    // 执行一步并报告下一步（Done = 计划完成）。同步落定平台可一次跑完全序列，
+    // 异步平台不得同帧写几何
+    virtual PlanStep advancePlacement(PlacementPlan & /*plan*/) { return PlanStep::Done; }
+
+    // ---- 小窗保比三挂钩（默认空转；调用点无平台名判断）----
+    // 自发 configure 提案 → 保比目标（基准记未经修正的提案）
+    virtual QSize miniAspectSize(const QSize &proposal, double /*ratio*/) { return proposal; }
+    // 程序性写回登记与收口（外部定尺走收口即整体作废）
+    virtual void expectMiniResize(const QSize & /*target*/) {}
+    virtual void noteMiniResize(const QSize & /*actual*/) {}
 };

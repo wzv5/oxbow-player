@@ -31,6 +31,9 @@ WindowTrace *WindowTrace::attach(MainWindow *main, ActionManager *actions) {
         return nullptr;
     auto *trace = new WindowTrace(main, actions);
     main->installEventFilter(trace);
+    // 子控件观测面：Enter/Leave 由 QWidgetWindow 按“鼠标下的控件到共同祖先”派发，
+    // 顶层窗本身不在链上——窗口悬停是否恢复只能从控件侧看见
+    qApp->installEventFilter(trace);
     QObject::connect(QAbstractEventDispatcher::instance(), &QAbstractEventDispatcher::aboutToBlock,
                      trace, [trace] { ++trace->m_beat; });
     TraceNative::install([trace](const TraceNativeEvent &event) {
@@ -74,6 +77,8 @@ WindowTrace::WindowTrace(MainWindow *main, ActionManager *actions)
 
 WindowTrace::~WindowTrace() {
     TraceNative::uninstall();
+    if (QCoreApplication::instance())
+        QCoreApplication::instance()->removeEventFilter(this);
     if (m_file.isOpen())
         m_file.close();
 }
@@ -155,8 +160,41 @@ void WindowTrace::writeReadyRow() {
 }
 
 bool WindowTrace::eventFilter(QObject *watched, QEvent *event) {
-    if (watched != m_main || m_finished)
+    if (m_finished)
         return QObject::eventFilter(watched, event);
+    if (watched != m_main) {
+        // 子控件侧：Qt 的 Enter/Leave 只发给鼠标下的控件（链到共同祖先为止，不含
+        // 顶层窗），按下 / 松开同理。悬停失效类问题全靠这几行判定：拖完边之后既
+        // 没有 enter 也没有 release，就说明客户端确实没再收到鼠标
+        auto *w = qobject_cast<QWidget *>(watched);
+        if (!w || w->window() != m_main)
+            return QObject::eventFilter(watched, event);
+        QString action;
+        QString detail =
+            QStringLiteral("widget=%1").arg(QString::fromLatin1(w->metaObject()->className()));
+        switch (event->type()) {
+        case QEvent::Enter:
+            action = QStringLiteral("enter");
+            break;
+        case QEvent::Leave:
+            action = QStringLiteral("leave");
+            break;
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseButtonRelease: {
+            const auto *me = static_cast<QMouseEvent *>(event);
+            action = event->type() == QEvent::MouseButtonPress ? QStringLiteral("press")
+                                                               : QStringLiteral("release");
+            detail += QStringLiteral(";button=%1").arg(int(me->button()));
+            break;
+        }
+        default:
+            return QObject::eventFilter(watched, event);
+        }
+        refreshDerived();
+        writeRow(QStringLiteral("pointer"), QStringLiteral("qt"), action, {}, {}, QRect(),
+                 event->spontaneous() ? 1 : 0, detail);
+        return false;
+    }
 
     QString action;
     QString source = QStringLiteral("qt");
@@ -179,6 +217,15 @@ bool WindowTrace::eventFilter(QObject *watched, QEvent *event) {
         break;
     case QEvent::ActivationChange:
         action = QStringLiteral("activate");
+        break;
+    // 真 X 会话下 WM 接管边缘缩放后，客户端收不到 ButtonRelease，Qt 的
+    // mousePressWindow 一直挂着、拒收 EnterNotify，窗口对悬停失去反应直到下次点击。
+    // 这两行是“还收不收到进入 / 离开”的唯一观测面（UI 侧没有别的出口）
+    case QEvent::Enter:
+        action = QStringLiteral("enter");
+        break;
+    case QEvent::Leave:
+        action = QStringLiteral("leave");
         break;
     case QEvent::Hide:
         action = QStringLiteral("hide");
@@ -279,14 +326,21 @@ void WindowTrace::pollCommandFile() {
 }
 
 void WindowTrace::refreshDerived() {
-    if (m_host->fullscreen())
+    // 形态派生读产品形态，不认 Qt 窗口位
+    switch (m_host->placement()) {
+    case WindowPlacement::Fullscreen:
         m_cover = QStringLiteral("fs");
-    else if (m_host->mini())
+        break;
+    case WindowPlacement::Mini:
         m_cover = QStringLiteral("mini");
-    else if (m_main->windowState() & Qt::WindowMaximized)
+        break;
+    case WindowPlacement::Maximized:
         m_cover = QStringLiteral("max");
-    else
+        break;
+    case WindowPlacement::Normal:
         m_cover = QStringLiteral("normal");
+        break;
+    }
     m_lastCover = m_cover;
 }
 

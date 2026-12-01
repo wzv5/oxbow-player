@@ -12,6 +12,10 @@
 #include "Constants.h" // ini 默认值单点（成员初值引用访问器）
 #include "WindowStateHost.h"
 
+// 窗口态对象（唯一形态真相）与计划（PlacementPlan 需完整类型）
+#include "platform/FrameBackend.h"
+#include "ui/WindowPlacementState.h"
+
 // N54：两处接线要用到嵌套类型（PlaylistWidget::LevelJump / JumpFailure、
 // BookmarkManager::Origin），嵌套类型必须有完整类型可见
 #include "BookmarkManager.h"
@@ -276,10 +280,37 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     void updateNavigationActions();
     // 进入停止状态：停止播放（保留列表）、复位播放按钮图标
     void enterStoppedState();
-    // N3：覆盖式全屏、视频区几何同步与单击/双击分流
+    // 两形态动作各剩一行，转投单一入口
     void toggleFullscreen();
-    // N68：小窗模式进出唯一收口（I/Esc/关闭钮三路共用）；全屏与小窗互斥
     void toggleMini();
+    // 替代形态单一入口（Fullscreen / Mini）：同值 Leave、非替代 Enter、异值 Switch；
+    // 计划替换、快照采集与 UI 主体编排都在这里
+    void requestAlternatePlacement(WindowPlacement target);
+    // 五段 UI 主体（不采集快照、不改形态真相）
+    void enterFullscreenBody();
+    void leaveFullscreenBody();
+    void enterMiniBody();
+    void leaveMiniBody();
+    void restoreNormalBody();
+    // 勾选 / mpv 镜像 / OSD 与光标抑制 / 置顶与菜单显隐按当前形态单点重算
+    void applyPlacementSideEffects();
+    // 只作废在途计划、保留 base 快照（形态请求与替代形态内的原地适配共用）
+    void cancelPlacementPlan();
+    // 作废在途计划并清残留 base 快照：普通域几何命令（倍率 / 播放列表显隐 / 视频自适应）
+    // 发起前调用；无在途计划即空转
+    void abandonPlacementPlan();
+    // 冷却：一次被接受的形态切换起 100ms 内，mpv 镜像回灌一律按真相吸收。回灌与快输入
+    // 在事件面同形（属性变更事件不带来源），而回灌只可能来自两个镜像属性的写入，故只
+    // 挡镜像分派入口，用户请求不受限
+    bool placementEchoSuppressed() const;
+    void stampPlacementCooldown();
+    void startPlacementPlan(WindowPlacement from, WindowPlacement to);
+    void runPlacementStep();
+    bool pumpPlacementPlan(bool spontaneous);
+    // 进入替代形态时的快照采集（已有快照时复用，不重采）
+    BaseSnapshot collectBaseSnapshot() const;
+    // 普通态尺寸真相的更新点（仅普通态、未最小化、无计划悬置时更新）
+    void updateNormalSizeTruth();
     void syncVideoGeometry();
     void requestVideoGeometrySync(); // N162：合并落位请求，同一轮事件循环只落一次位
     // N188：视频面归口的指针流接线（两支都在构造期连好，非活动支隐藏不出流）
@@ -297,9 +328,9 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     void finishGesture();
     // N156：最大化·还原统一动作（标题栏点击与原生 NC 释放共用）
     void toggleMaximizeRestore() override;
-    // ---- N158：WindowStateHost 实现 ----
-    bool fullscreen() const override { return m_fullscreen; }
-    bool mini() const override { return m_mini; }
+    // ---- WindowStateHost 实现 ----
+    // 形态真相的唯一出口：后端与 trace 经接口读，主窗内部读点同样走这里
+    WindowPlacement placement() const override { return m_placementState.current(); }
     // 无流回退 16:9
     double videoRatio() const override {
         return (m_pendingVideoW > 0 && m_pendingVideoH > 0)
@@ -330,7 +361,7 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     void tryRestoreRefit();
     // 最大化态的还原位快照：平台还原位优先，无此通道回落 Qt 普通几何
     QRect restoredNormalRect() const;
-    // N191：撤窗口态请求的落定判据——configure 回灌表现为自发 resize，且窗口态已回到普通
+    // 撤窗口态请求的落定判据：configure 回灌表现为自发 resize，且窗口态回到普通
     bool normalStateSettled(const QResizeEvent *event) const;
     // N122：普通态视频区尺寸收口，N10 自适应与倍率命令共用（细节见定义处）
     void resizeVideoAreaTo(const QSize &wantLogical);
@@ -351,9 +382,6 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     // N156 外框越出工作区即按最小移动原则收回（未越界空操作）。只由程序性场景
     // 调用：换片自适应与倍率命令；用户拖动/松手不钳（N68 第 8 条裁决）
     void clampMiniIntoWorkArea();
-    // N191：原生 Wayland 小窗保比——协议层无 aspect hint，改比靠 configure 回灌里自选
-    // 尺寸（提交的缓冲尺寸即窗口尺寸）；只改尺寸，摆位归合成器
-    void applyMiniAspectLock(const QSize &configureSize);
     // A20：播放列表显隐几何联动——左 pane 宽度不变、主窗口向右扩展，
     // 空间不足先压视频区触底再压播放列表宽度（实测值写回记忆）
     void applyPlaylistGeometry(bool expanding, int leftAnchor);
@@ -561,7 +589,7 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     // N119：菜单栏偏好真相——写点只有 Menu Bar 动作与 restoreSettings；saveSettings
     // 读此而非 m_menuBar->isVisible()（覆盖态活体恒假，A11 同坑）
     bool m_menuBarVisibleTruth = true;
-    int m_preFsLeftWidth = 0;     // 进全屏前的左 pane 宽度（退出恢复锚点；须在普通几何下采集）
+    // 全屏期浮窗宽度（进程内记忆，与窗口态 m_playlistWidth 互不写入）
     bool m_fsResizing = false;    // 列表浮窗左缘拖宽进行中（挂起条件之一）
     int m_fsResizeStartX = 0;     // 拖宽起点光标全局 x
     int m_fsResizeStartWidth = 0; // 拖宽起点浮窗宽度
@@ -583,9 +611,8 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     // N40 变更：最大化期间若切换了视频（适配被 isMaximized 守卫拦下），还原
     // 最大化时按当前视频尺寸重新适配——跟随全屏退出重适配的同款语义
     bool m_refitAfterMaximize = false;
-    // 还原重适配等待态：X11 分拍还原，矩形回到快照前不兑现；本矩形兼作快照
-    bool m_restoreRefitPending = false;
-    QRect m_restoreRefitRect;
+    // 还原重适配待办：presence 即 pending，矩形为落定判据快照；不与替代形态计划共用
+    std::optional<QRect> m_restoreRefitRect;
     ChapterSlider *m_progressSlider = nullptr; // N15：进度条（带章节/书签标记层）
     // 悬停 tooltip 合并节流：MouseMove 只记最后位置，单次定时器到期算一次
     QTimer *m_seekTipTimer = nullptr;
@@ -684,9 +711,6 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     // N91：退出区间标志。点过关闭钮即置位并保持——窗口此后须一直 mapped 到进程结束
     // （提前 unmap 会让 vo 等不到 Present 完成事件而卡死），故重复关闭钮与标题回刷都由它挡
     bool m_closing = false;
-    bool m_fullscreen = false; // 覆盖式全屏态标志（syncVideoGeometry 分支依据）
-    // N68：小窗态标志（与 m_fullscreen 互斥，syncVideoGeometry 同走"铺满客户区"分支）
-    bool m_mini = false;
     // ---- N157：视频区鼠标透传 ----
     // INI 键 forwardMouseEvents，缺键关；开启时 window-dragging 只置不还（透传关后
     // mpv 收不到鼠标，该值惰性，还原反而引入"用户原值"的歧义）
@@ -700,35 +724,22 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     QRect m_gestureOriginRect; // 手势起点窗口矩形（几何命令一律从它推）
     QPoint m_gesturePressPos;  // 手势起点全局鼠标位
     std::unique_ptr<FrameBackend> m_frameBackend;
-    // N156：进小窗前快照（仿 m_preFs* 一套，独立不混用）；面板可见性复用
-    // m_playlistVisibleTruth。flags 快照退役——主窗 flags 构造期定死，运行期不切换
-    bool m_preMiniMaximized = false; // 进小窗前是否最大化（退出分流依据）
-    QRect m_preMiniRect;             // 进小窗前完整几何（最大化来源取平台还原位，其余取 geometry）
-    double m_savedZoom = 0.0;        // 进全屏前 zoom/pan 快照（先存后写零）
-    double m_savedPanX = 0.0;
-    double m_savedPanY = 0.0;
-    bool m_preFsMaximized = false; // 进全屏前是否最大化（Win 退出分流 / 非 Win 走不走直发）
-    // 进全屏前的完整几何快照（含位置）：最大化来源取平台还原位，普通来源取 geometry；
-    // 兼作还原重适配的落定判据矩形
-    QRect m_preFsRect;
-    // N141：置真 ⟹ 本轮全屏走的是 EWMH 直发（不进 Qt 的 WindowFullScreen 状态机），
-    // Qt 侧窗口态全程记作最大化、全屏的真相只在 m_fullscreen；退出侧据此对称收口
-    bool m_fsStateDirect = false;
-    // ---- N191：原生 Wayland 的三条两拍链（发起在一轮代码内，兑现等 configure 回灌）----
-    // 退出全屏回最大化：第一拍只撤全屏，configure 落定后再请求最大化——同一轮下发的
-    // 差集先发 set_maximized，被合成器丢弃
-    bool m_fsReturnToMaximizePending = false;
-    // 从最大化进小窗：撤最大化后紧跟的几何会被 0 尺寸 configure 按 m_normalSize 踩回，
-    // 目标矩形挂待办、等首个自发 resize 落定再发
-    bool m_miniRectPending = false;
-    QRect m_pendingMiniRect;
-    // 小窗保比：上一帧改比后的尺寸（下一帧的驱动轴基准，兼作"这一拍是自己写的"凭据）
-    // 与驱动轴粘性（真为宽为准）
-    QSize m_wlLastConfigureSize;
-    bool m_wlAspectWidthDriven = true;
-    // 最大化态倍率命令：撤最大化的 configure 同样踩几何，目标视频尺寸挂待办、等落定再定尺
-    bool m_scalePending = false;
-    QSize m_pendingScaleWant;
+    // ---- 窗口态真相与在途计划 ----
+    // 变更只经 planAlternate / acceptEnterSnapshot / completeLeave / setCurrentNonAlternate，
+    // 读点一律走 placement() 与 fullscreen() / mini()
+    WindowPlacementState m_placementState;
+    std::optional<PlacementPlan> m_plan;
+    quint64 m_planGeneration = 0;
+    // 计划推进重入护栏：原语同步派发的事件回声不推进（advancePlacement 栈内）
+    bool m_advancingPlan = false;
+    // 镜像回灌冷却：被接受的形态切换起 100ms 内，两个镜像属性的回灌按真相吸收
+    // （自写回灌与外部快输入在事件面同形，只能按时间窗截断）
+    QElapsedTimer m_placementCooldown;
+    // 普通态尺寸真相（不查被污染的 normalGeometry；仅普通态落定帧更新）
+    QSize m_normalSizeTruth;
+    // 最大化倍率待办：presence 即 pending（撤最大化的 configure 踩几何，目标视频尺寸
+    // 等落定再定尺；不与替代形态计划共用）
+    std::optional<QSize> m_pendingScaleWant;
 
     // ---- N13：轨道选择 ----
     QList<MpvController::TrackInfo> m_tracks;

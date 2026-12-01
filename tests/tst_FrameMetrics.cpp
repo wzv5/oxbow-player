@@ -34,6 +34,8 @@ class TestFrameMetrics : public QObject {
     void topLeftCornerAnchorsOpposite();
     // 热区边组合：四边 strip / 四角双向 / 角优先于边 / 中心空
     void hotZones();
+    // 视频宽 + 比 → 客户区单点换算（互逆、非 16:9、1px 取整、下限钳宽后两轴自洽）
+    void clientSizeForVideoWidth();
 
   private:
     static const QRect &workArea(); // 逻辑工作区 (0,0,1920,1040)
@@ -153,6 +155,21 @@ void TestFrameMetrics::hotZones() {
     QCOMPARE(hotZoneEdges(win, QPoint(10, 3)), Qt::Edges(Qt::LeftEdge | Qt::TopEdge));
     // 角区外、边带内：(13,3) x≥12 退出左角区 → 只上边
     QCOMPARE(hotZoneEdges(win, QPoint(13, 3)), Qt::Edges(Qt::TopEdge));
+}
+
+void TestFrameMetrics::clientSizeForVideoWidth() {
+    // 与 miniVideoSize 互逆：先定宽再取整，往返精确还原（qRound 同参同值）
+    const QSize client = miniClientSizeForVideoWidth(400, ratio());
+    QCOMPARE(client, QSize(402, 251));
+    QCOMPARE(miniVideoSize(client), QSize(400, 225));
+    // 非 16:9（4:3）：高按比反推
+    QCOMPARE(miniClientSizeForVideoWidth(400, 4.0 / 3.0), QSize(402, 326)); // round(300)=300+26
+    QCOMPARE(miniVideoSize(miniClientSizeForVideoWidth(400, 4.0 / 3.0)), QSize(400, 300));
+    // 1px 取整：宽 599 → 高 = round(599/r) = 337（599×225/400 = 336.9375）
+    QCOMPARE(miniClientSizeForVideoWidth(599, ratio()), QSize(601, 363));
+    // 两轴自洽：换算结果按同比再换算不变（钳制语义由调用方先行，本函数无钳）
+    const QSize again = miniClientSizeForVideoWidth(miniVideoSize(client).width(), ratio());
+    QCOMPARE(again, client);
 }
 
 QTEST_GUILESS_MAIN(TestFrameMetrics)

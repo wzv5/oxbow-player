@@ -15,6 +15,15 @@ import sys
 import time
 import uuid
 
+import wintrace_common as wc
+
+# 轨迹读取、命令行写入、明细取字段与几何解析都走共用实现（见 wintrace_common）：列序一变
+# 只改一处。本文件只留 KWin 通道与 ydotool 两条 Linux 侧注入通道
+read_rows = wc.read_rows
+write_cmd = wc.write_cmd
+wait_for = wc.wait_for_row
+detail_of = wc.detail_field
+
 KWIN_TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kwin_drive.js")
 
 
@@ -69,12 +78,17 @@ def kwin(env, mode, pid, **values):
         if not rest:
             continue
         if rest[0] == "G" and len(rest) >= 7:
-            return {"x": int(rest[2]), "y": int(rest[3]), "w": int(rest[4]),
-                    "h": int(rest[5]), "active": int(rest[6]), "mode": int(rest[7]),
-                    "pid": int(rest[1])}
+            return {"x": num(rest[2]), "y": num(rest[3]), "w": num(rest[4]),
+                    "h": num(rest[5]), "active": num(rest[6]), "mode": num(rest[7]),
+                    "pid": num(rest[1])}
         if rest[0] == "C" and len(rest) >= 3:
-            return {"x": int(rest[1]), "y": int(rest[2])}
+            return {"x": num(rest[1]), "y": num(rest[2])}
     return {}
+
+
+def num(text):
+    """KWin 的 frameGeometry 会给出小数（分数缩放 / 半像素坐标），一律取整后再用。"""
+    return int(round(float(text)))
 
 
 def cursor(env, pid):
@@ -104,33 +118,30 @@ def mouse(env, mask):
     subprocess.run(["ydotool", "click", mask], env=env, capture_output=True)
 
 
-def read_rows(trace):
-    if not os.path.exists(trace):
-        return []
-    with open(trace, "r", encoding="utf-8", newline="") as handle:
-        return [line.rstrip("\n").split(",") for line in handle if line.strip()]
-
-
-def wait_for(trace, predicate, timeout=20.0):
-    deadline = time.time() + timeout
+def run_kwinpos_monitor(env, trace, pid):
+    """合成器侧位置回填：内部剧本运行期间，每逢新轮（summary 落定）经 KWin 通道读一次
+    合成器真几何，写进轨迹（kwinpos=round=N;x=..;y=..;w=..;h=..）。Qt 侧位置与尺寸都
+    不可判，尺寸恒定与位置漂移只有这条读数能看见；位置只在剧本不经过撤最大值时判。
+    结束条件：出现 done 行（剧本收口）或 120s 预算。
+    """
+    deadline = time.time() + 120
+    seen_rounds = set()
     while time.time() < deadline:
-        for row in read_rows(trace):
-            if predicate(row):
-                return row
-        time.sleep(0.2)
-    return None
-
-
-def write_cmd(trace, line):
-    with open(trace + ".cmd", "a", encoding="utf-8") as handle:
-        handle.write(line.rstrip("\n") + "\n")
-
-
-def detail_of(row, key):
-    for item in (row[27] if len(row) > 27 else "").split(";"):
-        if item.startswith(key + "="):
-            return item[len(key) + 1:]
-    return ""
+        rows = read_rows(trace)
+        if any(row[0] == "done" for row in rows):
+            return
+        for row in rows:
+            if row[0] != "summary":
+                continue
+            round_no = detail_of(row, "round")
+            if not round_no or round_no in seen_rounds:
+                continue
+            seen_rounds.add(round_no)
+            geo = kwin(env, "GEO", pid)
+            if geo:
+                write_cmd(trace, f"kwinpos=round={round_no};x={geo['x']};y={geo['y']}"
+                                 f";w={geo['w']};h={geo['h']}")
+        time.sleep(0.5)
 
 
 def run_press(env, trace, pid, scenario, rounds):
@@ -152,35 +163,36 @@ def run_press(env, trace, pid, scenario, rounds):
 
 
 def resize_rows(trace):
-    return sum(1 for row in read_rows(trace) if row[0] == "event" and row[7] == "resize")
+    return sum(1 for row in read_rows(trace)
+               if row[0] == "event" and row[wc.COL_ACTION] == "resize")
 
 
 def screen_size(trace):
     """ready 行的 screen_geo 给出可用屏尺寸；读不到就按 0 处理（调用方退回右边沿）。"""
-    for row in read_rows(trace):
-        if row[0] == "ready" and len(row) > 17 and row[17]:
-            size = row[17].split("+")[0]
-            try:
-                width, height = size.split("x")
-                return int(width), int(height)
-            except ValueError:
-                pass
+    for row in wc.rows_of(read_rows(trace), "ready"):
+        size = wc.parse_size(row[wc.COL_SCREEN_GEO]) if len(row) > wc.COL_SCREEN_GEO else None
+        if size:
+            return size
     return 0, 0
 
 
-def drag_edge(env, trace, pid, geo, step_px, steps, tag, edge="right"):
+def drag_edge(env, trace, pid, geo, step_px, steps, tag, edge="right", inset=1):
     """按住一条边沿拖；按钮不松就不能重新导航（边沿跟着手势走）。
 
     抓取命中本身不稳定：±1px 之差就可能落进客户区或者落到桌面，表现成"手势完全没反应"。
     故按下先走一段，看有没有真出 resize 行，没出就松开重来（最多两次）。
 
+    命中点一律往窗内缩 `inset` 像素：无框窗的合成器 frameGeometry 比可见面大一圈，最外侧
+    那一列落在外扩区里（指针在那里既不进客户区、也不进合成器边框）——实测按在 `x+w-1`
+    连试两次都判 grab-miss，缩 1px 后两次都抓到。
+
     窗口贴住屏幕右边时右沿的抓取区落在屏外，指针够不到——这时改从左沿拖（step 符号反过来）。
     """
     for attempt in range(2):
         if edge == "left":
-            target_x = geo["x"] + 1
+            target_x = geo["x"] + inset
         else:
-            target_x = geo["x"] + geo["w"] - 1
+            target_x = geo["x"] + geo["w"] - 1 - inset
         target_y = geo["y"] + geo["h"] // 2
         ok, x, y = navigate(env, pid, target_x, target_y, tolerance=0)
         if not ok:
@@ -236,10 +248,10 @@ def run_drag(env, trace, pid, border_inset=1):
         edge, grow_step = "left", -6
     else:
         edge, grow_step = "right", 6
-    grown = drag_edge(env, trace, pid, geo, grow_step, 30, "grow", edge)
+    grown = drag_edge(env, trace, pid, geo, grow_step, 30, "grow", edge, border_inset)
     if not grown:
         return False
-    shrunk = drag_edge(env, trace, pid, grown, -grow_step * 2, 40, "shrink", edge)
+    shrunk = drag_edge(env, trace, pid, grown, -grow_step * 2, 40, "shrink", edge, border_inset)
     if not shrunk:
         return False
     if shrunk["w"] > grown["w"]:
@@ -314,7 +326,7 @@ def main(argv):
         pid = proc.pid
         if args.scenario in ("press-mini", "mini-drag"):
             wait_for(args.trace, lambda row: row[0] == "note"
-                     and "await-external" in row[27], 20)
+                     and "await-external" in row[wc.COL_DETAIL], 20)
 
         rounds = args.rounds or (5 if args.scenario == "press-mini" else 3)
         ok = True
@@ -324,6 +336,10 @@ def main(argv):
             ok = run_drag(env, args.trace, pid)
         elif args.scenario in ("title-drag", "title-dblclick"):
             ok = run_title(env, args.trace, pid, args.scenario)
+        else:
+            # 内部剧本：进程内驱动自己跑，这里只做合成器位置回填
+            run_kwinpos_monitor(env, args.trace, pid)
+            ok = True
         write_cmd(args.trace, f"done={'external' if ok else 'channel-failed'}")
         wait_for(args.trace, lambda row: row[0] == "done", 10)
     finally:

@@ -119,7 +119,9 @@ bool WinFramelessMessages::nativeEventFilter(const QByteArray &eventType, void *
         // 缩放热区优先（与标准窗口一致：按钮顶边热区仍是窗口上边）；其余位置
         // 命中最大化钮即答 NC。子窗一律让出（HTTRANSPARENT），由主窗回答——
         // 直接在子窗上返回边框码 / 按钮码，系统会去动那个子窗
-        const bool edgesActive = !m_host->fullscreen() && !m_main->isMaximized() && kNativeGestures;
+        // 热区按产品形态定：铺满屏面的两态无热区，普通与小窗有（小窗的原生缩放保比
+        // 从这里命中 resize）
+        const bool edgesActive = !fillsScreen(m_host->placement()) && kNativeGestures;
         const QPoint local = windowPosFromScreen(main, msg->lParam, dpr);
         const Qt::Edges edges =
             edgesActive ? FrameMetrics::hotZoneEdges(m_main->size(), local) : Qt::Edges();
@@ -198,7 +200,8 @@ bool WinFramelessMessages::nativeEventFilter(const QByteArray &eventType, void *
         }
         return false; // leave 语义照常交 Qt
     }
-    if (m_host->fullscreen() || m_main->isMaximized() || !kNativeGestures)
+    // 同上热区口径：铺满屏面的形态不答 resize 光标
+    if (fillsScreen(m_host->placement()) || !kNativeGestures)
         return false;
     if (!result)
         return false; // WM_SETCURSOR 同属非输入消息
@@ -298,9 +301,8 @@ bool WinFramelessMessages::handleMessage(void *message, qintptr *result) {
         return true;
     }
     // 主窗侧的命中测试——子窗在边缘热区返回 HTTRANSPARENT 后转到这里，由主窗回答
-    // 边框码，系统才会 resize 主窗而不是子窗
-    if (msg->message == WM_NCHITTEST && !m_host->fullscreen() && !m_main->isMaximized() &&
-        kNativeGestures) {
+    // 边框码，系统才会 resize 主窗而不是子窗。热区口径同上
+    if (msg->message == WM_NCHITTEST && kNativeGestures && !fillsScreen(m_host->placement())) {
         const QPoint local =
             windowPosFromScreen(msg->hwnd, msg->lParam, m_main->devicePixelRatioF());
         const Qt::Edges edges = FrameMetrics::hotZoneEdges(m_main->size(), local);

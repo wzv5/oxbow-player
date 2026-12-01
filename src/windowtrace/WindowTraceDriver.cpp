@@ -15,6 +15,38 @@ constexpr int kQuietMs = 400;
 constexpr int kStepTimeoutMs = 4000;
 constexpr qint64 kScenarioBudgetMs = 90000;
 
+// 剧本表：wants 是空格分隔的目标态串（normal / max / fs / mini / burst），rounds 为轮数，
+// external 表示后续施压由外部脚本负责。各条查什么见 `docs/wintrace-runbook.md` 的剧本表
+struct ScenarioRow {
+    const char *name;
+    const char *wants;
+    int rounds;
+    bool external;
+    int burst; // burst 步型的连发数（只有 rapid-toggle 用）
+};
+
+constexpr ScenarioRow kScenarios[] = {
+    {"cover-seq", "max fs max normal", 1, false, 0},
+    {"cover-max", "max fs max fs max normal", 1, false, 0},
+    // 最大化 ↔ 小窗：量逐轮尺寸漂移
+    {"max-mini", "max mini max", 20, false, 0},
+    {"fs-mini", "fs mini fs normal", 10, false, 0},
+    {"max-fs-mini", "max fs mini max normal", 10, false, 0},
+    // 经小窗进全屏、再从全屏直接退最大化：全屏期窗口从未最大化，退出侧必须真下发最大化
+    {"max-mini-fs-max", "max mini fs max normal", 10, false, 0},
+    {"none-mini-fs", "mini fs normal", 10, false, 0},
+    // 互切组合：小窗与全屏反复互切，每次退出都回 base
+    {"none-mini-fs-mini-fs-none", "mini fs mini fs normal", 10, false, 0},
+    {"none-fs-mini-fs-none", "fs mini fs normal", 10, false, 0},
+    // 普通 ↔ 小窗直返环（无最大化中转）：量必写尺寸那条路径上的合成器锚定形态
+    {"none-mini-none", "mini normal", 10, false, 0},
+    // 快速替换：上一计划尚未落定即发反向请求，一轮 = 一次连发，末态以末发为准
+    {"rapid-toggle", "burst", 1, false, 20},
+    // 起点由产品自己建立（外部脚本摆不出小窗），之后的施压 / 拖拽交给外部
+    {"press-mini", "mini", 1, true, 0},
+    {"mini-drag", "mini", 1, true, 0},
+};
+
 } // namespace
 
 WindowTraceDriver::WindowTraceDriver(WindowTrace *trace, MainWindow *main, ActionManager *actions,
@@ -33,49 +65,22 @@ WindowTraceDriver::WindowTraceDriver(WindowTrace *trace, MainWindow *main, Actio
     loadPlan(trace->scenarioName(), roundsOverride, driftPx);
 }
 
+// 未列名的剧本一律按"纯记录 + 等外部施压"处置：外部手势的时序只能在会话外构造
 void WindowTraceDriver::loadPlan(const QString &scenario, int roundsOverride, int driftPx) {
     m_driftPx = driftPx;
-    if (scenario == QLatin1String("cover-seq")) {
-        m_plan = {scenario,
-                  {QStringLiteral("max"), QStringLiteral("fs"), QStringLiteral("max"),
-                   QStringLiteral("normal")},
-                  1,
-                  false};
-    } else if (scenario == QLatin1String("cover-max")) {
-        m_plan = {scenario,
-                  {QStringLiteral("max"), QStringLiteral("fs"), QStringLiteral("max"),
-                   QStringLiteral("fs"), QStringLiteral("max"), QStringLiteral("normal")},
-                  1,
-                  false};
-    } else if (scenario == QLatin1String("max-mini")) {
-        m_plan = {scenario,
-                  {QStringLiteral("max"), QStringLiteral("mini"), QStringLiteral("max")},
-                  20,
-                  false};
-    } else if (scenario == QLatin1String("fs-mini")) {
-        m_plan = {scenario,
-                  {QStringLiteral("fs"), QStringLiteral("mini"), QStringLiteral("fs"),
-                   QStringLiteral("normal")},
-                  10,
-                  false};
-    } else if (scenario == QLatin1String("max-fs-mini")) {
-        m_plan = {scenario,
-                  {QStringLiteral("max"), QStringLiteral("fs"), QStringLiteral("mini"),
-                   QStringLiteral("max"), QStringLiteral("normal")},
-                  10,
-                  false};
-    } else if (scenario == QLatin1String("none-mini-fs")) {
-        m_plan = {scenario,
-                  {QStringLiteral("mini"), QStringLiteral("fs"), QStringLiteral("normal")},
-                  10,
-                  false};
-    } else if (scenario == QLatin1String("press-mini") || scenario == QLatin1String("mini-drag")) {
-        // 起点由产品自己建立（外部脚本摆不出小窗），之后的施压 / 拖拽交给外部
-        m_plan = {scenario, {QStringLiteral("mini")}, 1, true};
-    } else {
-        // press-cover / title-* ：进入替身只守预算，矩形与指针全由外部脚本发
-        m_plan = {scenario, {}, 1, true};
+    m_plan.name = scenario;
+    const ScenarioRow *row = nullptr;
+    for (const ScenarioRow &candidate : kScenarios) {
+        if (scenario == QLatin1String(candidate.name)) {
+            row = &candidate;
+            break;
+        }
     }
+    m_plan.wants = row ? QString::fromLatin1(row->wants).split(QLatin1Char(' '), Qt::SkipEmptyParts)
+                       : QStringList();
+    m_plan.rounds = row ? row->rounds : 1;
+    m_plan.external = row == nullptr || row->external;
+    m_burstShots = row ? row->burst : 0;
     if (roundsOverride > 0)
         m_plan.rounds = roundsOverride;
 }
@@ -116,11 +121,27 @@ void WindowTraceDriver::beginRound() {
 }
 
 void WindowTraceDriver::issueStep() {
-    const QString want = m_plan.wants.at(m_index);
     m_stepStartMs = m_trace->nowMs();
     m_eventMarkSerial = m_trace->eventSerial();
     m_firstEventSeen = false;
     m_waiting = true;
+    const QString want = m_plan.wants.at(m_index);
+    if (want == QLatin1String("burst")) {
+        // burst 步型：不插首事件门（首发自己的 resize 就是本步事件），只连续触发动作——
+        // 上一计划尚未落定即发反向请求，逐发落 note。请求一律被产品接受（旧计划按代次
+        // 作废），末发落到的形态写 burst-last 供判据比末态
+        m_trace->beginStep(QStringLiteral("want:burst"), {}, QStringLiteral("burst"));
+        for (int shot = 0; shot < m_burstShots; ++shot) {
+            const bool toMini = m_host->placement() == WindowPlacement::Fullscreen;
+            m_actions
+                ->action(toMini ? ActionManager::Id::MiniWindow : ActionManager::Id::Fullscreen)
+                ->trigger();
+            m_trace->note(QStringLiteral("burst=%1;at=%2").arg(shot + 1).arg(m_trace->nowMs()));
+            if (shot + 1 == m_burstShots)
+                m_trace->note(QStringLiteral("burst-last=%1").arg(m_trace->coverNow()));
+        }
+        return;
+    }
     m_trace->beginStep(QStringLiteral("want:%1").arg(want), {}, want);
     if (!issueWant(want)) {
         // 已在目标态：没有动作就没有事件，等首事件只会空耗一轮。直接按落定收口
@@ -130,56 +151,46 @@ void WindowTraceDriver::issueStep() {
 }
 
 bool WindowTraceDriver::issueWant(const QString &want) {
-    // 一律走产品入口：全屏 / 小窗是动作实例，最大化与还原是 WindowStateHost 的统一动作
-    const bool fs = m_host->fullscreen();
-    const bool mini = m_host->mini();
-    const bool maxed = m_main->windowState().testFlag(Qt::WindowMaximized);
+    // 一律走产品公开入口：全屏 / 小窗是动作实例，最大化与还原是 WindowStateHost 的统一
+    // 动作。判读一律现读产品形态；want 落在异替代形态时单次 trigger 即 Switch——不能先退
+    // 再进，那会把 Switch 拆成 Leave + Enter，互切机制就永远测不到
+    WindowPlacement cur = m_host->placement();
     bool acted = false;
+    // 退出当前替代形态（同值 trigger 即 Leave 回 base），退后再现读
+    const auto leaveAlternate = [&]() {
+        if (cur == WindowPlacement::Normal || cur == WindowPlacement::Maximized)
+            return;
+        m_actions
+            ->action(cur == WindowPlacement::Fullscreen ? ActionManager::Id::Fullscreen
+                                                        : ActionManager::Id::MiniWindow)
+            ->trigger();
+        acted = true;
+        cur = m_host->placement();
+    };
 
     if (want == QLatin1String("normal")) {
-        if (fs) {
-            m_actions->action(ActionManager::Id::Fullscreen)->trigger();
-            acted = true;
-        }
-        if (mini) {
-            m_actions->action(ActionManager::Id::MiniWindow)->trigger();
-            acted = true;
-        }
-        if (maxed) {
+        leaveAlternate();
+        if (cur == WindowPlacement::Maximized) { // base 是最大化时还须再还原一步
             m_host->toggleMaximizeRestore();
             acted = true;
         }
         return acted;
     }
     if (want == QLatin1String("max")) {
-        if (fs) {
-            m_actions->action(ActionManager::Id::Fullscreen)->trigger();
-            acted = true;
-        }
-        if (mini) {
-            m_actions->action(ActionManager::Id::MiniWindow)->trigger();
-            acted = true;
-        }
-        if (!m_main->windowState().testFlag(Qt::WindowMaximized)) {
+        leaveAlternate(); // base 本就是最大化时不得再切换
+        if (cur != WindowPlacement::Maximized) {
             m_host->toggleMaximizeRestore();
             acted = true;
         }
         return acted;
     }
-    if (want == QLatin1String("fs")) {
-        if (mini) {
-            m_actions->action(ActionManager::Id::MiniWindow)->trigger();
-            acted = true;
-        }
-        if (!fs) {
-            m_actions->action(ActionManager::Id::Fullscreen)->trigger();
-            acted = true;
-        }
-        return acted;
-    }
-    if (want == QLatin1String("mini")) {
-        if (!mini) {
-            m_actions->action(ActionManager::Id::MiniWindow)->trigger();
+    if (want == QLatin1String("fs") || want == QLatin1String("mini")) {
+        const auto id = want == QLatin1String("fs") ? ActionManager::Id::Fullscreen
+                                                    : ActionManager::Id::MiniWindow;
+        const WindowPlacement target =
+            want == QLatin1String("fs") ? WindowPlacement::Fullscreen : WindowPlacement::Mini;
+        if (cur != target) {
+            m_actions->action(id)->trigger();
             acted = true;
         }
         return acted;
@@ -229,12 +240,15 @@ void WindowTraceDriver::tick() {
 void WindowTraceDriver::advance() {
     const QString want = m_plan.wants.at(m_index);
     m_trace->settleStep(want);
-    const QString cover = m_trace->coverNow();
-    if (cover != want)
-        m_trace->anomaly(QStringLiteral("cover-mismatch;want=%1;cover=%2;step=%3")
-                             .arg(want)
-                             .arg(cover)
-                             .arg(m_index + 1));
+    // burst 步不比 cover 字面：连发只有首发被接受，末态由判据脚本按 burst-first 比对
+    if (want != QLatin1String("burst")) {
+        const QString cover = m_trace->coverNow();
+        if (cover != want)
+            m_trace->anomaly(QStringLiteral("cover-mismatch;want=%1;cover=%2;step=%3")
+                                 .arg(want)
+                                 .arg(cover)
+                                 .arg(m_index + 1));
+    }
 
     m_waiting = false;
     ++m_index;

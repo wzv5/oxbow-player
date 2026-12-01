@@ -42,8 +42,7 @@ void showSystemMenu(unsigned long long win, const QPoint &globalPosLogical, qrea
 // 先行 setWindowState 一步到位，再调本函数记账）。
 // normalRectWorkspaceLogical 是 workspace 原点的逻辑坐标，与 normalPlacementRect
 // 返回值同域。返回成败，调用点按需处置
-bool setPlacementAtomic(unsigned long long win, const QRect &normalRectWorkspaceLogical, qreal dpr,
-                        bool maximized);
+bool setPlacementAtomic(unsigned long long win, const QRect &normalRectWorkspaceLogical, qreal dpr);
 
 // 读平台还原位（GetWindowPlacement 的 rcNormalPosition）：workspace 物理坐标
 // ÷ dpr → workspace 逻辑。与 setPlacementAtomic 读写同源——不能用 normalGeometry()

@@ -109,6 +109,8 @@ inline int windowResizeBand() { return 6; }
 inline int windowBorderWidth() { return 1; }
 // 迷你等比缩放的视频区宽下限
 inline int miniMinWidth() { return 200; }
+// 迷你默认视频区宽（进入小窗恢复默认，不记忆；目标几何由后端落地，只有后端读此值）
+inline int miniDefaultWidth() { return 400; }
 // 迷你拖动吸附触发距离
 inline int miniSnapDistancePx() { return 16; }
 

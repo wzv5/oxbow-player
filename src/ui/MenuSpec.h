@@ -109,8 +109,9 @@ inline constexpr Item kChapterItems[] = {section(Item::Kind::Chapter)};
 // N123：窗口尺寸子菜单内容——形态项与五档倍率都进表，形态裁剪由 hideIn 表达（小窗不
 // 显示 Fullscreen、全屏只留 Fullscreen、分隔线只随倍率出现）
 inline constexpr Item kWindowSizeItems[] = {
-    action(ActionManager::Id::Fullscreen, HideIn::Mini),
-    action(ActionManager::Id::MiniWindow, HideIn::Fullscreen),
+    // 两形态项恒显：任一形态下都可点，点击即转移
+    action(ActionManager::Id::Fullscreen),
+    action(ActionManager::Id::MiniWindow),
     separator(HideIn::Fullscreen),
     action(ActionManager::Id::WindowSize0_25x, HideIn::Fullscreen),
     action(ActionManager::Id::WindowSize0_5x, HideIn::Fullscreen),

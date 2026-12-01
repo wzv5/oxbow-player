@@ -303,9 +303,18 @@ void WindowTitleBar::setMenuButtonVisible(bool visible) {
     applyModeLayout();
 }
 
-bool WindowTitleBar::maximizeGlyphRestore() const {
-    return m_hostWindow && m_hostWindow->isMaximized();
+// 还原钮 glyph 由主窗按产品形态推送；组件不自读宿主 isMaximized()——其 Qt 记账在
+// 直发全屏期与真值分家
+void WindowTitleBar::setMaximizedIndicator(bool maximized) {
+    if (m_maximizedIndicator == maximized)
+        return;
+    m_maximizedIndicator = maximized;
+    updateMaximizeButtonTooltip();
+    if (m_mode == Mode::Normal)
+        update(); // glyph 只在 Normal 态可见；其他形态由 setMode 布局收口
 }
+
+bool WindowTitleBar::maximizeGlyphRestore() const { return m_maximizedIndicator; }
 
 QRect WindowTitleBar::maximizeButtonRect() const {
     if (m_mode != Mode::Normal || !m_maxButton->isVisible())

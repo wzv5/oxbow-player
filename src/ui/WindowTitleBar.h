@@ -24,7 +24,10 @@ class WindowTitleBar : public QWidget {
     // applyFrame 在 Normal 态按 m_menuBarVisibleTruth 调用，组件不读主窗
     // 私有成员
     void setMenuButtonVisible(bool visible);
-    // 最大化 glyph 当前形态的共用判据（绘制分支与测试断言同源）：宿主最大化即真
+    // 还原钮 glyph 形态下发：主窗按产品形态推送，组件不自读宿主 isMaximized()
+    // （其 Qt 记账在直发全屏期与真值分家）
+    void setMaximizedIndicator(bool maximized);
+    // 最大化 glyph 当前形态的共用判据（绘制分支与测试断言同源）
     bool maximizeGlyphRestore() const;
     // N156：Windows 自绘最大化钮的 NC 命中区。仅 Normal 态且按钮可见时非空，
     // 坐标为标题栏本地；主窗据此在 WM_NCHITTEST 答 HTMAXBUTTON。该区域答成
@@ -79,8 +82,9 @@ class WindowTitleBar : public QWidget {
 
     QWidget *m_hostWindow = nullptr;
     Mode m_mode = Mode::Normal;
-    bool m_menuButtonVisible = false; // Normal 态下菜单按钮的显示意愿（下发值）
-    QIcon m_icon;                     // 宿主 exe 图标（构造期取一次，与 AboutDialog 同源）
+    bool m_menuButtonVisible = false;  // Normal 态下菜单按钮的显示意愿（下发值）
+    bool m_maximizedIndicator = false; // 还原钮 glyph 形态（主窗按产品形态推送）
+    QIcon m_icon;                      // 宿主 exe 图标（构造期取一次，与 AboutDialog 同源）
     TitleBarButton *m_minButton = nullptr;
     TitleBarButton *m_maxButton = nullptr;
     TitleBarButton *m_closeButton = nullptr;

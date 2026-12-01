@@ -20,6 +20,12 @@ inline QSize miniClientSize(const QSize &videoSize) { return videoSize + miniFra
 // 迷你客户区尺寸 → 视频区尺寸（互逆换算对）
 inline QSize miniVideoSize(const QSize &clientSize) { return clientSize - miniFrameSize(); }
 
+// 视频宽 + 比 → 迷你客户区尺寸（宽定、高按比反推的单点换算）。与 miniVideoSize
+// 互逆：先定宽再取整，1px 取整误差在合比判定里吸收
+inline QSize miniClientSizeForVideoWidth(int videoWidth, double ratio) {
+    return miniClientSize(QSize(videoWidth, qRound(videoWidth / ratio)));
+}
+
 // 自由缩放提案 → 保比修正后的窗口矩形。rawRect 是窗口矩形（无框下即客户区，
 // 逻辑域），edges 是被拖的边组合，videoRatio = 视频宽/高（无流由调用方给
 // 16:9，与进入路径同源），minWidth 是视频区宽下限（原 miniMinWidth，语义钉为

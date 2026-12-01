@@ -85,8 +85,7 @@ void WinFrameless::showSystemMenu(unsigned long long win, const QPoint &globalPo
 }
 
 bool WinFrameless::setPlacementAtomic(unsigned long long win,
-                                      const QRect &normalRectWorkspaceLogical, qreal dpr,
-                                      bool maximized) {
+                                      const QRect &normalRectWorkspaceLogical, qreal dpr) {
     const HWND hwnd = hwndOf(win);
     WINDOWPLACEMENT wp{};
     wp.length = sizeof(wp);
@@ -99,7 +98,8 @@ bool WinFrameless::setPlacementAtomic(unsigned long long win,
         qRound((normalRectWorkspaceLogical.x() + normalRectWorkspaceLogical.width()) * dpr);
     wp.rcNormalPosition.bottom =
         qRound((normalRectWorkspaceLogical.y() + normalRectWorkspaceLogical.height()) * dpr);
-    wp.showCmd = maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL;
+    // 唯一用途是已最大化窗口上的还原矩形补记，showCmd 原样写回最大化（无状态转移）
+    wp.showCmd = SW_SHOWMAXIMIZED;
     return SetWindowPlacement(hwnd, &wp) != FALSE;
 }
 
