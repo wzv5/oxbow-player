@@ -6,7 +6,7 @@
 
 class WindowStateHost;
 class WindowTitleBar;
-class WinFramelessMessages;
+class WinFrameBackendMessages;
 
 // Windows 窗框后端。任务栏壳与 rcNormal 记账在本后端内收口，主窗不直呼；形态转移
 // 全程同步落定，advancePlacement 一次调用内跑完全序列。
@@ -49,5 +49,5 @@ class WinFrameBackend final : public FrameBackend {
     bool m_rounded = false;
     // 全屏期是否临时去掉窗口框
     bool m_fullscreenFrameless = false;
-    std::unique_ptr<WinFramelessMessages> m_messages;
+    std::unique_ptr<WinFrameBackendMessages> m_messages;
 };

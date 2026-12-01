@@ -457,10 +457,6 @@ if(WIN32)
         src/platform/TaskbarState.h
         src/platform/WinFrameBackend.cpp
         src/platform/WinFrameBackend.h
-        src/platform/WinFrameless.cpp
-        src/platform/WinFrameless.h
-        src/platform/WinFramelessMessages.cpp
-        src/platform/WinFramelessMessages.h
     )
 endif()
 
