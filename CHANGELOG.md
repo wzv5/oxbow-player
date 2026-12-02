@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.1.7] - 2026-12-02
+
+### Added
+
+- **OpenGL video renderer**: a second video path on top of mpv's render API, for platforms that cannot embed the video surface as a native window. It trades some performance and image quality against the window-embedding path, and gives up hardware-decoding zero-copy.
+- **Native Wayland support**: the plugin now runs natively on Wayland instead of going through XWayland. Native Wayland needs the OpenGL renderer, and always-on-top is unavailable there because the compositor owns window placement and stacking.
+- **Mini mode and fullscreen** now switch directly between each other, and leaving either one returns to the state you were in before entering it.
+
+### Fixed
+
+- Dropping a folder onto a playlist now expands it into its media files instead of adding a single folder entry.
+- Chapter markers now line up with the playback position instead of drifting along the track as playback advances.
+- Opening a layer in a list with hundreds of folders no longer causes a visible pause.
+- The script-list ID field keeps a usable width under the Breeze style on KDE Plasma instead of collapsing to the width of its arrow.
+- Folder paths chosen in the rclone crypt and external-list settings are now inserted with the native path separator.
+
 ## [0.1.6] - 2026-11-23
 
 ### Added
