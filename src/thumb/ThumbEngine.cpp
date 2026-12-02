@@ -120,7 +120,9 @@ void ThumbEngine::startSession(quint64 seq, VideoSurface *surface, WId nativeHan
     // N137：辅助 core 不得注册系统媒体会话；libmpv profile 已默认 no，显式声明不随
     // 上游变动（选项各平台可设，仅 Windows 生效）
     setOptionOrIgnore(m_handle, "media-controls", "no");
-#ifndef Q_OS_WIN
+#ifdef Q_OS_LINUX
+    // N196：本段是 X11 嵌入专属（输入面与光标归 mpv 的 VO 子窗管），Windows 焦点在
+    // Qt、macOS 的缩略图核心也不建窗口，两者都无对应物
     setOptionOrIgnore(m_handle, "input-cursor", "no");
     setOptionOrIgnore(m_handle, "cursor-autohide", "no");
     if (mpv_set_option_string(m_handle, "input-vo-keyboard", "no") != 0)

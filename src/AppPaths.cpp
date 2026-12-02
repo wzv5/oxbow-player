@@ -3,7 +3,7 @@
 #include "AppPaths.h"
 
 #ifndef Q_OS_WIN
-#include <dlfcn.h> // dladdr：定位核心插件自身 .so
+#include <dlfcn.h> // dladdr：定位核心插件自身模块（Linux .so / macOS Mach-O）
 #endif
 
 namespace App {
@@ -14,7 +14,8 @@ namespace {
 const QString kIniFileName = QStringLiteral("oxbow.ini");
 
 // 以本函数地址反查核心插件自身模块目录（动态形态 oxbowcore.dll、静态形态部署为
-// main.dll 的核心本身、Linux 的 .so，同一份代码全覆盖）
+// main.dll 的核心本身、Linux / macOS 的 .so 与 .dylib，同一份代码全覆盖；两平台共用
+// dladdr，返回的都是模块绝对路径）
 QString coreModuleDir() {
 #ifdef Q_OS_WIN
     HMODULE hModule = nullptr;

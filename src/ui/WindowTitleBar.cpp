@@ -91,19 +91,16 @@ class WindowTitleBar::TitleBarButton : public QAbstractButton {
     }
 
   private:
-    // glyph 来源（维护者裁决）：Windows 非 PUREQT 用 Segoe 标题字体（系统正宗、
-    // 矢量）；Linux 非 PUREQT 用 freedesktop 主题 window-*-symbolic（着色）；其余
-    // （PUREQT 全平台、取不到的回退）自绘。Fusion 的 SP_TitleBar* 是 MDI 子窗钮
-    // （带外框 / 实心按钮），不能当裸 glyph，故不用
+    // glyph 来源（维护者裁决）：Windows 用 Segoe 标题字体（系统正宗、矢量）；Linux 用
+    // freedesktop 主题 window-*-symbolic（着色）；取不到的回退自绘。Fusion 的
+    // SP_TitleBar* 是 MDI 子窗钮（带外框 / 实心按钮），不能当裸 glyph，故不用
     void drawGlyph(QPainter &p, const QPointF &c, const QColor &color) {
-#ifndef OXBOW_PUREQT
 #ifdef Q_OS_WIN
         if (drawSegoeGlyph(p, c, color))
             return;
 #endif
         if (drawThemeGlyph(p, c, color))
             return;
-#endif
         drawSelfGlyph(p, c, color);
     }
 
@@ -143,10 +140,9 @@ class WindowTitleBar::TitleBarButton : public QAbstractButton {
         }
     }
 
-    // Linux 非 PUREQT：freedesktop 图标主题的 window-*-symbolic（桌面正宗单色
+    // Linux：freedesktop 图标主题的 window-*-symbolic（桌面正宗单色
     // SVG、裸 glyph）。Qt 不自动着色（QIconLoaderEngine 原样渲染 SVG 填色），按
-    // glyphColor 手动着色以跟主题 / 失活 / 关闭红底白叉；主题缺该名字或 Windows
-    // 无系统主题时 null，回退自绘
+    // glyphColor 手动着色以跟主题 / 失活 / 关闭红底白叉；主题缺该名字时 null，回退自绘
     bool drawThemeGlyph(QPainter &p, const QPointF &c, const QColor &color) {
         const QString name = themeIconName();
         if (name.isEmpty())
@@ -186,7 +182,7 @@ class WindowTitleBar::TitleBarButton : public QAbstractButton {
         return QString();
     }
 
-#if !defined(OXBOW_PUREQT) && defined(Q_OS_WIN)
+#if defined(Q_OS_WIN)
     // Windows 系统标题字体 glyph（系统自绘标题钮同款）：Segoe Fluent Icons（Win11）
     // 回退 Segoe MDL2 Assets（Win10）。矢量、各 DPI 清晰、几何正宗
     bool drawSegoeGlyph(QPainter &p, const QPointF &c, const QColor &color) {

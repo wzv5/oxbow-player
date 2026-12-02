@@ -9,7 +9,7 @@ AiTranslator::AiTranslator(QObject *parent) : QObject(parent) {}
 void AiTranslator::requestCancel() {
     // GUI 线程直呼（见头注释）：旗一落，run 的轮询切片必然读到；在飞请求立即打断
     m_cancelRequested.store(true, std::memory_order_relaxed);
-    if (const HttpClient::RequestId current = m_currentId.load())
+    if (const HttpClient::RequestId current = currentId())
         HttpClient::abort(current);
 }
 
@@ -116,7 +116,7 @@ HttpClient::Response AiTranslator::sendOne(const HttpClient &client, const QUrl 
             {QByteArrayLiteral("Authorization"), QByteArray("Bearer ") + apiKey.toUtf8()});
 
     const HttpClient::RequestId id = client.submit(request);
-    m_currentId.store(id); // 只给取消侧（GUI 线程）当 abort 的靶子，本线程一律用局部 id
+    setCurrentId(id); // 只给取消侧（GUI 线程）当 abort 的靶子，本线程一律用局部 id
     // N34 的可取消上下文纪律：wait 切片 ≤100ms，旗落即 abort（take 得 canceled 响应）
     while (!HttpClient::wait(id, 100)) {
         if (m_cancelRequested.load(std::memory_order_relaxed)) {
@@ -125,7 +125,7 @@ HttpClient::Response AiTranslator::sendOne(const HttpClient &client, const QUrl 
         }
     }
     const HttpClient::Response response = HttpClient::take(id);
-    m_currentId.store(nullptr);
+    setCurrentId(nullptr);
     return response;
 }
 

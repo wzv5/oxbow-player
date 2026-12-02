@@ -2,10 +2,10 @@
 
 #include "ui/VideoSurface.h"
 
-#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
 #include "ui/GlVideoSurface.h"
-#endif
+#if !defined(Q_OS_MACOS)
 #include "ui/WidVideoSurface.h"
+#endif
 
 VideoSurface::VideoSurface(QWidget *parent) : QWidget(parent) {
     setAutoFillBackground(true);
@@ -54,12 +54,13 @@ AttachOutcome attachSurface(VideoSurface *surface, mpv_handle *handle, WId nativ
 }
 
 VideoSurface *createVideoSurface(QWidget *parent, Backend backend) {
-#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
+#ifdef Q_OS_MACOS
+    // N196：macOS 只有 render API 一条路，wid 面不入源；请求什么后端都落 GL 面
+    Q_UNUSED(backend);
+    return new GlVideoSurface(parent);
+#else
     if (backend == Backend::OpenGL)
         return new GlVideoSurface(parent);
-#else
-    // macOS 本轮只保留抽象接口与声明：不编入 OpenGL 分流，请求值一律落 wid
-    Q_UNUSED(backend);
-#endif
     return new WidVideoSurface(parent);
+#endif
 }

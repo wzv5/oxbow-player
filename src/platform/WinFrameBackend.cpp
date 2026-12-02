@@ -15,13 +15,6 @@ constexpr DWORD kDwmwaCornerPreference = 33; // DWMWA_WINDOW_CORNER_PREFERENCE
 constexpr DWORD kDwmcpDoNotRound = 1;        // DWMWCP_DONOTROUND
 constexpr DWORD kDwmcpRound = 2;             // DWMWCP_ROUND
 
-// OXBOW_PUREQT 是唯一的自驱动回退
-#if defined(OXBOW_PUREQT)
-constexpr bool kNativeGestures = false;
-#else
-constexpr bool kNativeGestures = true;
-#endif
-
 // 主窗句柄，只接顶层窗
 HWND hwndOf(QWidget *window) { return reinterpret_cast<HWND>(window->winId()); }
 
@@ -205,7 +198,7 @@ bool WinFrameBackendMessages::nativeEventFilter(const QByteArray &eventType, voi
             return false; // 非输入消息只在窗过程那趟到达，result 不应为空
         // 热区优先于最大化钮；子窗一律让出（HTTRANSPARENT）——直接在子窗上回边框码，
         // 系统会去动那个子窗。铺满屏面的形态无热区（小窗的原生缩放保比从这里命中）
-        const bool edgesActive = !fillsScreen(m_host->placement()) && kNativeGestures;
+        const bool edgesActive = !fillsScreen(m_host->placement());
         const QPoint local = windowPosFromScreen(main, msg->lParam, dpr);
         const Qt::Edges edges =
             edgesActive ? FrameMetrics::hotZoneEdges(m_main->size(), local) : Qt::Edges();
@@ -282,7 +275,7 @@ bool WinFrameBackendMessages::nativeEventFilter(const QByteArray &eventType, voi
         return false; // leave 交 Qt
     }
     // 同上热区口径：铺满屏面的形态不答 resize 光标
-    if (fillsScreen(m_host->placement()) || !kNativeGestures)
+    if (fillsScreen(m_host->placement()))
         return false;
     if (!result)
         return false; // WM_SETCURSOR 同属非输入消息
@@ -375,7 +368,7 @@ bool WinFrameBackendMessages::handleMessage(void *message, qintptr *result) {
         return true;
     }
     // 主窗侧命中测试：子窗让出后由这里回边框码，系统才会 resize 主窗
-    if (msg->message == WM_NCHITTEST && kNativeGestures && !fillsScreen(m_host->placement())) {
+    if (msg->message == WM_NCHITTEST && !fillsScreen(m_host->placement())) {
         const QPoint local =
             windowPosFromScreen(msg->hwnd, msg->lParam, m_main->devicePixelRatioF());
         const Qt::Edges edges = FrameMetrics::hotZoneEdges(m_main->size(), local);
@@ -384,8 +377,8 @@ bool WinFrameBackendMessages::handleMessage(void *message, qintptr *result) {
             return true;
         }
     }
-    // 拖缩下限与最大化摆位（与手势后端无关，OXBOW_PUREQT 同需）；ptMaxPosition /
-    // ptMaxSize 按 rcWork 减 rcMonitor 原点口径
+    // 拖缩下限与最大化摆位（与手势后端无关）；ptMaxPosition / ptMaxSize 按 rcWork
+    // 减 rcMonitor 原点口径
     if (msg->message == WM_GETMINMAXINFO) {
         auto *mmi = reinterpret_cast<MINMAXINFO *>(msg->lParam);
         const qreal dpr = m_main->devicePixelRatioF();
@@ -408,7 +401,6 @@ bool WinFrameBackendMessages::handleMessage(void *message, qintptr *result) {
         *result = 0;
         return true;
     }
-#if !defined(OXBOW_PUREQT)
     // 起点锚只在进入模态循环时记一次，整轮拖动以此为基准
     if (m_host->mini() && msg->message == WM_ENTERSIZEMOVE) {
         RECT now{};
@@ -474,7 +466,6 @@ bool WinFrameBackendMessages::handleMessage(void *message, qintptr *result) {
         rc->bottom = rawP.bottom + shiftY;
         // 改 RECT 即生效，不接管返回值
     }
-#endif
     return false;
 }
 
@@ -511,17 +502,13 @@ void WinFrameBackend::setRounded(bool rounded) {
 bool WinFrameBackend::roundedCorners() const { return m_rounded; }
 
 // 每次先重置回默认菜单——句柄随窗口终身，灰置 / 删除是累积修改。mini 态灰掉最小化 /
-// 最大化，自驱动形态删掉移动 / 大小项（没有对应修正通道）
+// 最大化
 void WinFrameBackend::showSystemMenu(const QPoint &globalPos) {
     const HWND hwnd = hwndOf(m_window);
     GetSystemMenu(hwnd, TRUE);
     HMENU menu = GetSystemMenu(hwnd, FALSE);
     if (!menu)
         return;
-    if (!nativeGestures()) {
-        DeleteMenu(menu, SC_SIZE, MF_BYCOMMAND);
-        DeleteMenu(menu, SC_MOVE, MF_BYCOMMAND);
-    }
     if (m_host->mini()) {
         EnableMenuItem(menu, SC_MINIMIZE, MF_BYCOMMAND | MF_GRAYED);
         EnableMenuItem(menu, SC_MAXIMIZE, MF_BYCOMMAND | MF_GRAYED);
@@ -563,7 +550,7 @@ void WinFrameBackend::clearDragAnchors() { m_messages->clearDragAnchors(); }
 
 void WinFrameBackend::detach() { m_messages->detach(); }
 
-bool WinFrameBackend::nativeGestures() const { return kNativeGestures; }
+bool WinFrameBackend::nativeGestures() const { return true; }
 
 void WinFrameBackend::beginSystemMove(const QPoint &) {
     if (auto *w = m_window->windowHandle())

@@ -375,9 +375,9 @@ extern "C" MPV_EXPORT int mpv_open_cplugin(mpv_handle *handle) {
     mpv_set_property_string(handle, "input-cursor", "no");
     mpv_set_property_string(handle, "cursor-autohide", "no");
 
-#ifndef Q_OS_WIN
+#ifdef Q_OS_LINUX
     // N83：X11 嵌入的输入在事件层关到底（mpv 事件掩码截走指针事件，Qt 收不到
-    // 鼠标），旧版 mpv 回退 input-x11-keyboard；Windows 无对应物（焦点在 Qt）。
+    // 鼠标），旧版 mpv 回退 input-x11-keyboard；Windows 与 macOS 无对应物（焦点在 Qt）。
     // N87：绑定层不干涉——不设 input-default-bindings，未认领按键回落查的正是
     // 那张默认表
     if (mpv_set_property_string(handle, "input-vo-keyboard", "no") != 0)

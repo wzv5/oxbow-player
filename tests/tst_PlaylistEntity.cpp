@@ -622,7 +622,12 @@ void TestPlaylistEntity::matchesKeyLevelEquality() {
     const QString local = QDir::tempPath() + QStringLiteral("/oxbow_entity_matches.mp4");
     auto l = PlaylistEntity::fromPath(local, registry);
     QVERIFY(l->matches(l->path()));
+#ifdef Q_OS_WIN
+    // N196：键等价只在 Windows 折大小写（Util::Url::key 的平台分支）。macOS 的卷默认
+    // 不区分大小写、也允许区分，是否跟随折叠属运行面语义，归 N139 定，故此处只在
+    // Windows 断言
     QVERIFY(l->matches(local.toLower()));
+#endif
     QVERIFY(!l->matches(QDir::tempPath() + QStringLiteral("/oxbow_entity_other.mp4")));
     // http：无凭据身份 matches 带凭据回显（N56 §2.3——凭据准入后回显含注入凭据，
     // 判据侧不剥凭据、剥凭据在键内完成）；scheme / host 大小写漂移亦命中

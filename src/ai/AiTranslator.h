@@ -45,5 +45,17 @@ class AiTranslator : public QObject {
     bool sleepInterruptible(int totalMs);
 
     std::atomic_bool m_cancelRequested{false};
-    std::atomic<HttpClient::RequestId> m_currentId{nullptr}; // 仅工人线程写，取消侧只读打断
+    // N196：靶子只在这一处交换，粒度是每请求首尾各一次。libc++ 至今未实现 C++20 的
+    // atomic<shared_ptr<T>> 特化（MSVC STL 有），故用互斥量守，别换回原子量
+    HttpClient::RequestId currentId() const {
+        std::lock_guard<std::mutex> lock(m_currentIdMutex);
+        return m_currentId;
+    }
+    void setCurrentId(HttpClient::RequestId id) {
+        std::lock_guard<std::mutex> lock(m_currentIdMutex);
+        m_currentId = std::move(id);
+    }
+
+    mutable std::mutex m_currentIdMutex;
+    HttpClient::RequestId m_currentId; // 仅工人线程写，取消侧只读打断
 };

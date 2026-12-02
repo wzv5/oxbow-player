@@ -18,13 +18,15 @@ QString foldKey(const QString &path) {
 
 const ExternalToolSpec &externalToolSpec(ExternalTool tool) {
     // MediaInfo 的目标名严格取 MediaInfoDLL.h 的 MEDIAINFODLL_NAME 口径：Windows 是
-    // _UNICODE 那一份（shim 按名解析，改名副本不被接受），Linux 那一份即它的 SONAME；
-    // macOS 不在支持范围
+    // _UNICODE 那一份（shim 按名解析，改名副本不被接受），Linux 那一份即它的 SONAME，
+    // macOS 那一份即它的 install_name 基名（N196）
     static const ExternalToolSpec mediaInfo{
         "mediaInfoPath",
         QT_TRANSLATE_NOOP("ExternalTool", "MediaInfo Library"),
 #ifdef Q_OS_WIN
         QStringLiteral("MediaInfo.dll"),
+#elif defined(Q_OS_MACOS)
+        QStringLiteral("libmediainfo.0.dylib"),
 #else
         QStringLiteral("libmediainfo.so.0"),
 #endif
@@ -65,7 +67,12 @@ QStringList externalToolCandidates(const ExternalToolSpec &spec, const QString &
         qEnvironmentVariable("PATH").split(QDir::listSeparator(), Qt::SkipEmptyParts);
     for (const QString &dir : pathDirs)
         dirs << dir;
-#ifndef Q_OS_WIN
+#ifdef Q_OS_MACOS
+    // N196：macOS 没有发行版式的库目录约定。MacPorts 落 /opt/local，包管理器落各自前缀；
+    // 库通常也不在 PATH 里，故照样列上
+    dirs << QStringLiteral("/opt/local/lib") << QStringLiteral("/opt/homebrew/lib")
+         << QStringLiteral("/usr/local/lib");
+#elif !defined(Q_OS_WIN)
     // MediaInfoDLL.h 回退链同款的标准库目录（其 ./ 一项相对 cwd，不取）——
     // 发行版库通常不在 PATH 里
     dirs << QStringLiteral("/usr/local/lib") << QStringLiteral("/usr/local/lib64")

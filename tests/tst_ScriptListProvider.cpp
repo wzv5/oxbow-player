@@ -34,14 +34,35 @@ struct Stage {
     std::shared_ptr<ScriptListChannel> channel;
 };
 
+// N196：夹具的本机绝对路径。ScriptListSpec 的判据是「QFileInfo 判绝对或含 ://」，而
+// Windows 盘符路径在 POSIX 上不是绝对路径、POSIX 的 "/..." 在 Windows 上也不该指望，
+// 故按平台给两份：*_JSON 是 JSON 文本里的转义形态，*_TEXT 是断言里的字面量
+#ifdef Q_OS_WIN
+#define OXBOW_FX_MKV_A_JSON "C:\\\\media\\\\a.mkv"
+#define OXBOW_FX_MKV_B_JSON "C:\\\\media\\\\b.mkv"
+#define OXBOW_FX_MKV_C_JSON "C:\\\\media\\\\c.mkv"
+#define OXBOW_FX_ASS_JSON "C:\\\\media\\\\a.ass"
+#define OXBOW_FX_OK_JSON "C:\\\\ok.mkv"
+#define OXBOW_FX_MKV_A_TEXT "C:\\media\\a.mkv"
+#define OXBOW_FX_ASS_TEXT "C:\\media\\a.ass"
+#else
+#define OXBOW_FX_MKV_A_JSON "/media/a.mkv"
+#define OXBOW_FX_MKV_B_JSON "/media/b.mkv"
+#define OXBOW_FX_MKV_C_JSON "/media/c.mkv"
+#define OXBOW_FX_ASS_JSON "/media/a.ass"
+#define OXBOW_FX_OK_JSON "/ok.mkv"
+#define OXBOW_FX_MKV_A_TEXT "/media/a.mkv"
+#define OXBOW_FX_ASS_TEXT "/media/a.ass"
+#endif
+
 // 完整注入面的一层；不用 raw string：moc 对含引号的多行字面量解析不稳
 const char kFullLayer[] =
     "{"
     "  \"containers\": [ { \"id\": \"s1\", \"title\": \"Season 1\", \"path\": \"p\" } ],"
     "  \"items\": ["
-    "    { \"url\": \"C:\\\\media\\\\a.mkv\", \"displayName\": \"Display Name\","
+    "    { \"url\": \"" OXBOW_FX_MKV_A_JSON "\", \"displayName\": \"Display Name\","
     "      \"filename\": \"custom.mkv\","
-    "      \"options\": { \"start\": \"42\", \"sub-file\": \"C:\\\\media\\\\a.ass\" },"
+    "      \"options\": { \"start\": \"42\", \"sub-file\": \"" OXBOW_FX_ASS_JSON "\" },"
     "      \"file\": { \"size\": 123, \"created\": 1763664000, \"modified\": 1763700000 },"
     "      \"metadata\": { \"format\": \"MPEG-4\", \"duration\": 1260,"
     "                     \"recordedDate\": 1763664000, \"title\": \"Media Title\","
@@ -54,16 +75,16 @@ const char kFullLayer[] =
 const char kNamesLayer[] =
     "{"
     "  \"items\": ["
-    "    { \"url\": \"C:\\\\media\\\\a.mkv\", \"displayName\": \"Display Name\","
+    "    { \"url\": \"" OXBOW_FX_MKV_A_JSON "\", \"displayName\": \"Display Name\","
     "      \"filename\": \"custom.mkv\" },"
-    "    { \"url\": \"C:\\\\media\\\\b.mkv\", \"displayName\": \"Only Display\" },"
-    "    { \"url\": \"C:\\\\media\\\\c.mkv\", \"filename\": \"only-file.mkv\" }"
+    "    { \"url\": \"" OXBOW_FX_MKV_B_JSON "\", \"displayName\": \"Only Display\" },"
+    "    { \"url\": \"" OXBOW_FX_MKV_C_JSON "\", \"filename\": \"only-file.mkv\" }"
     "  ]"
     "}";
 
 // 非定形 url 的跳过层
 const char kSkippedLayer[] =
-    "{ \"items\": [ { \"url\": \"bad/path.mkv\" }, { \"url\": \"C:\\\\ok.mkv\" } ] }";
+    "{ \"items\": [ { \"url\": \"bad/path.mkv\" }, { \"url\": \"" OXBOW_FX_OK_JSON "\" } ] }";
 
 } // namespace
 
@@ -148,7 +169,7 @@ class TestScriptListProvider : public QObject {
 
         // 完整条目：三种名字各落各处，file / options / metadata 按注入生效
         const PlaylistEntity::Ptr &full = layer.entities.at(0);
-        QCOMPARE(full->path(), QStringLiteral("C:\\media\\a.mkv"));
+        QCOMPARE(full->path(), QStringLiteral(OXBOW_FX_MKV_A_TEXT));
         QCOMPARE(full->fileName(), QStringLiteral("custom.mkv"));
         QCOMPARE(full->title(), QStringLiteral("Display Name"));
         QCOMPARE(full->fileMeta().size.value_or(0), 123);
@@ -157,7 +178,7 @@ class TestScriptListProvider : public QObject {
         QCOMPARE(full->playOptions().value(QStringLiteral("start")).toString(),
                  QStringLiteral("42"));
         QCOMPARE(full->playOptions().value(QStringLiteral("sub-file")).toString(),
-                 QStringLiteral("C:\\media\\a.ass"));
+                 QStringLiteral(OXBOW_FX_ASS_TEXT));
         const PlaylistEntity::MediaMeta *meta = full->cachedMediaMeta(); // 注入视同已求值，缓存直读
         QVERIFY(meta != nullptr);
         QCOMPARE(meta->format, QStringLiteral("MPEG-4"));

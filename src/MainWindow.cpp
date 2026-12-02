@@ -458,7 +458,8 @@ class CursorAutoHider : public QObject {
 // N156：子控件边缘的缩放热区与光标。视频区 / 列表 / 控制行铺满客户区，容器边距
 // 只剩 1px，鼠标落在子控件上时容器收不到边缘事件——这里在 qApp 层补上：鼠标进入
 // 主窗任意子控件的边缘 4px 就把光标设到该控件，按下交 dispatchGesture。Windows 的
-// 边缘已被系统命中测试接管（Qt 收不到），本过滤器自然只在 Linux / PUREQT 实际生效。
+// 边缘已被系统命中测试接管（Qt 收不到），本过滤器自然只在 Linux 这类无原生手势
+// 通道的形态实际生效。
 class MainWindow::EdgeGestureWatch : public QObject {
   public:
     explicit EdgeGestureWatch(MainWindow *main) : QObject(main), m_main(main) {
@@ -1427,7 +1428,7 @@ void MainWindow::applyFrame() {
         return;
     const WindowPlacement cur = placement();
     // 边距全平台只留 1px 边框线；4px 热区由系统命中测试（Windows）或
-    // EdgeGestureWatch 的子控件边缘转发（Linux / PUREQT）承担；边环由中央容器收口
+    // EdgeGestureWatch 的子控件边缘转发（Linux）承担；边环由中央容器收口
     const int edge = App::windowBorderWidth();
     const bool frameActive = !fillsScreen(cur);
     m_centralFrame->setContentsMargins(frameActive ? QMargins(edge, edge, edge, edge) : QMargins());
@@ -1491,8 +1492,7 @@ void MainWindow::toggleMaximizeRestore() {
 void MainWindow::dispatchGesture(GesturePhase phase, GestureKind kind, Qt::Edges edges,
                                  const QPoint &globalPos) {
     if (fullscreen())
-        return; // 全屏无手势（浮窗接管）；最大化不早退——原生 Move 即 restore-drag，
-                // PUREQT 形态的结论由实测项 j 记录
+        return; // 全屏无手势（浮窗接管）；最大化不早退——原生 Move 即 restore-drag
     if (m_frameBackend->nativeGestures()) {
         if (phase == GesturePhase::Begin) {
             if (kind == GestureKind::Move)
@@ -1529,7 +1529,7 @@ void MainWindow::beginGesture(GestureKind kind, Qt::Edges edges, const QPoint &g
 // 自驱动环路推进：raw 由起点矩形按鼠标总位移得到（判距基准恒为未吸附原始位，
 // 杜绝自反馈——同 WM_MOVING 第①条纪律）。mini 走 FrameMetrics 纯函数
 // 实时吸附 / 保比（文件内常量传参）；允许拖出工作区（N68 第 8 条：
-// 用户拖动不钳回）。OXBOW_PUREQT 普通态自由移动 / 缩放，不保比、不吸附，只按
+// 用户拖动不钳回）。普通态自由移动 / 缩放，不保比、不吸附，只按
 // minimumSizeHint() 与工作区上限钳制。每一步即精确终态，视频区经 resizeEvent
 // 请求合并落位跟随
 void MainWindow::updateGesture(const QPoint &globalPos) {
@@ -1543,7 +1543,7 @@ void MainWindow::updateGesture(const QPoint &globalPos) {
             move(FrameMetrics::miniSnappedTopLeft(raw, screen()->availableGeometry(),
                                                   App::miniSnapDistancePx()));
         } else {
-            move(raw.topLeft()); // PUREQT 普通态：不吸附
+            move(raw.topLeft()); // 普通态：不吸附
         }
         return;
     }
@@ -1563,7 +1563,7 @@ void MainWindow::updateGesture(const QPoint &globalPos) {
         target = FrameMetrics::miniResizedRect(raw, m_gestureEdges, videoRatio(),
                                                App::miniMinWidth(), screen()->availableGeometry());
     } else {
-        // PUREQT 普通态：布局最小尺寸与工作区上限两道钳制，不保比。钳制锚在
+        // 普通态：布局最小尺寸与工作区上限两道钳制，不保比。钳制锚在
         // 被拖轴的对边（右 / 下缘固定，左 / 上到限停住）——setWidth / setHeight
         // 锚左上，左 / 上拖动的钳制会拖着对边平移整窗（与 miniResizedRect 的
         // "被拖轴对边为锚"同一语义）
@@ -3023,7 +3023,7 @@ void MainWindow::ensureFullscreenOverlays() {
     if (m_controlOverlay)
         return;
     const bool childForm = overlaysAreChildWidgets();
-    // bypassWm：是否走 override-redirect（仅非 Windows 生效）
+    // bypassWm：是否走 override-redirect（仅 Linux 的 xcb 平台生效）
     const auto makeOverlay = [this, childForm](bool acceptFocus, bool bypassWm) {
         QWidget *w = nullptr;
         if (childForm) {
@@ -3034,13 +3034,15 @@ void MainWindow::ensureFullscreenOverlays() {
             w->setAutoFillBackground(true);
         } else {
             Qt::WindowFlags flags = Qt::Tool | Qt::FramelessWindowHint;
-#ifndef Q_OS_WIN
+#ifdef Q_OS_LINUX
             // N83：受管浮窗的几何按 strut 被约束（要给停靠面板让位），主窗因
             // _NET_WM_STATE_FULLSCREEN 豁免、浮窗没有，于是被顶起一条面板高、底边留空。
             // 控制栏须覆盖面板区域，故走 override-redirect：WM 不定框，setGeometry 直落，
             // 堆叠序靠 setOverlayShown 的 raise。播放列表不绕——它是自家模态对话框的宿主，
             // OR 窗恒在所有受管窗之上，WM 无力把对话框提上来。标志只在构造期给，此后不碰
             // 任何 flags（重建律：StaysOnTop 经 Qt 通道变更会重建平台窗口）
+            // N196：本条是 X11 专属（X11BypassWindowManagerHint 与 _NET_WM 语义），
+            // macOS 的窗口形态归 N139 的 CocoaFrameBackend
             if (bypassWm && Platform::isXcb())
                 flags |= Qt::X11BypassWindowManagerHint;
 #else

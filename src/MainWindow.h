@@ -71,7 +71,7 @@ class ControlBarToolBox : public QWidget {
 class MainWindow : public QMainWindow, public WindowStateHost {
     Q_OBJECT
     // N156：子控件边缘的缩放热区与光标转发（qApp 级过滤器；Windows 边缘由系统
-    // 命中测试先行接管，此过滤器只在 Linux / PUREQT 形态实际生效）
+    // 命中测试先行接管，此过滤器只在 Linux 这类无原生手势通道的形态实际生效）
     class EdgeGestureWatch;
 
   public:

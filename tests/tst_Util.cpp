@@ -947,9 +947,18 @@ void TestUtil::splitEntryTextSplits() {
 }
 
 void TestUtil::entriesFromUrlsMixed() {
+#ifdef Q_OS_WIN
+    const QString dirText = QStringLiteral("C:/dir");
+    const QString dirUrl = QStringLiteral("file:///C:/dir");
+#else
+    // N196：同一语义的本机绝对形态。isDefiniteForm 只认「QFileInfo 判绝对或含 ://」，
+    // Windows 盘符路径在 POSIX 上不成立，反之亦然
+    const QString dirText = QStringLiteral("/tmp/dir");
+    const QString dirUrl = QStringLiteral("file:///tmp/dir");
+#endif
     // 本地：Qt 判 isLocalFile，折成本地路径并转原生分隔符（%20 解码为空格是本地文件名语义）
-    const QStringList local{QDir::toNativeSeparators(QStringLiteral("C:/dir/a b.mp4"))};
-    QCOMPARE(Util::Url::entriesFromUrls({QUrl(QStringLiteral("file:///C:/dir/a%20b.mp4"))}), local);
+    const QStringList local{QDir::toNativeSeparators(dirText + QStringLiteral("/a b.mp4"))};
+    QCOMPARE(Util::Url::entriesFromUrls({QUrl(dirUrl + QStringLiteral("/a%20b.mp4"))}), local);
 
     // http：host 归小写、默认端口剥离，而 %20 必须保住（PrettyDecoded 会解出空格）
     const QStringList http{QStringLiteral("http://host/a%20b.mp4")};
@@ -975,41 +984,52 @@ void TestUtil::entriesFromUrlsMixed() {
     QVERIFY(Util::Url::entriesFromUrls({QUrl(upperScheme)}).isEmpty());
 
     // 原序、不去重；混合来源按入序交错
-    const QStringList mixed{QDir::toNativeSeparators(QStringLiteral("C:/dir/x.mkv")),
+    const QStringList mixed{QDir::toNativeSeparators(dirText + QStringLiteral("/x.mkv")),
                             QStringLiteral("https://host/y.mp4"),
-                            QDir::toNativeSeparators(QStringLiteral("C:/dir/x.mkv"))};
-    QCOMPARE(Util::Url::entriesFromUrls({QUrl(QStringLiteral("file:///C:/dir/x.mkv")),
+                            QDir::toNativeSeparators(dirText + QStringLiteral("/x.mkv"))};
+    QCOMPARE(Util::Url::entriesFromUrls({QUrl(dirUrl + QStringLiteral("/x.mkv")),
                                          QUrl(QStringLiteral("https://host/y.mp4")),
-                                         QUrl(QStringLiteral("file:///C:/dir/x.mkv"))}),
+                                         QUrl(dirUrl + QStringLiteral("/x.mkv"))}),
              mixed);
 }
 
 void TestUtil::entriesFromDropShapes() {
+#ifdef Q_OS_WIN
+    const QString dirText = QStringLiteral("C:/dir");
+    const QString dirUrl = QStringLiteral("file:///C:/dir");
+    const QString otherText = QStringLiteral("D:/dir");
+#else
+    // N196：同一语义的本机绝对形态（见 entriesFromUrlsMixed 的同款注释）
+    const QString dirText = QStringLiteral("/tmp/dir");
+    const QString dirUrl = QStringLiteral("file:///tmp/dir");
+    const QString otherText = QStringLiteral("/tmp/other");
+#endif
     const QString transit =
         StreamTransit::mint(QUuid::createUuid(), QStringLiteral("https://host/a.mkv"));
 
     // urls 侧：本地与链接照收，按原序
     QMimeData urlsMime;
     urlsMime.setUrls(
-        {QUrl(QStringLiteral("file:///C:/dir/x.mkv")), QUrl(QStringLiteral("https://host/y.mp4"))});
-    const QStringList want{QDir::toNativeSeparators(QStringLiteral("C:/dir/x.mkv")),
+        {QUrl(dirUrl + QStringLiteral("/x.mkv")), QUrl(QStringLiteral("https://host/y.mp4"))});
+    const QStringList want{QDir::toNativeSeparators(dirText + QStringLiteral("/x.mkv")),
                            QStringLiteral("https://host/y.mp4")};
     QCOMPARE(Util::Url::entriesFromDrop(urlsMime), want);
 
     // 纯文本侧：只收已定形串（相对串与转接串都丢），按原序
     QMimeData textMime;
-    textMime.setText(QStringLiteral("https://host/z.mp4\nnot-a-path\nD:/dir/w.mkv\n") + transit);
+    textMime.setText(QStringLiteral("https://host/z.mp4\nnot-a-path\n") + otherText +
+                     QStringLiteral("/w.mkv\n") + transit);
     const QStringList wantText{QStringLiteral("https://host/z.mp4"),
-                               QDir::toNativeSeparators(QStringLiteral("D:/dir/w.mkv"))};
+                               QDir::toNativeSeparators(otherText + QStringLiteral("/w.mkv"))};
     QCOMPARE(Util::Url::entriesFromDrop(textMime), wantText);
 
     // file: 文本形态折成本地路径收下——判据认它（含 "://"），而 toNative 按本地串加工会
     // 把它毁成非定形态，那样的串落到工厂即撞 Debug 断言（N56 §2.6）；未编码的空格照样
     // 认（TolerantMode，与 toNative 的 http 支同口径）
     QMimeData fileMime;
-    fileMime.setText(QStringLiteral("file:///C:/dir/a%20b.mp4\nfile:///C:/dir/d e.mp4"));
-    const QStringList wantFile{QDir::toNativeSeparators(QStringLiteral("C:/dir/a b.mp4")),
-                               QDir::toNativeSeparators(QStringLiteral("C:/dir/d e.mp4"))};
+    fileMime.setText(dirUrl + QStringLiteral("/a%20b.mp4\n") + dirUrl + QStringLiteral("/d e.mp4"));
+    const QStringList wantFile{QDir::toNativeSeparators(dirText + QStringLiteral("/a b.mp4")),
+                               QDir::toNativeSeparators(dirText + QStringLiteral("/d e.mp4"))};
     QCOMPARE(Util::Url::entriesFromDrop(fileMime), wantFile);
 
     // urls 非空即不吃 text：浏览器拖链接同时给两种 mime，不该落下两份

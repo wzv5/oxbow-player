@@ -364,8 +364,10 @@ void TestSubtitleExtractor::localTrackNeverEntersTransitChain() {
 
     extractor.start(textTrack(), media, SubtitleRequestOptions{});
 
+    // N196：起进程失败在 macOS 上是下一轮事件循环才报（Windows 当栈就报），故这里等
+    // 一拍；本地性判定与失败归类本身不变
+    QTRY_VERIFY_WITH_TIMEOUT(result.failedSeen, 2000);
     QVERIFY(!resolverCalled);
-    QVERIFY(result.failedSeen);
     // 本地路径照旧走转取：起进程失败，而非来源不可用
     QVERIFY2(result.reason == SubtitleExtractor::Failure::FetchFailed, failureName(result.reason));
 }

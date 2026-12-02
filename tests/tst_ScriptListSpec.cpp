@@ -18,8 +18,15 @@ QByteArray wrapLayer(const QJsonValue &containers, const QJsonValue &items) {
         .toJson(QJsonDocument::Compact);
 }
 
-// 本地绝对路径恒满足 isDefiniteForm
+// 本地绝对路径恒满足 isDefiniteForm——判据是 QFileInfo::isAbsolute 或含 "://"，故形态
+// 必须在本平台成立：Windows 盘符路径在 POSIX 上不是绝对路径（N196）
+#ifdef Q_OS_WIN
 constexpr QLatin1String kLocalPath("C:\\media\\a.mkv");
+constexpr QLatin1String kLocalSub("C:\\media\\a.ass");
+#else
+constexpr QLatin1String kLocalPath("/media/a.mkv");
+constexpr QLatin1String kLocalSub("/media/a.ass");
+#endif
 
 } // namespace
 
@@ -107,16 +114,15 @@ class TestScriptListSpec : public QObject {
     }
 
     void optionsTakeScalarsOnly() {
-        const QJsonArray items = {
-            QJsonObject{{QLatin1String("url"), kLocalPath},
-                        {QLatin1String("options"),
-                         QJsonObject{{QLatin1String("start"), 42},
-                                     {QLatin1String("volume"), 0.5},
-                                     {QLatin1String("mute"), true},
-                                     {QLatin1String("sub-file"), QLatin1String("C:\\media\\a.ass")},
-                                     {QLatin1String("list"), QJsonArray{1, 2}},
-                                     {QLatin1String("obj"), QJsonObject{}},
-                                     {QLatin1String("nul"), QJsonValue()}}}}};
+        const QJsonArray items = {QJsonObject{
+            {QLatin1String("url"), kLocalPath},
+            {QLatin1String("options"), QJsonObject{{QLatin1String("start"), 42},
+                                                   {QLatin1String("volume"), 0.5},
+                                                   {QLatin1String("mute"), true},
+                                                   {QLatin1String("sub-file"), kLocalSub},
+                                                   {QLatin1String("list"), QJsonArray{1, 2}},
+                                                   {QLatin1String("obj"), QJsonObject{}},
+                                                   {QLatin1String("nul"), QJsonValue()}}}}};
         const LayerData layer = parseLayer(wrapLayer(QJsonArray(), items));
         QVERIFY(layer.valid);
         const QVariantMap &options = layer.items.at(0).options;
@@ -124,8 +130,7 @@ class TestScriptListSpec : public QObject {
         QCOMPARE(options.value(QStringLiteral("start")).toString(), QStringLiteral("42"));
         QCOMPARE(options.value(QStringLiteral("volume")).toString(), QStringLiteral("0.5"));
         QCOMPARE(options.value(QStringLiteral("mute")).toString(), QStringLiteral("true"));
-        QCOMPARE(options.value(QStringLiteral("sub-file")).toString(),
-                 QStringLiteral("C:\\media\\a.ass"));
+        QCOMPARE(options.value(QStringLiteral("sub-file")).toString(), QString(kLocalSub));
     }
 
     void fileKeysGateOnTypeAndPositive() {
