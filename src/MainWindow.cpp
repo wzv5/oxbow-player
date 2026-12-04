@@ -67,9 +67,6 @@
 #include "ui/ThumbWindow.h"    // N107：缩略图宿主窗
 #include "ui/UpdateDialog.h"   // N151：检查更新对话框（按需创建）
 #include "ui/WindowTitleBar.h" // N156：主窗自绘标题栏
-#ifdef Q_OS_WIN
-#include "platform/TaskbarIntegration.h" // N156：迷你壳进出时经 findChild 驱动任务栏重放
-#endif
 
 namespace {
 
@@ -510,6 +507,12 @@ class MainWindow::EdgeGestureWatch : public QObject {
             resetCursor();
             return false;
         }
+        // 装饰归系统的形态由系统接管边缘缩放，热区在此吞下按下会让原生手势收不到
+        // 事件；迷你壳仍走热区与自驱动环路（N139）
+        if (m_main->m_frameBackend->systemOwnsChrome()) {
+            resetCursor();
+            return false;
+        }
         const Qt::Edges edges = FrameMetrics::hotZoneEdges(
             m_main->size(), m_main->mapFromGlobal(me->globalPosition().toPoint()));
         if (!edges) {
@@ -564,14 +567,9 @@ VideoSurface *MainWindow::videoSurface() const { return m_videoWidget; }
 
 bool MainWindow::attachVideoSurface(mpv_handle *handle) {
     const WId nativeHandle = m_videoWidget->nativeHandle();
-    if (!m_videoWidget->attach(handle, nativeHandle))
-        return false;
-    if (m_thumbs)
-        m_thumbs->setBackend(m_videoWidget->backend());
-    return true;
+    return m_videoWidget->attach(handle, nativeHandle);
 }
 
-// N188：两支视频面构造期都连好，非活动支隐藏不出流
 void MainWindow::bindVideoSurfacePointer(VideoSurface *surface) {
     connect(surface, &VideoSurface::pointerMove, this, &MainWindow::onVideoPointerMove);
     connect(surface, &VideoSurface::pointerLeave, this, &MainWindow::onVideoPointerLeave);
@@ -590,43 +588,54 @@ void MainWindow::onVideoPointerLeave() {
         forwardMouseLeave();
 }
 
-bool MainWindow::replaceVideoSurface(mpv_handle *handle) {
-    if (!m_alternateVideoWidget)
-        return false;
-
-    // N117：焦点若在旧视频面（Tab 进入），换面后原样交给新面；旧面本来无焦点则维持 null
-    const bool restoreVideoFocus = QApplication::focusWidget() == m_videoWidget;
-    clearForwardedMouseState();
-    m_videoWidget->detach();
-    m_videoWidget->removeEventFilter(this);
-    m_videoWidget->hide();
-    m_videoWidget->deleteLater(); // 旧面不再参与切换，销毁推迟到本轮事件循环之后
-
-    m_videoWidget = m_alternateVideoWidget;
-    m_alternateVideoWidget = nullptr;
-
-    m_cursorHider->setVideoSurface(m_videoWidget);
-    m_osd->setVideoWidget(m_videoWidget);
-    m_cacheOsd->setVideoWidget(m_videoWidget);
-    if (m_scriptMenu)
-        m_scriptMenu->setVideoWidget(m_videoWidget);
-    if (m_navigator)
-        m_navigator->setRenderArea(m_videoWidget);
-
-    m_videoWidget->installEventFilter(this);
-    m_videoWidget->show();
-    syncVideoGeometry();
-    m_videoWidget->raise();
-    if (restoreVideoFocus)
-        m_videoWidget->setFocus(Qt::TabFocusReason);
-    return attachVideoSurface(handle);
-}
-
-void MainWindow::abortStartup() {
-    if (m_videoWidget)
-        m_videoWidget->detach();
-    if (m_thumbs)
-        m_thumbs->abortStartup();
+// ---- N156：自绘窗框装配 ----
+// 标题栏容器放中央容器首行、不进 QMainWindow 菜单区：样式或平台主题经 menuBar() 取菜单栏时，
+// Qt 会自建 QMenuBar 顶掉菜单区里的非 QMenuBar 控件（子树一并 deleteLater）
+//
+// N139：菜单栏归系统时它是主窗的 QMenuBar、菜单区不留占位；归本窗时嵌在标题带容器里、
+// 菜单区只留隐藏占位
+void MainWindow::assembleChromeWidgets() {
+    m_centralFrame = new QWidget(this);
+    auto *centralLayout = new QVBoxLayout(m_centralFrame);
+    centralLayout->setContentsMargins(0, 0, 0, 0);
+    centralLayout->setSpacing(0);
+    if (Platform::menuBarIsSystemOwned()) {
+        // 标题栏归系统时自绘条只在迷你壳现身，是无框壳里唯一的退出入口，关闭钮退出小窗
+        // 而非退出程序
+        m_menuBar = new QMenuBar(this);
+        setMenuBar(m_menuBar);
+        m_titleBar = new WindowTitleBar(this, m_centralFrame);
+        m_titleBar->setMode(WindowTitleBar::Mode::Mini);
+        m_titleBar->hide();
+        centralLayout->addWidget(m_titleBar);
+    } else {
+        m_titleBarContainer = new QWidget(m_centralFrame);
+        auto *titleLayout = new QVBoxLayout(m_titleBarContainer);
+        titleLayout->setContentsMargins(0, 0, 0, 0); // 边环统一由中央容器承担
+        titleLayout->setSpacing(0);
+        m_titleBar = new WindowTitleBar(this);
+        titleLayout->addWidget(m_titleBar);
+        m_menuBar = new QMenuBar(m_titleBarContainer);
+        // KDE 样式（Breeze）的 WindowManager 把菜单栏空白处的按住拖动改发系统拖动，落点是它
+        // 自己取的指针位置而非按下点，窗口会瞬移到指针左上角；本窗的拖动面只有标题带一个，
+        // 用样式自己的退出属性让它不介入
+        m_menuBar->setProperty("_kde_no_window_grab", true);
+        titleLayout->addWidget(m_menuBar);
+        centralLayout->addWidget(m_titleBarContainer);
+        // 1px 边环与容器自身的未按下 move 都须开追踪才投递（qApp 层据此判热区光标）
+        m_titleBarContainer->setMouseTracking(true);
+        // 菜单区只留隐藏的空菜单栏占位，供样式 / 平台主题取用；此后不得再动菜单区
+        QMenuBar *menuPlaceholder = new QMenuBar(this);
+        setMenuBar(menuPlaceholder);
+        menuPlaceholder->hide();
+    }
+    // splitter 内部装配与 A20 锚点不变
+    centralLayout->addWidget(m_splitter);
+    // 标题带按自身高度定尺，多余高度全归 splitter（同为零 stretch 时 QBoxLayout 会平分）
+    centralLayout->setStretch(0, 0);
+    centralLayout->setStretch(1, 1);
+    setCentralWidget(m_centralFrame);
+    m_centralFrame->setMouseTracking(true);
 }
 
 MainWindow::MainWindow(MpvController *controller, AppearanceManager *appearance,
@@ -636,7 +645,9 @@ MainWindow::MainWindow(MpvController *controller, AppearanceManager *appearance,
       m_appearance(appearance) {
     // N156：主窗 flags 构造期一次定死（先于 m_videoWidget 装配触发的 windowHandle()
     // 与任何 winId()），此后全仓任何路径不得对主窗 setWindowFlags（2.1 不变量 1）
-    setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
+    // N139：装饰归系统的平台只给类型标志，其余全无框自绘；此刻后端尚未出生，能力位取不到
+    setWindowFlags(Platform::windowFrameIsSystemOwned() ? Qt::Window
+                                                        : Qt::Window | Qt::FramelessWindowHint);
     setWindowTitle(App::name());
 
     m_actions = new ActionManager(this); // A15：先于任何容器构建
@@ -702,12 +713,6 @@ MainWindow::MainWindow(MpvController *controller, AppearanceManager *appearance,
     // 销毁重建原生 HWND 使 mpv wid 失效。与后装配的窗框容器同为原生兄弟，
     // 后创建者默认压在本窗之上，故装配末须把视频区提到同级 Z 序顶端
     m_videoWidget = createVideoSurface(this, preferredBackend);
-    // N188：只建 OpenGL → wid 回退面
-    if (preferredBackend == Backend::OpenGL && !Platform::isNativeWayland()) {
-        m_alternateVideoWidget = createVideoSurface(this, Backend::Wid);
-        m_alternateVideoWidget->hide();
-        bindVideoSurfacePointer(m_alternateVideoWidget);
-    }
     m_videoWidget->installEventFilter(this); // 单击/双击、拖放、滚轮、右键菜单分流
     bindVideoSurfacePointer(m_videoWidget);  // 移动/离开由视频面按后端源层归口出流
     // N67：视频区光标自动隐藏——构造即接管事件过滤；播放态由 connectController
@@ -759,46 +764,15 @@ MainWindow::MainWindow(MpvController *controller, AppearanceManager *appearance,
     m_marks = new MarkAggregator(m_bookmarkMgr); // N15：标记聚合器
 
     // N107：缩略图一侧全部交给协调器持有（引擎线程、宿主窗、会话机、停机握手）
-    m_thumbs = new ThumbSessionCoordinator(m_progressSlider, this, m_relay, this);
+    m_thumbs = new ThumbSessionCoordinator(m_progressSlider, this, m_videoWidget->backend(),
+                                           m_relay, this);
     // 正常退出的异步收口点：协调器已隐藏宿主窗，Qt 循环只由 SHUTDOWN 出口收
     connect(m_thumbs, &ThumbSessionCoordinator::stopped, this, [] { QCoreApplication::exit(0); });
 
-    // ---- N156：自绘窗框装配 ----
-    // 标题栏容器放中央容器首行、不进 QMainWindow 菜单区：样式或平台主题经 menuBar()
-    // 取菜单栏时，Qt 会自建 QMenuBar 顶掉菜单区里的非 QMenuBar 控件（子树一并 deleteLater）
-    m_centralFrame = new QWidget(this);
-    auto *centralLayout = new QVBoxLayout(m_centralFrame);
-    centralLayout->setContentsMargins(0, 0, 0, 0);
-    centralLayout->setSpacing(0);
-    m_titleBarContainer = new QWidget(m_centralFrame);
-    auto *titleLayout = new QVBoxLayout(m_titleBarContainer);
-    titleLayout->setContentsMargins(0, 0, 0, 0); // 边环统一由中央容器承担
-    titleLayout->setSpacing(0);
-    m_titleBar = new WindowTitleBar(this);
-    titleLayout->addWidget(m_titleBar);
-    m_menuBar = new QMenuBar(m_titleBarContainer);
-    // KDE 样式（Breeze）的 WindowManager 把菜单栏空白处的按住拖动改发系统拖动，落点是它
-    // 自己取的指针位置而非按下点，窗口会瞬移到指针左上角；本窗的拖动面只有标题带一个，
-    // 用样式自己的退出属性让它不介入
-    m_menuBar->setProperty("_kde_no_window_grab", true);
-    titleLayout->addWidget(m_menuBar);
-    centralLayout->addWidget(m_titleBarContainer);
-    // splitter 内部装配与 A20 锚点不变
-    centralLayout->addWidget(m_splitter);
-    // 标题带按自身高度定尺，多余高度全归 splitter（同为零 stretch 时 QBoxLayout 会平分）
-    centralLayout->setStretch(0, 0);
-    centralLayout->setStretch(1, 1);
-    setCentralWidget(m_centralFrame);
-    // 菜单区只留隐藏的空菜单栏占位，供样式 / 平台主题取用；此后不得再动菜单区
-    QMenuBar *menuPlaceholder = new QMenuBar(this);
-    setMenuBar(menuPlaceholder);
-    menuPlaceholder->hide();
-    // 1px 边环的未按下 move 须开追踪才投递（EdgeGestureWatch 在 qApp 层据此判热区
-    // 光标）；热区手势单通道走 watch，容器不再装对象级过滤器
-    m_titleBarContainer->setMouseTracking(true);
-    m_centralFrame->setMouseTracking(true);
+    // ---- N156 / N139：窗框装配 ----
+    assembleChromeWidgets();
 
-    // ---- N156：标题栏接线 ----
+    // ---- N156：标题栏接线（mac 的自绘条只在迷你壳现身，接线与自绘平台同一套）----
     connect(m_titleBar, &WindowTitleBar::minimizeRequested, this, &QWidget::showMinimized);
     // 信号按当前态分流：Floating 态退出全屏（N88 镜像与勾选回写在函数内），
     // 否则最大化·还原；原生 NC 释放走同一函数（形态分流单源）
@@ -1339,6 +1313,10 @@ void MainWindow::createMenuBar() {
         QMenu *menu = m_menuBar->addMenu(tr(group.title));
         connect(menu, &QMenu::aboutToShow, this,
                 [this, menu, group] { renderMenuGroup(*menu, group); });
+        // 同步时没有可见条目的顶层菜单会被系统标记为隐藏、此后再也点不开（N139），
+        // 故菜单栏归系统的平台装配后先填一次
+        if (Platform::menuBarIsSystemOwned())
+            renderMenuGroup(*menu, group);
     }
 }
 
@@ -1417,7 +1395,22 @@ void MainWindow::showVideoContextMenu(const QPoint &globalPos) {
 
 // 隐藏偏好不被退出推翻
 void MainWindow::applyMenuBarVisibility() {
+    // 菜单栏归系统时不写可见性：setVisible(false) 会连全局菜单一起清空（N139）
+    if (Platform::menuBarIsSystemOwned())
+        return;
     m_menuBar->setVisible(m_menuBarVisibleTruth && !isAlternatePlacement(placement()));
+}
+
+// 菜单栏归系统时真相恒为可见（存量 ini 的 false 否则会永久藏掉全局菜单，而开关已置灰），
+// 开关同步勾上并置灰
+void MainWindow::initMenuBarOwnership() {
+    if (!Platform::menuBarIsSystemOwned())
+        return;
+    m_menuBarVisibleTruth = true;
+    QAction *action = m_actions->action(ActionManager::Id::MenuBar);
+    QSignalBlocker blocker(action);
+    action->setChecked(true);
+    action->setEnabled(false);
 }
 
 // 形态判读取产品形态（X11 直发全屏期 Qt 恒记最大化、Wayland 程序性几何写会清状态位）；
@@ -1427,10 +1420,12 @@ void MainWindow::applyFrame() {
     if (!m_titleBar) // 装配序即防线：构造装配前无触发路径，此处仅兜异常序
         return;
     const WindowPlacement cur = placement();
-    // 边距全平台只留 1px 边框线；4px 热区由系统命中测试（Windows）或
-    // EdgeGestureWatch 的子控件边缘转发（Linux）承担；边环由中央容器收口
+    // 装饰归系统的形态（mac 非迷你态）没有自绘边环与自绘标题带（N139）
+    const bool systemChrome = m_frameBackend->systemOwnsChrome();
+    // 边距只留 1px 边框线；4px 热区由系统命中测试（Windows）或 EdgeGestureWatch 的子控件
+    // 边缘转发（Linux）承担；边环由中央容器收口
     const int edge = App::windowBorderWidth();
-    const bool frameActive = !fillsScreen(cur);
+    const bool frameActive = !fillsScreen(cur) && !systemChrome;
     m_centralFrame->setContentsMargins(frameActive ? QMargins(edge, edge, edge, edge) : QMargins());
     if (cur == WindowPlacement::Fullscreen)
         m_titleBar->setMode(WindowTitleBar::Mode::Floating);
@@ -1439,6 +1434,9 @@ void MainWindow::applyFrame() {
     else
         m_titleBar->setMode(WindowTitleBar::Mode::Normal);
     m_titleBar->setMaximizedIndicator(cur == WindowPlacement::Maximized);
+    // 装饰归系统时标题带只在迷你壳现身（无框壳唯一的退出入口），自绘平台恒可见；
+    // 全屏期控件在浮窗宿主内，宿主不 show 即不上屏（N139）
+    m_titleBar->setVisible(!systemChrome);
     // 菜单显隐与菜单按钮显隐同源：按钮只在 Normal 态按偏好出现（覆盖态的菜单
     // 隐藏是形态使然，不是偏好；组件内还会按模式再裁一道）
     applyMenuBarVisibility();
@@ -1456,16 +1454,15 @@ void MainWindow::paintEvent(QPaintEvent *event) {
     QMainWindow::paintEvent(event);
     QPainter p(this);
     p.fillRect(rect(), palette().color(QPalette::Window));
-    if (fillsScreen(placement()))
-        return; // 小窗与普通态同画 1px
-    // 圆角生效（Win11）由 DWM 组合器描边，不自绘；其余形态自绘直角描边
-    const bool selfDrawBorder = !m_frameBackend->roundedCorners();
-    if (selfDrawBorder) {
-        QPen pen(AppearanceManager::windowFrameBorder(palette()), App::windowBorderWidth());
-        pen.setCosmetic(true); // 1 设备像素：高缩放下不发虚
-        p.setPen(pen);
-        p.drawRect(rect().adjusted(0, 0, -1, -1));
-    }
+    // 铺满屏面与装饰归系统的形态不描边（mac 迷你壳仍是无框面板，1px 收口留在里面画）；
+    // Windows 圆角生效时由 DWM 组合器描边（N139）
+    const WindowPlacement cur = placement();
+    if (fillsScreen(cur) || m_frameBackend->systemOwnsChrome() || m_frameBackend->roundedCorners())
+        return;
+    QPen pen(AppearanceManager::windowFrameBorder(palette()), App::windowBorderWidth());
+    pen.setCosmetic(true); // 1 设备像素：高缩放下不发虚
+    p.setPen(pen);
+    p.drawRect(rect().adjusted(0, 0, -1, -1));
 }
 
 // 最大化·还原统一动作（标题栏 Qt 点击与原生 NC 释放共用）。替代形态内即请求退出，
@@ -1495,12 +1492,16 @@ void MainWindow::dispatchGesture(GesturePhase phase, GestureKind kind, Qt::Edges
         return; // 全屏无手势（浮窗接管）；最大化不早退——原生 Move 即 restore-drag
     if (m_frameBackend->nativeGestures()) {
         if (phase == GesturePhase::Begin) {
-            if (kind == GestureKind::Move)
+            if (kind == GestureKind::Move) {
                 m_frameBackend->beginSystemMove(globalPos);
-            else
-                m_frameBackend->beginSystemResize(edges, globalPos);
+                return;
+            }
+            // 无原生原语时落自驱动环路（N139：Cocoa 无 startSystemResize）
+            if (m_frameBackend->beginSystemResize(edges, globalPos))
+                return;
+        } else if (m_gestureMode == GestureMode::None) {
+            return; // 原生平台的零散 Update / End（无环路）照旧空转吸收
         }
-        return;
     }
     switch (phase) {
     case GesturePhase::Begin:
@@ -2946,6 +2947,7 @@ void MainWindow::changeEvent(QEvent *event) {
     // 插在覆盖态早退守卫之前，覆盖态内部的窗口态转移也幂等重算
     if (event->type() == QEvent::WindowStateChange) {
         applyFrame();
+        m_frameBackend->refreshPlacementShell();
         // 计划推进的第三触发点：状态回灌不带 spontaneous 位，只喂后端"等目标态已到达"
         // 的阶段——等几何落定的阶段仍只由自发 resize / move 驱动，换取不同帧写几何
         pumpPlacementPlan(false);
@@ -3034,20 +3036,15 @@ void MainWindow::ensureFullscreenOverlays() {
             w->setAutoFillBackground(true);
         } else {
             Qt::WindowFlags flags = Qt::Tool | Qt::FramelessWindowHint;
-#ifdef Q_OS_LINUX
             // N83：受管浮窗的几何按 strut 被约束（要给停靠面板让位），主窗因
             // _NET_WM_STATE_FULLSCREEN 豁免、浮窗没有，于是被顶起一条面板高、底边留空。
             // 控制栏须覆盖面板区域，故走 override-redirect：WM 不定框，setGeometry 直落，
             // 堆叠序靠 setOverlayShown 的 raise。播放列表不绕——它是自家模态对话框的宿主，
             // OR 窗恒在所有受管窗之上，WM 无力把对话框提上来。标志只在构造期给，此后不碰
             // 任何 flags（重建律：StaysOnTop 经 Qt 通道变更会重建平台窗口）
-            // N196：本条是 X11 专属（X11BypassWindowManagerHint 与 _NET_WM 语义），
-            // macOS 的窗口形态归 N139 的 CocoaFrameBackend
-            if (bypassWm && Platform::isXcb())
+            // N196：该标志只对 xcb 受管会话有意义
+            if (bypassWm && Platform::overlaysBypassWm())
                 flags |= Qt::X11BypassWindowManagerHint;
-#else
-            Q_UNUSED(bypassWm);
-#endif
             w = new QWidget(
                 this, flags | (acceptFocus ? Qt::WindowFlags() : Qt::WindowDoesNotAcceptFocus));
         }
@@ -3070,8 +3067,10 @@ void MainWindow::ensureFullscreenOverlays() {
     m_controlOverlay = makeOverlay(false, /*bypassWm=*/true); // 啃屏底，绕开 WM
     // N156：标题栏浮窗——X11 侧与控制栏同走 bypass：贴顶须豁免面板 strut（受管即
     // 被顶下一条面板高，N83 同因），且本浮窗无键盘焦点需求（组件与按钮全 NoFocus）、
-    // Floating 态无菜单按钮即无模态弹层，OR 恒在受管窗之上的代价可接受
-    m_titleBarOverlay = makeOverlay(false, /*bypassWm=*/true); // 啃屏顶，绕开 WM
+    // Floating 态无菜单按钮即无模态弹层，OR 恒在受管窗之上的代价可接受。
+    // 装饰归系统的形态全屏标题栏归 AppKit，不建空宿主：唤出时只会得到一块空白（N139）
+    if (!m_frameBackend->systemOwnsChrome())
+        m_titleBarOverlay = makeOverlay(false, /*bypassWm=*/true); // 啃屏顶，绕开 WM
 }
 
 // §三-3：重挂收口。QLayout::addWidget 代办 setParent，但 Qt 契约的重挂隐式隐藏
@@ -3175,9 +3174,11 @@ void MainWindow::evaluateOverlayVisibility(const QPoint &clientPos) {
         m_controlOverlay->isVisible() && m_controlOverlay->geometry().contains(cursorPos);
     const bool cursorOnPlaylist =
         m_playlistOverlay->isVisible() && m_playlistOverlay->geometry().contains(cursorPos);
-    const bool cursorOnTitle =
-        m_titleBarOverlay->isVisible() && m_titleBarOverlay->geometry().contains(cursorPos);
-    const bool titleTarget = (inTop && !cursorOnControl && !cursorOnPlaylist) || cursorOnTitle;
+    const bool cursorOnTitle = m_titleBarOverlay && m_titleBarOverlay->isVisible() &&
+                               m_titleBarOverlay->geometry().contains(cursorPos);
+    // 没有标题浮窗时顶部带不设标题目标：空宿主一唤出就是空白矩形（N139）
+    const bool titleTarget =
+        m_titleBarOverlay && ((inTop && !cursorOnControl && !cursorOnPlaylist) || cursorOnTitle);
     const bool controlTarget = (inBottom && !cursorOnPlaylist && !cursorOnTitle) || cursorOnControl;
     const bool playlistTarget =
         !controlTarget && !titleTarget && ((inRight && m_playlistVisibleTruth) || cursorOnPlaylist);
@@ -3649,8 +3650,11 @@ void MainWindow::enterFullscreenBody() {
     // 主窗落定后装配浮窗（含 N156 第三宿主标题栏）——重挂标题栏 / 控制栏 / 播放列表、
     // 记高度与全屏宽度初值、定几何；浮窗恒 Hidden 进全屏
     ensureFullscreenOverlays();
-    reparentIntoOverlay(m_titleBar, m_titleBarOverlay);
-    m_titleBarHeight = qMax(1, m_titleBar->sizeHint().height());
+    // 自绘标题带随全屏浮出；装饰归系统的形态没有这一宿主
+    if (m_titleBarOverlay) {
+        reparentIntoOverlay(m_titleBar, m_titleBarOverlay);
+        m_titleBarHeight = qMax(1, m_titleBar->sizeHint().height());
+    }
     reparentIntoOverlay(m_bottomBar, m_controlOverlay);
     reparentIntoOverlay(m_playlist, m_playlistOverlay);            // 面板同批重挂
     m_bottomBarHeight = qMax(1, m_bottomBar->sizeHint().height()); // 记录时钳位，判据与几何同源
@@ -3668,7 +3672,9 @@ void MainWindow::leaveFullscreenBody() {
     setOverlayShown(Overlay::TitleBar, false); // N156：第三浮窗同批收，否则常驻屏顶
     restoreOriginalParent(m_bottomBar);
     restoreOriginalParent(m_playlist);
-    restoreOriginalParent(m_titleBar); // 标题栏挂回容器布局首项（菜单栏之前，顺序不可倒）
+    // 自绘条挂回容器布局首项（菜单栏之前，顺序不可倒）；装饰归系统的形态没有重挂
+    if (m_titleBarOverlay)
+        restoreOriginalParent(m_titleBar);
 }
 
 // 进小窗 UI 主体：隐藏面板、占位符最小尺寸放宽（恢复在恢复段）。布局冲刷须趁可见，
@@ -3722,13 +3728,12 @@ void MainWindow::restoreNormalBody() {
         m_controller->setProperty(QStringLiteral("video-pan-y"), snap->panY);
     }
     m_playlist->setVisible(m_playlistVisibleTruth);
-#ifdef Q_OS_WIN
     // N156：无框后不再重建客户区矩形，但浮窗重挂会让 splitter 重新分配左右 pane，
-    // 退出侧须按快照锚点补宽；非 Windows 的几何由窗口管理器精确恢复，维持不调
-    if (m_playlistVisibleTruth && placement() == WindowPlacement::Normal)
+    // 退出侧须按快照锚点补宽——只有窗口管理器不按退出前几何还原的平台需要
+    if (Platform::paneWidthNeedsRefill() && m_playlistVisibleTruth &&
+        placement() == WindowPlacement::Normal)
         if (const auto &snap = m_placementState.snapshot())
             applyPlaylistGeometry(true, snap->leftPaneWidth);
-#endif
     // N117：激活指派晚于显示序列，预置视频区为顶层 focus_child 抢在指派前，
     // FocusIn 处自清归 null。让位期跳过，维持 N90 的 null 基线（N95 组字不受扰）
     if (!m_inputYielded)
@@ -3823,6 +3828,9 @@ void MainWindow::runPlacementStep() {
     const bool leave = isAlternatePlacement(m_plan->from) && !isAlternatePlacement(m_plan->to);
     const PlanStep step = m_frameBackend->advancePlacement(*m_plan);
     m_advancingPlan = false;
+    // mac 的 Space 过渡是阻塞式：窗口态事件全在嵌套循环里到达（被推进中护栏丢），
+    // 壳样式也在这之后才被 Qt 按窗口标志重写，补落只能压在这一拍收口处
+    m_frameBackend->refreshPlacementShell();
     if (!m_plan || m_plan->generation != generation)
         return; // 旧计划不得收口新计划
     if (step == PlanStep::Done) {
@@ -4915,11 +4923,12 @@ void MainWindow::restoreSettings() {
     // N119：菜单栏偏好（缺键 true）——挡回调回放勾选态，再收口一次可见性。时点在首次
     // show 之前，布局重排经占位符事件链触发合并落位，与退出全屏同款。
     m_menuBarVisibleTruth = settings.value(QStringLiteral("menuBarVisible"), true).toBool();
-    QAction *menuBarAction = m_actions->action(ActionManager::Id::MenuBar);
     {
+        QAction *menuBarAction = m_actions->action(ActionManager::Id::MenuBar);
         QSignalBlocker blocker(menuBarAction);
         menuBarAction->setChecked(m_menuBarVisibleTruth);
     }
+    initMenuBarOwnership();
     applyFrame();
 
     // N57 §2.7：会话键改用身份——上次播放的非默认列表按身份直查注册表，命中才换算
@@ -6087,7 +6096,9 @@ void MainWindow::closeEvent(QCloseEvent *event) {
         setOverlayShown(Overlay::TitleBar, false); // N156：第三浮窗同批收，否则常驻屏顶
         restoreOriginalParent(m_bottomBar);
         restoreOriginalParent(m_playlist);
-        restoreOriginalParent(m_titleBar);
+        // 自绘条随全屏浮窗走，须挂回；装饰归系统的形态没有这一宿主
+        if (m_titleBarOverlay)
+            restoreOriginalParent(m_titleBar);
     }
     saveSettings();
     // mpv 是宿主进程：关闭 GUI 时让 mpv 一并退出。命令走异步通道（GUI 线程不等核心），

@@ -32,9 +32,10 @@ constexpr int kThumbBoxPx = 200;
 // dwell 到期建核，离开走宽限复核，轮询兜事件盲区；sessionEnded 按代次校验后才隐藏窗口
 
 ThumbSessionCoordinator::ThumbSessionCoordinator(ChapterSlider *slider, QWidget *mainWindow,
+                                                 Backend backend,
                                                  std::shared_ptr<StreamRelay> relay,
                                                  QObject *parent)
-    : QObject(parent), m_slider(slider), m_main(mainWindow) {
+    : QObject(parent), m_backend(backend), m_slider(slider), m_main(mainWindow) {
     // 引擎跑专属线程（无 parent，随 finished 的 deleteLater 收尾，析构在引擎线程内
     // 执行使 core 拆解不落 GUI 线程）；窗口与会话机留 GUI 线程。relay 与主 core 同一
     // 实例（端点表不分份）
@@ -44,7 +45,6 @@ ThumbSessionCoordinator::ThumbSessionCoordinator(ChapterSlider *slider, QWidget 
     m_engine->moveToThread(m_thread);
     connect(m_thread, &QThread::finished, m_engine, &QObject::deleteLater);
     m_thread->start();
-    m_window = new ThumbWindow(mainWindow);
 
     m_slider->installEventFilter(this);
     m_dwellTimer = new QTimer(this);
@@ -101,7 +101,8 @@ ThumbSessionCoordinator::ThumbSessionCoordinator(ChapterSlider *slider, QWidget 
             return;
         m_awaitingStop = false;
         m_engineStopped = true;
-        m_window->hide();
+        if (m_window)
+            m_window->hide();
         emit stopped();
     });
 }
@@ -111,7 +112,12 @@ ThumbSessionCoordinator::~ThumbSessionCoordinator() {
     stopThread();
 }
 
-void ThumbSessionCoordinator::setBackend(Backend backend) { m_window->setBackend(backend); }
+// 首次会话才建宿主窗：启动路径不落原生窗
+ThumbWindow *ThumbSessionCoordinator::ensureWindow() {
+    if (!m_window)
+        m_window = new ThumbWindow(m_main, m_backend);
+    return m_window;
+}
 
 bool ThumbSessionCoordinator::shutdown() {
     if (m_awaitingStop)
@@ -122,31 +128,12 @@ bool ThumbSessionCoordinator::shutdown() {
     m_graceTimer->stop();
     m_pollTimer->stop();
     m_state = State::Idle;
-    // 引擎已收口（启动失败走过 abortStartup 后仍收到 SHUTDOWN 的时序）就没有
-    // sessionStopped 会来，当场告诉调用方走出口
-    if (!m_engine || m_engineStopped) {
-        m_engineStopped = true;
+    // 引擎已停机则不会有 sessionStopped 再来
+    if (m_engineStopped)
         return true;
-    }
     QMetaObject::invokeMethod(
         m_engine, [engine = m_engine] { engine->endSession(); }, Qt::QueuedConnection);
     return false;
-}
-
-void ThumbSessionCoordinator::abortStartup() {
-    m_shuttingDown = true;
-    m_dwellTimer->stop();
-    m_graceTimer->stop();
-    m_pollTimer->stop();
-    m_state = State::Idle;
-    // 只在事件线程启动前走：缩略图会话无从开始，引擎不会反过来 blocking 等 GUI
-    if (m_engine && !m_engineStopped) {
-        QMetaObject::invokeMethod(
-            m_engine, [engine = m_engine] { engine->endSession(); }, Qt::BlockingQueuedConnection);
-        m_engineStopped = true;
-    }
-    m_window->hide();
-    stopThread();
 }
 
 void ThumbSessionCoordinator::setEnabled(bool on) {
@@ -196,7 +183,8 @@ void ThumbSessionCoordinator::notifyLeft() {
 void ThumbSessionCoordinator::handleSessionEnded(quint64 seq) {
     if (seq != m_sessionSeq)
         return;
-    m_window->hide();
+    if (m_window)
+        m_window->hide();
     m_pollTimer->stop();
     if (m_state == State::Active)
         m_state = State::Idle;
@@ -264,8 +252,7 @@ void ThumbSessionCoordinator::buildSession() {
     const double start = m_slider->timeAtGlobalX(cursor.x());
     if (start < 0.0)
         return;
-    if (!m_window->videoSurface())
-        return; // 目标后端没建出视频面：不显示缩略图，也不起会话
+    ensureWindow();
     const int box = kThumbBoxPx;
     QSize size(box, box);
     if (m_videoW > 0 && m_videoH > 0) {
@@ -297,6 +284,8 @@ void ThumbSessionCoordinator::buildSession() {
 // 水平以光标为中心夹在主窗内；垂直锚在热区上沿之上——窗下沿 = 带顶 −
 // kHoverGapPx（让开的间隙，与热区不与窗口矩形重叠同源）
 void ThumbSessionCoordinator::positionWindow(const QPoint &cursor) {
+    if (!m_window)
+        return;
     // N191：宿主是主窗内普通子件（OpenGL）时 move() 落父窗局域坐标——边界取主窗矩形、
     // 光标与带顶各折一次局域；顶层形态沿用全局口径（frameGeometry 与光标同空间）
     const bool childForm = !m_window->isWindow();

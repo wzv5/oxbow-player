@@ -1,5 +1,9 @@
 #include "Version.h"
 
+#ifndef Q_OS_WIN
+#include <dlfcn.h>
+#endif
+
 // 全仓唯一 include 生成头的翻译单元（N84 §1）：revision.h 由构建期脚本
 // cmake/OxbowRevision.cmake 写入 <build>/generated/，勿手改。
 // 单元测试库形态（OXBOW_BUILDING_TESTS）不吃生成头：OXBOW_BUILD_TIME 每轮必变，
@@ -45,5 +49,24 @@ void setMpvVersion(const QString &v) {
 }
 
 QString mpvVersion() { return s_mpvVersion; }
+
+int shimVersion() {
+    static const int cached = [] {
+        using ShimVersionFn = int (*)();
+#ifdef Q_OS_WIN
+        // 主 exe 即宿主镜像：插件形态的 mpv 无此符号
+        const FARPROC sym = GetProcAddress(GetModuleHandleW(nullptr), "oxbow_shim_version");
+        if (!sym)
+            return 0;
+        return reinterpret_cast<ShimVersionFn>(sym)();
+#else
+        void *sym = dlsym(RTLD_DEFAULT, "oxbow_shim_version");
+        if (!sym)
+            return 0;
+        return reinterpret_cast<ShimVersionFn>(sym)();
+#endif
+    }();
+    return cached;
+}
 
 } // namespace App

@@ -23,7 +23,7 @@ class WaylandFrameBackend final : public FrameBackend {
     bool supportsTopmost() const override;
     bool nativeGestures() const override;
     void beginSystemMove(const QPoint &globalPos) override;
-    void beginSystemResize(Qt::Edges edges, const QPoint &globalPos) override;
+    bool beginSystemResize(Qt::Edges edges, const QPoint &globalPos) override;
 
     bool placementReadyToAdvance(const PlacementPlan &plan, bool spontaneous) const override;
     PlanStep advancePlacement(PlacementPlan &plan) override;

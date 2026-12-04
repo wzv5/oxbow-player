@@ -9,20 +9,16 @@ class StreamRelay;
 class ThumbEngine;
 class ThumbWindow;
 
-// N107/N188：缩略图会话状态与两条停机路径。shutdown() 异步收口，abortStartup() 同步收口
+// 缩略图会话状态与停机路径。宿主窗按需创建，后端在构造期定案
 class ThumbSessionCoordinator : public QObject {
     Q_OBJECT
   public:
-    explicit ThumbSessionCoordinator(ChapterSlider *slider, QWidget *mainWindow,
+    explicit ThumbSessionCoordinator(ChapterSlider *slider, QWidget *mainWindow, Backend backend,
                                      std::shared_ptr<StreamRelay> relay, QObject *parent = nullptr);
     ~ThumbSessionCoordinator() override;
 
-    // 视频面只按主窗实际后端建一份，attach 前下发
-    void setBackend(Backend backend);
-
     // 返回 true 表示引擎已经停机，调用方应当场走退出出口；false 时等 stopped() 信号
     bool shutdown();
-    void abortStartup();
     bool engineStopped() const { return m_engineStopped; }
     bool shutdownPending() const { return m_awaitingStop; }
 
@@ -47,13 +43,16 @@ class ThumbSessionCoordinator : public QObject {
 
     void handleSessionEnded(quint64 seq);
     void buildSession();
+    ThumbWindow *ensureWindow();
     void positionWindow(const QPoint &cursor);
     QRect hotBand() const;
     void stopThread();
 
     QThread *m_thread = nullptr;
     ThumbEngine *m_engine = nullptr;
+    // 首次会话才创建，之后隐藏复用
     ThumbWindow *m_window = nullptr;
+    Backend m_backend;
     ChapterSlider *m_slider = nullptr;
     QWidget *m_main = nullptr;
     QTimer *m_dwellTimer = nullptr;

@@ -104,10 +104,10 @@ void X11FrameBackend::beginSystemMove(const QPoint &globalPos) {
     dischargePressForWm(conn, xcb_window_t(m_window->winId()));
 }
 
-void X11FrameBackend::beginSystemResize(Qt::Edges edges, const QPoint &globalPos) {
+bool X11FrameBackend::beginSystemResize(Qt::Edges edges, const QPoint &globalPos) {
     // 最大化态不接缩放
     if (m_host->placement() == WindowPlacement::Maximized)
-        return;
+        return true;
     xcb_connection_t *conn = qtXcbConnection();
     releasePointerForWm(conn);
     // 缩放坐标须投影到窗口外边界
@@ -125,6 +125,7 @@ void X11FrameBackend::beginSystemResize(Qt::Edges edges, const QPoint &globalPos
     sendMoveResizeEwmh(m_window->winId(), qRound(root.x() * dpr), qRound(root.y() * dpr),
                        x11MoveResizeDirection(edges));
     dischargePressForWm(conn, xcb_window_t(m_window->winId()));
+    return true;
 }
 
 bool X11FrameBackend::placementReadyToAdvance(const PlacementPlan &plan, bool spontaneous) const {

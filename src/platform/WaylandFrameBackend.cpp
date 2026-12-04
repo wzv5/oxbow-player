@@ -34,12 +34,13 @@ void WaylandFrameBackend::beginSystemMove(const QPoint &) {
         handle->startSystemMove();
 }
 
-void WaylandFrameBackend::beginSystemResize(Qt::Edges edges, const QPoint &) {
+bool WaylandFrameBackend::beginSystemResize(Qt::Edges edges, const QPoint &) {
     // 最大化态不接缩放（Qt 记账会被几何写清位，不作依据）
     if (m_host->placement() == WindowPlacement::Maximized)
-        return;
+        return true;
     if (QWindow *handle = m_window->windowHandle())
         handle->startSystemResize(edges);
+    return true;
 }
 
 // 落定判据按阶段分档：等几何的阶段必须由自发 configure 回灌驱动（同帧写几何会被中间帧

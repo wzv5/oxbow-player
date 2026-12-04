@@ -1,7 +1,7 @@
-// mpv C 插件本体（target oxbowcore）：两平台都导出标准入口 mpv_open_cplugin。
-// Windows 动态形态下 mpv 加载部署为 main.dll 的加载壳，本模块由壳加载并代填 pfn_* 表；
-// 静态形态下本模块自身就部署为 main.dll，由 mpv 直接加载并填表；Linux 同样直接加载。
-// mpv 在独立线程调用入口，可在此建 QApplication 跑事件循环，阻塞本线程不碍 mpv 核心。
+// 核心本体（target oxbowcore）：mpv_open_cplugin 与 oxbow_entry 两入口并存（N139），
+// 都进 run() 阻塞至退出。入口线程由宿主决定：插件是 mpv 脚本线程，独立宿主是进程
+// 主线程（macOS 的 Qt 主线程约束由此满足）。Windows 由加载壳代填 pfn_* 或本模块
+// 自部署为 main.dll，POSIX 的未定义 mpv_* 由宿主全局作用域解析。
 
 #include "pch.h"
 
@@ -19,6 +19,9 @@
 #include "VideoBackend.h"
 #include "mpvbridge/MpvController.h"
 #include "platform/PlatformUtil.h"
+#ifdef Q_OS_MACOS
+#include "platform/MacAppEvents.h" // N139：应用级打开 / 终止请求
+#endif
 #include "streams/StreamRelay.h"
 #include "ui/VideoSurface.h" // N188：attach 重试节拍与缩略图引擎共用
 #ifdef OXBOW_WITH_OPTIONAL_DEPENDENCY_INSTALLER
@@ -33,6 +36,51 @@ constexpr unsigned long kMinimumMpvClientApiVersion = MPV_MAKE_VERSION(2, 4);
 // 早期门禁失败时日志层尚未装配，走 Qt 警告通道
 static void logBeforeLogging(const QString &message) {
     qWarning("[%s] %s", App::nameAscii, qPrintable(message));
+}
+
+// shim 不自检 API 版本（N139），过旧宿主只能在这里得到诊断
+static bool clientApiTooOld() {
+    const unsigned long hostApiVersion = mpv_client_api_version();
+    if (hostApiVersion >= kMinimumMpvClientApiVersion)
+        return false;
+    logBeforeLogging(QStringLiteral("mpv client API 2.4 or newer is required; host reports %1.%2")
+                         .arg(hostApiVersion >> 16)
+                         .arg(hostApiVersion & 0xffff));
+    return true;
+}
+
+// 判据要读 ini、让位行要进日志，故应用名 → 路径 → 日志须先就位（N139）
+static void ensureEarlySetup() {
+    if (!qApp)
+        QCoreApplication::setApplicationName(App::name());
+    App::initializePaths();
+    Logging::install(App::paths().iniFile());
+}
+
+// launchFiles：独立宿主交来的启动文件，等视频面接上再开流
+static int run(mpv_handle *handle, const QStringList &launchFiles);
+
+// 脚本接口按 client 名 oxbow 寻址，名字判给别人时发来的消息不再到这里。主体的播放与
+// 界面不受影响，故只在窗口起来后提示一次，不拦启动
+static void warnIfScriptNameTaken(QWidget *parent, mpv_handle *handle) {
+    const QString name = QString::fromUtf8(mpv_client_name(handle));
+    if (name == QStringLiteral("oxbow"))
+        return;
+    OXBOW_LOG_WARNING() << "script interface name 'oxbow' is taken, this instance is '" << name
+                        << "'";
+    // 非模态：exec() 会开嵌套循环，压住 attach 节拍与 mpv 的 preload hook
+    auto *box = new QMessageBox(
+        QMessageBox::Warning, QCoreApplication::translate("Oxbow", "Script Interface Unavailable"),
+        QCoreApplication::translate(
+            "Oxbow",
+            "Another script named \"oxbow\" is loaded, so this instance is registered as \"%1\" "
+            "and messages addressed to \"oxbow\" do not reach it. Remove the conflicting script "
+            "from the scripts directory.")
+            .arg(name),
+        QMessageBox::Ok, parent);
+    box->setWindowModality(Qt::NonModal);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->show();
 }
 
 // 安装内嵌翻译：language 键空/auto 跟随系统，en 用原文，其余按 QLocale 加载
@@ -183,11 +231,9 @@ std::expected<BackendChoice, QString> videoBackendFromIni(const QString &configF
     return std::unexpected(value);
 }
 
-// 构造 QApplication 前按偏好施加 QPA：只有 Wayland 会话的 wid 偏好需要强制 xcb
+// 构造 QApplication 前按偏好施加 QPA：只有 Wayland 会话的 wid 偏好需要强制 xcb（Linux 专属）
 static void applyQpaPlatform(BackendChoice choice) {
-#ifdef Q_OS_WIN
-    Q_UNUSED(choice);
-#else
+#ifdef Q_OS_LINUX
     if (qApp)
         return;
     const QString explicitPlatform = qEnvironmentVariable("QT_QPA_PLATFORM");
@@ -199,58 +245,103 @@ static void applyQpaPlatform(BackendChoice choice) {
     } else if (!explicitPlatform.isEmpty()) {
         OXBOW_LOG_INFO().noquote() << "QPA=" << explicitPlatform << " (from QT_QPA_PLATFORM)";
     }
+#else
+    Q_UNUSED(choice);
 #endif
 }
 
 // 构造 QApplication 后解析后端
 static Backend resolveBackend(BackendChoice choice) {
-    // 原生 Wayland 无可嵌 XID，wid 偏好落 OpenGL
-    if (Platform::isNativeWayland())
+    // wid 没有可用面（原生 Wayland 无可嵌 XID、macOS 无 wid 实现）→ 偏好一律落 OpenGL
+    if (!Platform::widEmbeddingSupported())
         return Backend::OpenGL;
     if (choice == BackendChoice::OpenGL)
         return Backend::OpenGL;
     return Backend::Wid; // wid 优先，auto 也落此
 }
 
+// 外部宿主先占了画面归属即让位：wid 读回 -1 才算没设（mpv 缺省），0 表示要嵌桌面 /
+// 根窗，同样算外部占位，读不到按未配置处理；走 render API 的宿主则把 vo 钉成 libmpv，
+// 名单按序尝试，只看首项
+static bool surfaceOwnedElsewhere(mpv_handle *handle) {
+    int64_t wid = -1;
+    if (mpv_get_property(handle, "wid", MPV_FORMAT_INT64, &wid) >= 0 && wid >= 0)
+        return true;
+    char *value = mpv_get_property_string(handle, "vo");
+    const QString first =
+        QString::fromUtf8(value ? value : "").section(QLatin1Char(','), 0, 0).trimmed();
+    if (value)
+        mpv_free(value);
+    return first == QStringLiteral("libmpv");
+}
+
 extern "C" MPV_EXPORT int mpv_open_cplugin(mpv_handle *handle) {
-    const unsigned long hostApiVersion = mpv_client_api_version();
-    if (hostApiVersion < kMinimumMpvClientApiVersion) {
+    // 宿主探针（N139）：主 exe 导出 oxbow_shim_version 即让位，不碰任何 Qt 对象
+    if (const int shim = App::shimVersion(); shim != 0) {
         logBeforeLogging(
-            QStringLiteral("mpv client API 2.4 or newer is required; host reports %1.%2")
-                .arg(hostApiVersion >> 16)
-                .arg(hostApiVersion & 0xffff));
+            QStringLiteral("oxbow host detected (shim version %1); yielding").arg(shim));
+        return 0;
+    }
+    logBeforeLogging(QStringLiteral("starting in plugin form"));
+
+    if (clientApiTooOld())
+        return 0;
+
+    // 外部宿主占着画面就让位，让位不算失败
+    if (surfaceOwnedElsewhere(handle))
+        return 0;
+
+    // 安全模式（N164）：命中即让位（return 0 不算失败），不建窗口、不下发定值、
+    // 不注册协议、不起事件线程。判据读 ini、让位行进日志，故前面先装配
+    ensureEarlySetup();
+    if (const QString yieldReason = safeModeShouldYield(handle, App::paths().iniFile());
+        !yieldReason.isEmpty()) {
+        OXBOW_LOG_INFO().noquote()
+            << QStringLiteral("safe mode: %1, yielding to mpv").arg(yieldReason);
         return 0;
     }
 
-    static bool started = false;
-    if (started)
+    return run(handle, {});
+}
+
+extern "C" MPV_EXPORT int oxbow_entry(mpv_handle *handle, int fileCount, const char *const *files) {
+    // 独立宿主入口（N139）：主线程调用，没有插件形态的让位判据
+    if (clientApiTooOld())
         return 0;
+    ensureEarlySetup();
+    QStringList launchFiles;
+    if (files) {
+        for (int i = 0; i < fileCount; ++i)
+            if (files[i])
+                launchFiles.append(QString::fromUtf8(files[i]));
+    }
+    return run(handle, launchFiles);
+}
+
+// 两形态共用的入口主体（N139）：重入闸居首，撞闸即返回；让位判据只在插件形态入口
+static int run(mpv_handle *handle, const QStringList &launchFiles) {
+    static bool started = false;
+    if (started) {
+        logBeforeLogging(QStringLiteral("another instance owns the entry; giving up"));
+        return 0;
+    }
     started = true;
 
-    // 让位：wid 为正数说明外部宿主（--wid 或其他插件）先占了画面归属，再接手只会
-    // 双 vo 互相覆盖。-1（未配置默认，mpv 自己的窗口）与 0（root 壁纸，手册
-    // options-wid）都无外部宿主；属性读不到按未配置处理
-    int64_t existingWid = -1;
-    if (mpv_get_property(handle, "wid", MPV_FORMAT_INT64, &existingWid) >= 0 && existingWid > 0)
-        return 0; // 让位不算失败
+    const QString configFile = App::paths().iniFile();
+    // 无可选后端的平台不读偏好（N139：macOS 只有 render API 一条路），存量 ini 值不作数
+    BackendChoice requestedChoice = BackendChoice::Auto;
+    if (Platform::videoBackendSelectable()) {
+        const auto backendResult = videoBackendFromIni(configFile);
+        if (backendResult)
+            requestedChoice = *backendResult;
+        else
+            OXBOW_LOG_WARNING() << "invalid videoBackend value '" << backendResult.error()
+                                << "'; using auto";
+    }
 
     // argc/argv 的生命周期必须覆盖整个进程
     static int argc = 1;
     static char *argv[] = {App::nameAscii, nullptr};
-
-    if (!qApp)
-        QCoreApplication::setApplicationName(App::name());
-    App::initializePaths();
-    const QString configFile = App::paths().iniFile();
-    const auto backendResult = videoBackendFromIni(configFile);
-    const BackendChoice requestedChoice = backendResult.value_or(BackendChoice::Auto);
-
-    // N126：日志出口先装配，模式只读一次
-    Logging::install(configFile);
-
-    if (!backendResult)
-        OXBOW_LOG_WARNING() << "invalid videoBackend value '" << backendResult.error()
-                            << "'; using auto";
 
     if (!qApp) {
         // 渲染路着色器为 GLSL 150 core；默认格式须先于任何 context（含 Qt 内部的分享
@@ -270,21 +361,12 @@ extern "C" MPV_EXPORT int mpv_open_cplugin(mpv_handle *handle) {
         QApplication::setQuitOnLastWindowClosed(false);
     }
 
-    // QApplication 之后定案：auto 按平台选可用后端（wid 优先）；原生 Wayland 上 wid 落 OpenGL
+    // QApplication 之后定案：auto 按平台选可用后端（wid 优先）；wid 没有可用面的会话落 OpenGL
     const Backend requestedBackend = resolveBackend(requestedChoice);
     if (requestedChoice == BackendChoice::Wid && requestedBackend == Backend::OpenGL)
-        OXBOW_LOG_WARNING() << "wid is unavailable on native Wayland; using opengl instead";
+        OXBOW_LOG_WARNING() << "wid is unavailable on this session; using opengl instead";
     OXBOW_LOG_INFO() << "video backend preference=" << backendChoiceName(requestedChoice)
                      << " resolved=" << backendName(requestedBackend);
-
-    // N164：安全模式命中即让位（return 0 不算失败）：不建窗口、不下发定值、不注册
-    // 协议、不起事件线程；已构造的 QApplication 允许残留（DLL 不卸载）
-    const QString yieldReason = safeModeShouldYield(handle, configFile);
-    if (!yieldReason.isEmpty()) {
-        OXBOW_LOG_INFO().noquote()
-            << QStringLiteral("safe mode: %1, yielding to mpv").arg(yieldReason);
-        return 0;
-    }
 
 #ifdef OXBOW_WITH_OPTIONAL_DEPENDENCY_INSTALLER
     // N150：启动清理——删上轮安装器留在插件目录的整个 .oxbow-install/（含 backup /
@@ -364,6 +446,13 @@ extern "C" MPV_EXPORT int mpv_open_cplugin(mpv_handle *handle) {
     auto *window = new MainWindow(controller, &appearance, requestedBackend, std::move(relay));
     controller->setParent(window);
 
+#ifdef Q_OS_MACOS
+    // N139：Finder 打开与 Cmd+Q 落在 QApplication 上，与窗口无关；打开请求在门控前只排队
+    auto *appEvents =
+        new MacAppEvents([window](const QStringList &files) { window->playFilesFromPaths(files); },
+                         [window] { window->close(); }, window);
+#endif
+
     // GUI 宿主：列表播完进 idle 而非退出
     mpv_set_property_string(handle, "idle", "yes");
     // EOF 自动前进，循环行为交给 loop-* 设置
@@ -400,7 +489,7 @@ extern "C" MPV_EXPORT int mpv_open_cplugin(mpv_handle *handle) {
         mpv_set_property_string(handle, "gpu-context", "x11egl");
     }
 
-    // 窗口首帧之后再 attach；B17 门控：事件线程在 attach 成功后才起
+    // 窗口首帧之后再 attach；事件线程在 attach 有结论后起
     constexpr int kAttachDelayMs = 32;
     QTimer startTimer;
     startTimer.setSingleShot(true);
@@ -408,59 +497,61 @@ extern "C" MPV_EXPORT int mpv_open_cplugin(mpv_handle *handle) {
     QTimer retryTimer;
     retryTimer.setSingleShot(true);
     retryTimer.setInterval(kAttachRetryIntervalMs);
-    int startupResult = 0;
-    auto tryAttach =
-        [&]() {
-            const bool attachedNow = window->attachVideoSurface(handle);
-            if (!attachedNow && window->videoSurfaceAttachPending()) {
-                // 合成 context 尚未建好：不是失败，按同一节拍再问，等多久由平台决定
-                retryTimer.start();
-                return;
-            }
-            retryTimer.stop();
-            bool attached = attachedNow;
-            if (!attached && requestedBackend == Backend::OpenGL) {
-                // vo 回滚也失败时 core 停在 vo=libmpv，转 wid 也出不了图像，按致命退出
-                const QString voNow = MpvController::propertyString(handle, "vo");
-                if (voNow == QLatin1String("libmpv")) {
-                    OXBOW_LOG_ERROR()
-                        << "OpenGL attach failed with vo left at libmpv; aborting startup";
-                } else {
-                    OXBOW_LOG_WARNING() << "OpenGL attach failed; falling back to wid";
-                    // XWayland 下 wid 仍要 x11egl；VO 尚未建立，此刻设置仍来得及
-                    if (Platform::needsX11Egl(Backend::Wid)) {
-                        OXBOW_LOG_INFO() << "XWayland session: gpu-context=x11egl for wid fallback";
-                        mpv_set_property_string(handle, "gpu-context", "x11egl");
-                    }
-                    attached = window->replaceVideoSurface(handle);
-                }
-            }
-            if (!attached) {
-                OXBOW_LOG_ERROR() << "video surface attach failed";
-                window->abortStartup();
-                window->hide(); // 窗口留到事件循环返回后销毁：本槽正跑在它身上，不当场 delete
-                startupResult = 1;
-                QCoreApplication::exit(1);
-                return;
-            }
+    // attach 有结论后事件线程必起（不起则关窗等不到 SHUTDOWN），就绪公告与同名脚本提示都随之
+    auto announceReady = [&]() {
+        controller->startEventThread();
+        window->announceScriptReady();
+        warnIfScriptNameTaken(window, handle);
+    };
+    auto tryAttach = [&]() {
+        const bool attachedNow = window->attachVideoSurface(handle);
+        if (!attachedNow && window->videoSurfaceAttachPending()) {
+            // 合成 context 尚未建好：不是失败，按同一节拍再问，等多久由平台决定
+            retryTimer.start();
+            return;
+        }
+        retryTimer.stop();
+        if (!attachedNow) {
+            // vo 置 null：无视频面时装载文件会让 mpv 自建顶层窗
+            OXBOW_LOG_ERROR() << "video surface attach failed, backend="
+                              << backendName(requestedBackend);
+            mpv_set_property_string(handle, "vo", "null");
+            QMessageBox::warning(window,
+                                 QCoreApplication::translate("Oxbow", "Video Renderer unavailable"),
+                                 QCoreApplication::translate(
+                                     "Oxbow", "Failed to initialize the selected Video Renderer "
+                                              "\"%1\".")
+                                     .arg(QString::fromLatin1(backendName(requestedBackend))));
+            announceReady();
+            return;
+        }
 
-            const Backend actualBackend = window->actualVideoBackend();
-            mpv_set_property_string(handle, "force-window", "yes");
-            OXBOW_LOG_INFO() << "video backend=" << backendName(actualBackend);
+        const Backend actualBackend = window->actualVideoBackend();
+        mpv_set_property_string(handle, "force-window", "yes");
+        OXBOW_LOG_INFO() << "video backend=" << backendName(actualBackend);
 
-            // 首次 mpv_wait_event 解除启动门控，过早调用会在 wid 生效前自建窗口
-            controller->startEventThread();
+        // 首次 mpv_wait_event 解除启动门控，过早调用会在 wid 生效前自建窗口
+        announceReady();
 
-            // N174：事件线程启动后公告就绪
-            window->announceScriptReady();
-        };
+        // 启动文件等视频面接上再开流，否则 mpv 会自建顶层窗；排在 openGate 之前，
+        // 应用级打开请求后到仍能接管
+        bool firstFile = true;
+        for (const QString &file : launchFiles) {
+            const QByteArray utf8File = file.toUtf8();
+            const char *cmd[] = {"loadfile", utf8File.constData(), firstFile ? "replace" : "append",
+                                 nullptr};
+            mpv_command(handle, cmd);
+            firstFile = false;
+        }
+#ifdef Q_OS_MACOS
+        appEvents->openGate(); // stream_cb 已注册，排队的打开请求此刻交付
+#endif
+    };
     QObject::connect(&startTimer, &QTimer::timeout, &startTimer, tryAttach);
     QObject::connect(&retryTimer, &QTimer::timeout, &retryTimer, tryAttach);
     startTimer.start();
 
     // 只由 SHUTDOWN 收口（onMpvShutdown 内 exit()）：抢先返回会与拆核心互等死锁
     QApplication::exec();
-    if (startupResult != 0)
-        delete window; // 事件循环已停，窗口不再可能是任何槽的宿主
-    return startupResult;
+    return 0;
 }

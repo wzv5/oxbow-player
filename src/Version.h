@@ -31,4 +31,8 @@ QString qtVersion();
 void setMpvVersion(const QString &v);
 QString mpvVersion();
 
+// 宿主形态判据（N139）：进程主 exe 未导出 oxbow_shim_version 即返回 0，宿主形态即 > 0；
+// 符号是进程的静态属性，首次查址后缓存
+int shimVersion();
+
 } // namespace App

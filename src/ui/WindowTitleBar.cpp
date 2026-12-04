@@ -182,7 +182,7 @@ class WindowTitleBar::TitleBarButton : public QAbstractButton {
         return QString();
     }
 
-#if defined(Q_OS_WIN)
+#ifdef Q_OS_WIN
     // Windows 系统标题字体 glyph（系统自绘标题钮同款）：Segoe Fluent Icons（Win11）
     // 回退 Segoe MDL2 Assets（Win10）。矢量、各 DPI 清晰、几何正宗
     bool drawSegoeGlyph(QPainter &p, const QPointF &c, const QColor &color) {

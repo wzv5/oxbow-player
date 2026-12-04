@@ -27,7 +27,7 @@ class WinFrameBackend final : public FrameBackend {
     void detach() override;
     bool nativeGestures() const override;
     void beginSystemMove(const QPoint &globalPos) override;
-    void beginSystemResize(Qt::Edges edges, const QPoint &globalPos) override;
+    bool beginSystemResize(Qt::Edges edges, const QPoint &globalPos) override;
 
     PlanStep advancePlacement(PlacementPlan &plan) override;
 

@@ -2,10 +2,13 @@
 # 纯 CMake 脚本（cmake -P 运行），不依赖 Python / Perl 等外部解释器。
 # 入参均为裸路径（不得加引号——N84 的教训：cmd.exe 会把 \" 转义吃成字面引号）：
 #   -DMPV_HEADER_DIR=<mpv 头目录>       提取与 include 段的来源
-#   -DMPV_SYM_LIST_OUTPUT=<输出文件>    唯一生成物路径
+#   -DMPV_SYM_LIST_OUTPUT=<输出文件>    唯一生成物路径（壳用槽表）
+#   -DMPV_SYM_NAMES_OUTPUT=<输出文件>   可选（N139）：shim 用名字清单
 # 产出 generated/mpv_cplugin_syms.h：前半 include 段（壳由此声明全目录的
 # pfn_* 导出变量，mpv 会把函数入口填进这些槽），后半转发表（每个符号一行
 # MPV_FORWARD_SYM，表项是壳槽的地址，注入时取槽里的值搬给核心）。
+# 名字清单（generated/mpv_sym_names.h）：每行一个 mpv API 名；只含名字不含槽定义，
+# 避免 shim 多出无用定义
 # 提取对象是行首 MPV_DEFINE_SYM_PTR(<name>) 实例：它正好等于宏会生成的
 # pfn_* 变量；宏自身的 #define 行以 # 开头、天然不在行首，不会被误提。
 
@@ -57,4 +60,18 @@ endforeach()
 string(APPEND _content "};\n#undef MPV_FORWARD_SYM\n")
 
 file(WRITE "${MPV_SYM_LIST_OUTPUT}" "${_content}")
+
+if(DEFINED MPV_SYM_NAMES_OUTPUT)
+    set(_names_content "// 构建期由 cmake/GenMpvSymList.cmake 生成，勿手改。\n")
+    string(APPEND _names_content
+        "// N139：shim 填槽用名字清单，只含名字不含槽定义\n")
+    string(APPEND _names_content "static const char *const kMpvSymNames[] = {\n")
+    foreach(_sym ${_mpv_syms})
+        string(APPEND _names_content "    \"${_sym}\",\n")
+    endforeach()
+    string(APPEND _names_content "};\n")
+    file(WRITE "${MPV_SYM_NAMES_OUTPUT}" "${_names_content}")
+    message(STATUS "GenMpvSymList: names list -> ${MPV_SYM_NAMES_OUTPUT}")
+endif()
+
 message(STATUS "GenMpvSymList: extracted ${_mpv_sym_count} symbols -> ${MPV_SYM_LIST_OUTPUT}")

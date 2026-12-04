@@ -3,7 +3,7 @@
 #include "ui/VideoSurface.h"
 
 #include "ui/GlVideoSurface.h"
-#if !defined(Q_OS_MACOS)
+#ifndef Q_OS_MACOS
 #include "ui/WidVideoSurface.h"
 #endif
 
@@ -54,8 +54,8 @@ AttachOutcome attachSurface(VideoSurface *surface, mpv_handle *handle, WId nativ
 }
 
 VideoSurface *createVideoSurface(QWidget *parent, Backend backend) {
+    // 平台编译期事实只在这里读（N139：mac 无 wid 面），下游按视频面形态判
 #ifdef Q_OS_MACOS
-    // N196：macOS 只有 render API 一条路，wid 面不入源；请求什么后端都落 GL 面
     Q_UNUSED(backend);
     return new GlVideoSurface(parent);
 #else

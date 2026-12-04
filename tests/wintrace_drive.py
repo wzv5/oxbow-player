@@ -293,7 +293,8 @@ def main(argv):
     parser.add_argument("--trace", default="/tmp/wt-external.csv")
     parser.add_argument("--mpv", default="mpv")
     parser.add_argument("--config-dir", default="/tmp/wt-mpv-config")
-    parser.add_argument("--plugin", default="/home/wangzheng/oxbow-build-wintrace/main.so")
+    parser.add_argument("--plugin",
+                        default=os.path.expanduser("~/oxbow-build-wintrace/oxbowcore.so"))
     parser.add_argument("--session", choices=("wayland", "x11"), default="wayland")
     parser.add_argument("--rounds", type=int, default=0)
     parser.add_argument("--judge", action="store_true")

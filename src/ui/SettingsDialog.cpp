@@ -9,10 +9,12 @@
 #include "FilterListWidget.h"
 #include "Logging.h"
 #include "ThemedIconEngine.h" // N128：重置按钮染色
+#include "Version.h"
 #include "VideoBackend.h"
 #include "ai/AiSubtitleCatalog.h" // N146：AI 设置项的键名与缺省单点
 #include "mpvbridge/MpvConf.h"
 #include "mpvbridge/MpvController.h"
+#include "platform/PlatformUtil.h"
 #include "playbackreport/ReporterSwitchCatalog.h" // N99：上报开关目录项同引账目行（键名与缺省单点）
 
 // ===================== 设置目录数据模型（R4 §4.1） =====================
@@ -72,6 +74,8 @@ struct SettingItem {
     std::function<QList<FilterPreset>()> filterPresets;
     // N142：外部工具（仅 ToolPath 使用；定义与 ini 键名以它为准，串形态不再存在）
     std::optional<ExternalTool> tool;
+    // 本项在当前平台 / 形态是否出现（空 = 恒出现），目录成型时据此裁剪
+    std::function<bool()> available;
 };
 
 struct SettingCategory {
@@ -321,6 +325,7 @@ QList<SettingChoice> colorSchemeChoices() {
     };
 }
 
+// 渲染器候选（N139：macOS 只有 render API 一条路），带 available 门禁
 QList<SettingChoice> videoBackendChoices() {
     return {
         {QT_TRANSLATE_NOOP("SettingsDialog", "Auto"),
@@ -458,326 +463,374 @@ QList<SettingChoice> tlsVerifyChoices() {
     };
 }
 
+// 摘掉当前平台 / 形态不出现的项与空分段；静态单例成型时跑一次，行指针此后稳定
+QList<SettingCategory> pruneUnavailable(QList<SettingCategory> categories) {
+    QList<SettingCategory> kept;
+    for (const SettingCategory &cat : categories) {
+        QList<SettingItem> items;
+        for (const SettingItem &item : cat.items)
+            if (!item.available || item.available())
+                items.append(item);
+        if (!items.isEmpty())
+            kept.append({cat.title, items});
+    }
+    return kept;
+}
+
 // 全局目录（函数内 static 单例，内容 const；规避跨编译单元静态初始化顺序问题）。
-// 指定初始化器：省略的字段取声明处默认值，新增可选字段零波及。
+// 指定初始化器：省略的字段取声明处默认值，新增可选字段零波及
 const QList<SettingCategory> &settingCatalog() {
-    static const QList<SettingCategory> catalog = {
-        // ① 基本 —— 插件本体选项（写 oxbow.ini）
-        {.title = QT_TRANSLATE_NOOP("SettingsDialog", "Basic"),
-         .items =
-             {
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Language"),
-                  .widget = WidgetKind::Combo,
-                  .iniKey = "language",
-                  .choices = languageChoices,
-                  .fallback = App::languageDefault(),
-                  .note = QT_TRANSLATE_NOOP("SettingsDialog", "Takes effect after restart")},
-                 // N115：Style 兜底空串 = 第 0 项 Auto
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Interface Style"),
-                  .widget = WidgetKind::Combo,
-                  .iniKey = "style",
-                  .choices = styleChoices,
-                  .fallback = App::interfaceStyleDefault() /* 空 = Auto（第 0 项） */},
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Color Scheme"),
-                  .widget = WidgetKind::Combo,
-                  .iniKey = "colorScheme",
-                  .choices = colorSchemeChoices,
-                  .fallback = App::colorSchemeDefault(),
-                  .note = QT_TRANSLATE_NOOP(
-                      "SettingsDialog", "Only some styles (such as Fusion) follow this setting; "
-                                        "others ignore it silently")},
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Wheel Step"),
-                  .widget = WidgetKind::Combo,
-                  .iniKey = "volumeWheelStep",
-                  .choices = stepChoices,
-                  .fallback = App::volumeWheelStepDefault(),
-                  .note = QT_TRANSLATE_NOOP("SettingsDialog", "For adjusting volume")},
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Arrow Key Step"),
-                  .widget = WidgetKind::Combo,
-                  .iniKey = "volumeKeyStep",
-                  .choices = stepChoices,
-                  .fallback = App::volumeKeyStepDefault(), // 对齐现版：miss 兜底 5 而非第 0 项
-                  .note = QT_TRANSLATE_NOOP("SettingsDialog", "For adjusting volume")},
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Recursive Depth Limit"),
-                  .widget = WidgetKind::SpinBox,
-                  .iniKey = "recursiveDepthLimit",
-                  .fallback = App::recursiveDepthLimitDefault(),
-                  .range = {0, App::recursiveDepthLimitMax()},
-                  .note = QT_TRANSLATE_NOOP("SettingsDialog",
-                                            "For directory enumeration including subdirectories")},
-                 // N113：OSD 形态四档（插件 INI 后端；只管插件自己的消息，mpv 内置
-                 // OSD 不受影响）。位置取 Basic 后段，不打散音量步进与递归深度的
-                 // 既有相邻关系
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog", "OSD Mode"),
-                  .widget = WidgetKind::Combo,
-                  .iniKey = "osdMode",
-                  .choices = osdModeChoices,
-                  .fallback = App::osdModeDefault(),
-                  .note = QT_TRANSLATE_NOOP(
-                      "SettingsDialog", "Controls the plugin's own OSD only; mpv's built-in OSD is "
-                                        "unaffected")},
-                 // N155：Tools 菜单是否前置 mpv menu-data 段；默认关
-                 {.label =
-                      QT_TRANSLATE_NOOP("SettingsDialog", "Show mpv menu-data in the Tools menu"),
-                  .widget = WidgetKind::CheckBox,
-                  .iniKey = "showMpvMenuData",
-                  .fallback = App::showMpvMenuDataDefault()},
-                 // N157：鼠标透传开关（插件 INI 后端，运行期经
-                 // onPluginIniKeysChanged 生效）
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Forward mouse events to mpv"),
-                  .widget = WidgetKind::CheckBox,
-                  .iniKey = "forwardMouseEvents",
-                  .fallback = App::forwardMouseEventsDefault(),
-                  .note = QT_TRANSLATE_NOOP(
-                      "SettingsDialog",
-                      "When enabled, the plugin's built-in mouse actions are "
-                      "unavailable and no plugin overlays are shown in fullscreen")},
-                 // N164：档位在入口一次判定，运行期改动只写 ini 下次生效；
-                 // 无条件禁用档不进 UI
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Safe Mode"),
-                  .widget = WidgetKind::CheckBox,
-                  .iniKey = "safeMode",
-                  .fallback = App::safeModeDefault(),
-                  .note = QT_TRANSLATE_NOOP(
-                      "SettingsDialog",
-                      "Skip loading the plugin when mpv is started with unsupported "
-                      "options")},
-             }},
-        // ② 播放 —— mpv 选项（写 mpv.conf + 下发）
-        {.title = QT_TRANSLATE_NOOP("SettingsDialog", "Playback"),
-         .items =
-             {
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Loop Playback"),
-                  .widget = WidgetKind::Combo,
-                  .mpvKeys = {"loop-file", "loop-playlist"},
-                  .choices = loopChoices,
-                  // fallback 兼 mpv 默认回退（no/no → No Loop）；占位由"组合不命中任何
-                  // choice"的回填承担，两者职责不同
-                  .fallback = QStringLiteral("none")},
-                 // N107：悬停缩略图开关（插件 INI 项与 mpv 项同分类混列，后端按项互斥，
-                 // ignoreHttpsErrors 与 Audio 分类混列同先例）
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Show thumbnail on hover"),
-                  .widget = WidgetKind::CheckBox,
-                  .iniKey = "hoverThumbnail",
-                  .fallback = App::hoverThumbnailDefault(),
-                  .note = QT_TRANSLATE_NOOP("SettingsDialog",
-                                            "Shows a preview frame while hovering the progress "
-                                            "bar; not available for remote sources")},
-             }},
-        // ③ 视频 —— mpv 选项
-        {.title = QT_TRANSLATE_NOOP("SettingsDialog", "Video"),
-         .items =
-             {
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Video Renderer"),
-                  .widget = WidgetKind::Combo,
-                  .iniKey = "videoBackend",
-                  .choices = videoBackendChoices,
-                  .fallback = App::videoBackendDefault(),
-                  .note = QT_TRANSLATE_NOOP(
-                      "SettingsDialog",
-                      "OpenGL reduces image quality and performance; restart to apply changes")},
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Hardware Decoding"),
-                  .widget = WidgetKind::EditableCombo,
-                  .mpvKeys = {"hwdec"},
-                  .choices = hwdecPresets,
-                  .fallback = "no"},
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Video Filters"),
-                  .widget = WidgetKind::FilterList,
-                  .mpvKeys = {"vf"},
-                  .note = QT_TRANSLATE_NOOP(
-                      "SettingsDialog",
-                      "To use video filters, set Hardware Decoding to a copy mode "
-                      "(auto-copy) or no; changing it during playback may require stop "
-                      "and play to take effect"),
-                  .filterPresets = videoFilterPresets},
-             }},
-        // ④ 音频 —— mpv 选项
-        {.title = QT_TRANSLATE_NOOP("SettingsDialog", "Audio"),
-         .items =
-             {
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Max Volume"),
-                  .widget = WidgetKind::SpinBox,
-                  .mpvKeys = {"volume-max"},
-                  .fallback = 130,
-                  .range = {100, 1000},
-                  .mpvType = MpvType::Double},
-                 // N108：MPC-HC 兼容音量曲线（插件 INI 选项）——勾选后滑条显示百分比
-                 // 与量程按二次方听感标尺换算，换算与量程重算都在 MainWindow 侧
-                 // （Util::Volume + updateVolumeSliderRange）；本项只管键的读写
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Louder Volume Curve"),
-                  .widget = WidgetKind::CheckBox,
-                  .iniKey = "quadraticVolumeCurve",
-                  .fallback = App::quadraticVolumeCurveDefault(),
-                  .note = QT_TRANSLATE_NOOP("SettingsDialog", "Uses a quadratic volume curve "
-                                                              "instead of mpv's cubic one to "
-                                                              "match "
-                                                              "MPC-HC's volume scale; the slider's "
-                                                              "range is rescaled so its top "
-                                                              "still matches Max Volume")},
-                 // N42：原单行文本框升级为滤镜列表编辑器（空值语义不变：无滤镜）
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Audio Filters"),
-                  .widget = WidgetKind::FilterList,
-                  .mpvKeys = {"af"},
-                  .note = QT_TRANSLATE_NOOP("SettingsDialog",
-                                            "loudnorm works internally at 192 kHz in "
-                                            "dynamic mode and raises the "
-                                            "output sample rate; add aresample=48000 "
-                                            "when "
-                                            "a fixed rate is "
-                                            "needed"),
-                  .filterPresets = audioFilterPresets},
-             }},
-        // ⑤ 网络 —— N35：远端浏览链路（WebDAV 枚举）所用 client 的缺省参数（写
-        // oxbow.ini）；N37 起并列 mpv 侧播放证书开关 （写 mpv.conf + 下发
-        // tls-verify）——两条链路的证书校验各自独立，
-        // 只关一侧就会出现"能列出、播不了"（或反之），两开关互不联动；
-        // 并列 mpv 侧 ytdl hook 开关（写 mpv.conf + 下发 ytdl）
-        {.title = QT_TRANSLATE_NOOP("SettingsDialog", "Network"),
-         .items =
-             {
-                 // N151：检查更新间隔（自动入口启动时读一次，改动下次启动生效）
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Check for Updates"),
-                  .widget = WidgetKind::Combo,
-                  .iniKey = "updateCheckInterval",
-                  .choices = updateCheckIntervalChoices,
-                  .fallback = App::updateCheckIntervalDefault()},
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Remote Request Timeout"),
-                  .widget = WidgetKind::SpinBox,
-                  .iniKey = "remoteTimeoutSec",
-                  .fallback = App::remoteTimeoutSecDefault(),
-                  .range = {1, 120}},
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Ignore HTTPS Certificate Errors"),
-                  .widget = WidgetKind::CheckBox,
-                  .iniKey = "ignoreHttpsErrors",
-                  .fallback = App::ignoreHttpsErrorsDefault(),
-                  // N37：澄清只管浏览侧（列表与元数据请求），不影响播放
-                  .note = QT_TRANSLATE_NOOP("SettingsDialog",
-                                            "Applies to playlist and metadata requests only; "
-                                            "playback is governed by the mpv-side option below")},
-                 // N37：播放侧（mpv / ffmpeg 发请求）证书开关。fallback 兼 mpv 默认回退
-                 // （实测默认 no → Ignore 勾选），只在属性不可读或取值未命中两项赋值时
-                 // 兜底；可实时读写，正常运行落不到这里
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog",
-                                             "Ignore HTTPS Certificate Errors (mpv side)"),
-                  .widget = WidgetKind::CheckBox,
-                  .mpvKeys = {"tls-verify"},
-                  .choices = tlsVerifyChoices,
-                  .fallback = true,
-                  .mpvType = MpvType::String},
-                 // mpv 侧 ytdl hook 开关（ytdl 选项，bool）：勾选 = ytdl=yes（mpv
-                 // 内置默认即启用，可实时读写——ytdl hook 脚本逐文件加载时现读该
-                 // 选项，改动对后续播放立即生效）；无 choices 走 Flag 直通两态
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Enable youtube-dl hook script"),
-                  .widget = WidgetKind::CheckBox,
-                  .mpvKeys = {"ytdl"},
-                  .fallback = true,
-                  .mpvType = MpvType::Flag},
-             }},
-        // ⑥ 播放上报 —— N74：报告者开关组（粒度 = 报告者种类，ini 键与注册表的键
-        // 一一对应；分类不设总开关）。全部写 oxbow.ini，应用成功经既有
-        // pluginIniKeysChanged 通知主窗改驱动器启用表并切闸门，实时生效、无需重启
-        {.title = QT_TRANSLATE_NOOP("SettingsDialog", "Playback Reporting"),
-         .items =
-             {
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Report playback to Jellyfin"),
-                  .widget = WidgetKind::CheckBox,
-                  .iniKey = jellyfinSwitch().iniKey, // 键名与缺省同引上报账目行（N99 单点）
-                  .fallback = jellyfinSwitch().defaultValue,
-                  .note = QT_TRANSLATE_NOOP("SettingsDialog",
-                                            "Sends watch position to the signed-in Jellyfin server "
-                                            "so resume "
-                                            "points and watched marks stay up to date")},
-             }},
-        // ⑦ 外部工具 —— N142：工具的路径设置。空串 = 自动态（写盘期按"等于默认即删
-        // 键"口径从 ini 移除）
-        {.title = QT_TRANSLATE_NOOP("SettingsDialog", "External Tools"),
-         .items =
-             {
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog", "MediaInfo Library"),
-                  .widget = WidgetKind::ToolPath,
-                  .iniKey = "mediaInfoPath",
-                  .fallback = QString(),
-                  .note = QT_TRANSLATE_NOOP("SettingsDialog",
-                                            "Path changes take effect after restart"),
-                  .tool = ExternalTool::MediaInfo},
-                 // N143：ffmpeg 是外部进程，路径改动无需重启，下一次取数即按新路径
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog", "FFmpeg Executable"),
-                  .widget = WidgetKind::ToolPath,
-                  .iniKey = "ffmpegPath",
-                  .fallback = QString(),
-                  .tool = ExternalTool::Ffmpeg},
-             }},
-        // ⑧ AI —— N146：语音识别字幕与可选翻译（全部写 oxbow.ini；键名与缺省引
-        // AiSubtitleCatalog 单点）。模式下拉是唯一主控，但不做 dependsOn 禁用：
-        // 第 2、4、5、6 项始终可见可编辑、取值原样往返，切换模式不丢已填内容，
-        // 运行期只看当前模式那一档（命令行／端点／key／模型归用户，内置档忽略）
-        {.title = QT_TRANSLATE_NOOP("SettingsDialog", "AI"),
-         .items =
-             {
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog", "ASR Mode"),
-                  .widget = WidgetKind::Combo,
-                  .iniKey = AiSubtitleCatalog::kAsrModeKey,
-                  .choices = aiModeChoices,
-                  .fallback = QString::fromLatin1(AiSubtitleCatalog::kModeBuiltin),
-                  .note = QT_TRANSLATE_NOOP("SettingsDialog", "Built-in mode uses whisper")},
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Custom ASR Command"),
-                  .widget = WidgetKind::LineEdit,
-                  .iniKey = AiSubtitleCatalog::kAsrCommandKey,
-                  .fallback = AiSubtitleCatalog::builtinAsrCommandLine(),
-                  .note = QT_TRANSLATE_NOOP("SettingsDialog",
-                                            "Only used in Custom mode; ${wav_file} is "
-                                            "replaced with the audio "
-                                            "file path; subtitles go to stdout in UTF-8 as "
-                                            "SRT blocks or "
-                                            "whisper "
-                                            "timestamp lines, streamed or all at once; "
-                                            "runs in the plugin "
-                                            "directory without a shell")},
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Translation Mode"),
-                  .widget = WidgetKind::Combo,
-                  .iniKey = AiSubtitleCatalog::kTranslationModeKey,
-                  .choices = aiModeChoices,
-                  .fallback = QString::fromLatin1(AiSubtitleCatalog::kModeBuiltin),
-                  .note = QT_TRANSLATE_NOOP("SettingsDialog",
-                                            "Built-in mode uses llama.cpp with the "
-                                            "Hy-MT2 model")},
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Translation API Endpoint"),
-                  .widget = WidgetKind::LineEdit,
-                  .iniKey = AiSubtitleCatalog::kTranslationApiEndpointKey,
-                  .fallback = QString(),
-                  .note = QT_TRANSLATE_NOOP("SettingsDialog",
-                                            "Only used in Custom mode; "
-                                            "OpenAI-compatible endpoint, either a base "
-                                            "URL or a full path")},
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Translation API Key"),
-                  .widget = WidgetKind::LineEdit,
-                  .iniKey = AiSubtitleCatalog::kTranslationApiKeyKey,
-                  .fallback = QString(),
-                  .note = QT_TRANSLATE_NOOP("SettingsDialog", "Only used in Custom mode"),
-                  .secret = true},
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Translation Model"),
-                  .widget = WidgetKind::LineEdit,
-                  .iniKey = AiSubtitleCatalog::kTranslationModelKey,
-                  .fallback = QString(),
-                  .note = QT_TRANSLATE_NOOP("SettingsDialog",
-                                            "Only used in Custom mode; empty means the "
-                                            "request omits the model "
-                                            "field"),
-                  .placeholder = QT_TRANSLATE_NOOP("SettingsDialog", "Auto")},
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Translation Target Language"),
-                  .widget = WidgetKind::EditableCombo,
-                  .iniKey = AiSubtitleCatalog::kTranslationTargetLangKey,
-                  .choices = translationTargetLangChoices,
-                  .fallback = AiSubtitleCatalog::defaultTargetLanguage()},
-                 {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Translation Prompt"),
-                  .widget = WidgetKind::MultiLine,
-                  .iniKey = AiSubtitleCatalog::kTranslationPromptKey,
-                  .fallback = AiSubtitleCatalog::defaultTranslationPrompt(),
-                  .note = QT_TRANSLATE_NOOP("SettingsDialog", "Placeholders: {target_lang} and "
-                                                              "{source_text}; adjust the prompt to "
-                                                              "suit your model")},
-             }},
-    };
+    static const QList<SettingCategory>
+        catalog =
+            pruneUnavailable(
+                {
+                    // ① 基本 —— 插件本体选项（写 oxbow.ini）
+                    {.title = QT_TRANSLATE_NOOP("SettingsDialog", "Basic"),
+                     .items =
+                         {
+                             {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Language"),
+                              .widget = WidgetKind::Combo,
+                              .iniKey = "language",
+                              .choices = languageChoices,
+                              .fallback = App::languageDefault(),
+                              .note = QT_TRANSLATE_NOOP("SettingsDialog",
+                                                        "Takes effect after restart")},
+                             // N115：Style 兜底空串 = 第 0 项 Auto
+                             {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Interface Style"),
+                              .widget = WidgetKind::Combo,
+                              .iniKey = "style",
+                              .choices = styleChoices,
+                              .fallback = App::interfaceStyleDefault() /* 空 = Auto（第 0 项） */},
+                             {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Color Scheme"),
+                              .widget = WidgetKind::Combo,
+                              .iniKey = "colorScheme",
+                              .choices = colorSchemeChoices,
+                              .fallback = App::colorSchemeDefault(),
+                              .note = QT_TRANSLATE_NOOP(
+                                  "SettingsDialog",
+                                  "Only some styles (such as Fusion) follow this setting; "
+                                  "others ignore it silently")},
+                             {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Wheel Step"),
+                              .widget = WidgetKind::Combo,
+                              .iniKey = "volumeWheelStep",
+                              .choices = stepChoices,
+                              .fallback = App::volumeWheelStepDefault(),
+                              .note = QT_TRANSLATE_NOOP("SettingsDialog", "For adjusting volume")},
+                             {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Arrow Key Step"),
+                              .widget = WidgetKind::Combo,
+                              .iniKey = "volumeKeyStep",
+                              .choices = stepChoices,
+                              .fallback =
+                                  App::volumeKeyStepDefault(), // 对齐现版：miss 兜底 5 而非第 0 项
+                              .note = QT_TRANSLATE_NOOP("SettingsDialog", "For adjusting volume")},
+                             {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Recursive Depth Limit"),
+                              .widget = WidgetKind::SpinBox,
+                              .iniKey = "recursiveDepthLimit",
+                              .fallback = App::recursiveDepthLimitDefault(),
+                              .range = {0, App::recursiveDepthLimitMax()},
+                              .note = QT_TRANSLATE_NOOP(
+                                  "SettingsDialog",
+                                  "For directory enumeration including subdirectories")},
+                             // N113：OSD 形态四档（插件 INI 后端；只管插件自己的消息，mpv 内置
+                             // OSD 不受影响）。位置取 Basic 后段，不打散音量步进与递归深度的
+                             // 既有相邻关系
+                             {.label = QT_TRANSLATE_NOOP("SettingsDialog", "OSD Mode"),
+                              .widget = WidgetKind::Combo,
+                              .iniKey = "osdMode",
+                              .choices = osdModeChoices,
+                              .fallback = App::osdModeDefault(),
+                              .note = QT_TRANSLATE_NOOP(
+                                  "SettingsDialog",
+                                  "Controls the plugin's own OSD only; mpv's built-in OSD is "
+                                  "unaffected")},
+                             // N155：Tools 菜单是否前置 mpv menu-data 段；默认关
+                             {.label = QT_TRANSLATE_NOOP("SettingsDialog",
+                                                         "Show mpv menu-data in the Tools menu"),
+                              .widget = WidgetKind::CheckBox,
+                              .iniKey = "showMpvMenuData",
+                              .fallback = App::showMpvMenuDataDefault()},
+                             // N157：鼠标透传开关（插件 INI 后端，运行期经
+                             // onPluginIniKeysChanged 生效）
+                             {.label = QT_TRANSLATE_NOOP("SettingsDialog",
+                                                         "Forward mouse events to mpv"),
+                              .widget = WidgetKind::CheckBox,
+                              .iniKey = "forwardMouseEvents",
+                              .fallback = App::forwardMouseEventsDefault(),
+                              .note = QT_TRANSLATE_NOOP(
+                                  "SettingsDialog",
+                                  "When enabled, the plugin's built-in mouse actions are "
+                                  "unavailable and no plugin overlays are shown in fullscreen")},
+                             // N164：档位在入口一次判定，运行期改动只写 ini
+                             // 下次生效；无条件禁用档不进 UI。
+                             // N139：宿主形态没有安全模式语义
+                             {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Safe Mode"),
+                              .widget = WidgetKind::CheckBox,
+                              .iniKey = "safeMode",
+                              .fallback = App::safeModeDefault(),
+                              .note = QT_TRANSLATE_NOOP(
+                                  "SettingsDialog",
+                                  "Skip loading the plugin when mpv is started with unsupported "
+                                  "options"),
+                              .available = [] { return App::shimVersion() == 0; }},
+                         }},
+                    // ② 播放 —— mpv 选项（写 mpv.conf + 下发）
+                    {.title = QT_TRANSLATE_NOOP("SettingsDialog", "Playback"),
+                     .items =
+                         {
+                             {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Loop Playback"),
+                              .widget = WidgetKind::Combo,
+                              .mpvKeys = {"loop-file", "loop-playlist"},
+                              .choices = loopChoices,
+                              // fallback 兼 mpv 默认回退（no/no → No Loop）；占位由"组合不命中任何
+                              // choice"的回填承担，两者职责不同
+                              .fallback = QStringLiteral("none")},
+                             // N107：悬停缩略图开关（插件 INI 项与 mpv 项同分类混列，后端按项互斥，
+                             // ignoreHttpsErrors 与 Audio 分类混列同先例）
+                             {.label =
+                                  QT_TRANSLATE_NOOP("SettingsDialog", "Show thumbnail on hover"),
+                              .widget = WidgetKind::CheckBox,
+                              .iniKey = "hoverThumbnail",
+                              .fallback = App::hoverThumbnailDefault(),
+                              .note = QT_TRANSLATE_NOOP("SettingsDialog",
+                                                        "Shows a preview frame while hovering the "
+                                                        "progress "
+                                                        "bar; not available for remote sources")},
+                         }},
+                    // ③ 视频 —— mpv 选项
+                    {.title = QT_TRANSLATE_NOOP("SettingsDialog", "Video"),
+                     .items =
+                         {
+                             // macOS 只有 render API 一条路（N139）：偏好无处生效，整行不出现
+                             {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Video Renderer"),
+                              .widget = WidgetKind::Combo,
+                              .iniKey = "videoBackend",
+                              .choices = videoBackendChoices,
+                              .fallback = App::videoBackendDefault(),
+                              .note = QT_TRANSLATE_NOOP("SettingsDialog",
+                                                        "OpenGL reduces image quality and "
+                                                        "performance; restart to apply changes"),
+                              .available = [] { return Platform::videoBackendSelectable(); }},
+                             {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Hardware Decoding"),
+                              .widget = WidgetKind::EditableCombo,
+                              .mpvKeys = {"hwdec"},
+                              .choices = hwdecPresets,
+                              .fallback = "no"},
+                             {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Video Filters"),
+                              .widget = WidgetKind::FilterList,
+                              .mpvKeys = {"vf"},
+                              .note = QT_TRANSLATE_NOOP("SettingsDialog",
+                                                        "To use video filters, set Hardware "
+                                                        "Decoding to a copy mode "
+                                                        "(auto-copy) or no; changing it during "
+                                                        "playback may require stop "
+                                                        "and play to take effect"),
+                              .filterPresets = videoFilterPresets},
+                         }},
+                    // ④ 音频 —— mpv 选项
+                    {.title = QT_TRANSLATE_NOOP("SettingsDialog", "Audio"),
+                     .items =
+                         {
+                             {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Max Volume"),
+                              .widget = WidgetKind::SpinBox,
+                              .mpvKeys = {"volume-max"},
+                              .fallback = 130,
+                              .range = {100, 1000},
+                              .mpvType = MpvType::Double},
+                             // N108：MPC-HC 兼容音量曲线（插件 INI 选项）——勾选后滑条显示百分比
+                             // 与量程按二次方听感标尺换算，换算与量程重算都在 MainWindow 侧
+                             // （Util::Volume + updateVolumeSliderRange）；本项只管键的读写
+                             {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Louder Volume Curve"),
+                              .widget = WidgetKind::CheckBox,
+                              .iniKey = "quadraticVolumeCurve",
+                              .fallback = App::quadraticVolumeCurveDefault(),
+                              .note = QT_TRANSLATE_NOOP("SettingsDialog",
+                                                        "Uses a quadratic volume curve "
+                                                        "instead of mpv's cubic one to "
+                                                        "match "
+                                                        "MPC-HC's volume scale; the slider's "
+                                                        "range is rescaled so its top "
+                                                        "still matches Max Volume")},
+                             // N42：原单行文本框升级为滤镜列表编辑器（空值语义不变：无滤镜）
+                             {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Audio Filters"),
+                              .widget = WidgetKind::FilterList,
+                              .mpvKeys = {"af"},
+                              .note = QT_TRANSLATE_NOOP("SettingsDialog",
+                                                        "loudnorm works internally at 192 kHz in "
+                                                        "dynamic mode and raises the "
+                                                        "output sample rate; add aresample=48000 "
+                                                        "when "
+                                                        "a fixed rate is "
+                                                        "needed"),
+                              .filterPresets = audioFilterPresets},
+                         }},
+                    // ⑤ 网络 —— N35：远端浏览链路（WebDAV 枚举）所用 client 的缺省参数（写
+                    // oxbow.ini）；N37 起并列 mpv 侧播放证书开关 （写 mpv.conf + 下发
+                    // tls-verify）——两条链路的证书校验各自独立，
+                    // 只关一侧就会出现"能列出、播不了"（或反之），两开关互不联动；
+                    // 并列 mpv 侧 ytdl hook 开关（写 mpv.conf + 下发 ytdl）
+                    {.title = QT_TRANSLATE_NOOP("SettingsDialog", "Network"),
+                     .items =
+                         {
+                             // N151：检查更新间隔（自动入口启动时读一次，改动下次启动生效）
+                             {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Check for Updates"),
+                              .widget = WidgetKind::Combo,
+                              .iniKey = "updateCheckInterval",
+                              .choices = updateCheckIntervalChoices,
+                              .fallback = App::updateCheckIntervalDefault()},
+                             {.label =
+                                  QT_TRANSLATE_NOOP("SettingsDialog", "Remote Request Timeout"),
+                              .widget = WidgetKind::SpinBox,
+                              .iniKey = "remoteTimeoutSec",
+                              .fallback = App::remoteTimeoutSecDefault(),
+                              .range = {1, 120}},
+                             {.label = QT_TRANSLATE_NOOP("SettingsDialog",
+                                                         "Ignore HTTPS Certificate Errors"),
+                              .widget = WidgetKind::CheckBox,
+                              .iniKey = "ignoreHttpsErrors",
+                              .fallback = App::ignoreHttpsErrorsDefault(),
+                              // N37：澄清只管浏览侧（列表与元数据请求），不影响播放
+                              .note = QT_TRANSLATE_NOOP("SettingsDialog",
+                                                        "Applies to playlist and metadata requests "
+                                                        "only; "
+                                                        "playback is governed by the mpv-side "
+                                                        "option below")},
+                             // N37：播放侧（mpv / ffmpeg 发请求）证书开关。fallback 兼 mpv 默认回退
+                             // （实测默认 no → Ignore 勾选），只在属性不可读或取值未命中两项赋值时
+                             // 兜底；可实时读写，正常运行落不到这里
+                             {.label =
+                                  QT_TRANSLATE_NOOP(
+                                      "SettingsDialog",
+                                      "Ignore HTTPS Certificate Errors (mpv side)"),
+                              .widget = WidgetKind::CheckBox,
+                              .mpvKeys = {"tls-verify"},
+                              .choices = tlsVerifyChoices,
+                              .fallback = true,
+                              .mpvType = MpvType::String},
+                             // mpv 侧 ytdl hook 开关（ytdl 选项，bool）：勾选 = ytdl=yes（mpv
+                             // 内置默认即启用，可实时读写——ytdl hook 脚本逐文件加载时现读该
+                             // 选项，改动对后续播放立即生效）；无 choices 走 Flag 直通两态
+                             {.label = QT_TRANSLATE_NOOP("SettingsDialog",
+                                                         "Enable youtube-dl hook script"),
+                              .widget = WidgetKind::CheckBox,
+                              .mpvKeys = {"ytdl"},
+                              .fallback = true,
+                              .mpvType = MpvType::Flag},
+                         }},
+                    // ⑥ 播放上报 —— N74：报告者开关组（粒度 = 报告者种类，ini 键与注册表的键
+                    // 一一对应；分类不设总开关）。全部写 oxbow.ini，应用成功经既有
+                    // pluginIniKeysChanged 通知主窗改驱动器启用表并切闸门，实时生效、无需重启
+                    {.title = QT_TRANSLATE_NOOP("SettingsDialog", "Playback Reporting"),
+                     .items =
+                         {
+                             {.label = QT_TRANSLATE_NOOP("SettingsDialog",
+                                                         "Report playback to Jellyfin"),
+                              .widget = WidgetKind::CheckBox,
+                              .iniKey =
+                                  jellyfinSwitch().iniKey, // 键名与缺省同引上报账目行（N99 单点）
+                              .fallback = jellyfinSwitch().defaultValue,
+                              .note = QT_TRANSLATE_NOOP("SettingsDialog",
+                                                        "Sends watch position to the signed-in "
+                                                        "Jellyfin server "
+                                                        "so resume "
+                                                        "points and watched marks stay up to "
+                                                        "date")},
+                         }},
+                    // ⑦ 外部工具 —— N142：工具的路径设置。空串 = 自动态（写盘期按"等于默认即删
+                    // 键"口径从 ini 移除）
+                    {.title = QT_TRANSLATE_NOOP("SettingsDialog", "External Tools"),
+                     .items =
+                         {
+                             {.label = QT_TRANSLATE_NOOP("SettingsDialog", "MediaInfo Library"),
+                              .widget = WidgetKind::ToolPath,
+                              .iniKey = "mediaInfoPath",
+                              .fallback = QString(),
+                              .note = QT_TRANSLATE_NOOP("SettingsDialog",
+                                                        "Path changes take effect after restart"),
+                              .tool = ExternalTool::MediaInfo},
+                             // N143：ffmpeg 是外部进程，路径改动无需重启，下一次取数即按新路径
+                             {.label = QT_TRANSLATE_NOOP("SettingsDialog", "FFmpeg Executable"),
+                              .widget = WidgetKind::ToolPath,
+                              .iniKey = "ffmpegPath",
+                              .fallback = QString(),
+                              .tool = ExternalTool::Ffmpeg},
+                         }},
+                    // ⑧ AI —— N146：语音识别字幕与可选翻译（全部写 oxbow.ini；键名与缺省引
+                    // AiSubtitleCatalog 单点）。模式下拉是唯一主控，但不做 dependsOn 禁用：
+                    // 第 2、4、5、6 项始终可见可编辑、取值原样往返，切换模式不丢已填内容，
+                    // 运行期只看当前模式那一档（命令行／端点／key／模型归用户，内置档忽略）
+                    {.title = QT_TRANSLATE_NOOP("SettingsDialog", "AI"),
+                     .items =
+                         {
+                             {.label = QT_TRANSLATE_NOOP("SettingsDialog", "ASR Mode"),
+                              .widget = WidgetKind::Combo,
+                              .iniKey = AiSubtitleCatalog::kAsrModeKey,
+                              .choices = aiModeChoices,
+                              .fallback = QString::fromLatin1(AiSubtitleCatalog::kModeBuiltin),
+                              .note = QT_TRANSLATE_NOOP("SettingsDialog",
+                                                        "Built-in mode uses whisper")},
+                             {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Custom ASR Command"),
+                              .widget = WidgetKind::LineEdit,
+                              .iniKey = AiSubtitleCatalog::kAsrCommandKey,
+                              .fallback = AiSubtitleCatalog::builtinAsrCommandLine(),
+                              .note = QT_TRANSLATE_NOOP("SettingsDialog",
+                                                        "Only used in Custom mode; ${wav_file} is "
+                                                        "replaced with the audio "
+                                                        "file path; subtitles go to stdout in "
+                                                        "UTF-8 as "
+                                                        "SRT blocks or "
+                                                        "whisper "
+                                                        "timestamp lines, streamed or all at once; "
+                                                        "runs in the plugin "
+                                                        "directory without a shell")},
+                             {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Translation Mode"),
+                              .widget = WidgetKind::Combo,
+                              .iniKey = AiSubtitleCatalog::kTranslationModeKey,
+                              .choices = aiModeChoices,
+                              .fallback = QString::fromLatin1(AiSubtitleCatalog::kModeBuiltin),
+                              .note = QT_TRANSLATE_NOOP("SettingsDialog",
+                                                        "Built-in mode uses llama.cpp with the "
+                                                        "Hy-MT2 model")},
+                             {.label =
+                                  QT_TRANSLATE_NOOP("SettingsDialog", "Translation API Endpoint"),
+                              .widget = WidgetKind::LineEdit,
+                              .iniKey = AiSubtitleCatalog::kTranslationApiEndpointKey,
+                              .fallback = QString(),
+                              .note = QT_TRANSLATE_NOOP("SettingsDialog",
+                                                        "Only used in Custom mode; "
+                                                        "OpenAI-compatible endpoint, either a base "
+                                                        "URL or a full path")},
+                             {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Translation API Key"),
+                              .widget = WidgetKind::LineEdit,
+                              .iniKey = AiSubtitleCatalog::kTranslationApiKeyKey,
+                              .fallback = QString(),
+                              .note = QT_TRANSLATE_NOOP("SettingsDialog",
+                                                        "Only used in Custom mode"),
+                              .secret = true},
+                             {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Translation Model"),
+                              .widget = WidgetKind::LineEdit,
+                              .iniKey = AiSubtitleCatalog::kTranslationModelKey,
+                              .fallback = QString(),
+                              .note = QT_TRANSLATE_NOOP("SettingsDialog",
+                                                        "Only used in Custom mode; empty means the "
+                                                        "request omits the model "
+                                                        "field"),
+                              .placeholder = QT_TRANSLATE_NOOP("SettingsDialog", "Auto")},
+                             {.label = QT_TRANSLATE_NOOP("SettingsDialog",
+                                                         "Translation Target Language"),
+                              .widget = WidgetKind::EditableCombo,
+                              .iniKey = AiSubtitleCatalog::kTranslationTargetLangKey,
+                              .choices = translationTargetLangChoices,
+                              .fallback = AiSubtitleCatalog::defaultTargetLanguage()},
+                             {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Translation Prompt"),
+                              .widget = WidgetKind::MultiLine,
+                              .iniKey = AiSubtitleCatalog::kTranslationPromptKey,
+                              .fallback = AiSubtitleCatalog::defaultTranslationPrompt(),
+                              .note = QT_TRANSLATE_NOOP("SettingsDialog",
+                                                        "Placeholders: {target_lang} and "
+                                                        "{source_text}; adjust the prompt to "
+                                                        "suit your model")},
+                         }},
+                });
     return catalog;
 }
 

@@ -62,6 +62,9 @@ AboutDialog::AboutDialog(QWidget *parent) : QDialog(parent) {
     const QString sep = QStringLiteral(": ");
     const QString nameVersion = tr("Version") + sep;
     const QString nameBuildTime = tr("Build time") + sep;
+    // 宿主形态才有的身份行（N139）：非 0 才入表，制表位同步计入，否则空档推歪值列
+    const int shimVersion = App::shimVersion();
+    const QString nameShimVersion = tr("shim version") + sep;
     const QString nameMpvVersion = tr("mpv version") + sep;
     const QString nameQtVersion = tr("Qt version") + sep;
 
@@ -69,20 +72,28 @@ AboutDialog::AboutDialog(QWidget *parent) : QDialog(parent) {
     // tab 只前进一两个空格宽，值列就错位；动态步进下各行值列起点恒在同一停位
     const QFontMetrics infoMetrics = infoView->fontMetrics();
     qreal widestName = 0;
-    for (const QString &n : {nameVersion, nameBuildTime, nameMpvVersion, nameQtVersion})
-        widestName = qMax(widestName, qreal(infoMetrics.horizontalAdvance(n)));
-    infoView->setTabStopDistance(widestName +
-                                 infoMetrics.horizontalAdvance(QStringLiteral("    ")));
+    QStringList lines;
+    // 行表与列宽同源
+    const auto addRow = [&lines, &widestName, &infoMetrics](const QString &name,
+                                                            const QString &value) {
+        widestName = qMax(widestName, qreal(infoMetrics.horizontalAdvance(name)));
+        lines.append(name + QLatin1Char('\t') + value);
+    };
 
     // Build time 展示为本地时间（Version 返回 UTC 指定的 QDateTime）；中间空一行
-    // 分隔插件自身与宿主运行库两组
-    const QString buildTimeText =
-        App::buildDateTime().toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
-    infoView->setPlainText(QStringList{nameVersion + QLatin1Char('\t') + App::versionInfo(),
-                                       nameBuildTime + QLatin1Char('\t') + buildTimeText, QString(),
-                                       nameMpvVersion + QLatin1Char('\t') + App::mpvVersion(),
-                                       nameQtVersion + QLatin1Char('\t') + App::qtVersion()}
-                               .join(QLatin1Char('\n')));
+    // 分隔插件自身与宿主运行库两组，shim 行归宿主组
+    addRow(nameVersion, App::versionInfo());
+    addRow(nameBuildTime,
+           App::buildDateTime().toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")));
+    lines.append(QString());
+    if (shimVersion != 0)
+        addRow(nameShimVersion, QString::number(shimVersion));
+    addRow(nameMpvVersion, App::mpvVersion());
+    addRow(nameQtVersion, App::qtVersion());
+
+    infoView->setTabStopDistance(widestName +
+                                 infoMetrics.horizontalAdvance(QStringLiteral("    ")));
+    infoView->setPlainText(lines.join(QLatin1Char('\n')));
 
     // 文档尺寸已含 documentMargin 与 tab 展开，照它写死即可保证版本串不折行
     const QSizeF docSize = infoView->document()->size();

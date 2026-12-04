@@ -94,10 +94,11 @@ jobs:
       - name: Package
         run: |
           mkdir -p staging/crypt/oxbow staging/no-rclone-crypt/oxbow
-          cp build-crypt/main.so staging/crypt/oxbow/main.so
+          # 核心产物名是 oxbowcore.so，mpv 按 main.so 加载——打包阶段改名
+          cp build-crypt/oxbowcore.so staging/crypt/oxbow/main.so
           strip staging/crypt/oxbow/main.so
           (cd staging/crypt && zip -r ../../oxbow-linux-x64.zip oxbow)
-          cp build-no-rclone-crypt/main.so staging/no-rclone-crypt/oxbow/main.so
+          cp build-no-rclone-crypt/oxbowcore.so staging/no-rclone-crypt/oxbow/main.so
           strip staging/no-rclone-crypt/oxbow/main.so
           (cd staging/no-rclone-crypt && zip -r ../../oxbow-linux-x64-no-rclone-crypt.zip oxbow)
 

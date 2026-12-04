@@ -94,11 +94,14 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     // OpenGL 合成 context 尚未就绪：attach 是待重试状态，不是失败事务
     bool videoSurfaceAttachPending() const { return m_videoWidget->attachPending(); }
     bool attachVideoSurface(mpv_handle *handle);
-    bool replaceVideoSurface(mpv_handle *handle);
-    void abortStartup();
 
     // N174：就绪公告出口
     void announceScriptReady();
+    // "打开文件"的尾部四步收口：整表替换默认列表并从头开播，与视频区拖放共用。
+    // 集合为空即一步都不进——四步里切 tab 的两步排在 onPlayRequested 之前，不先判空
+    // 会"什么都没播"却把前台 tab 切走。N139：外部打开请求（mac 的 Finder 双击 /
+    // 「打开方式」）由入口层转来此处
+    void playFilesFromPaths(const QStringList &files);
 
   protected:
     // 整窗底色与 1px 边框；圆角生效走 DWM 描边，否则自绘直角描边
@@ -285,7 +288,7 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     void toggleMini();
     // 替代形态单一入口（Fullscreen / Mini）：同值 Leave、非替代 Enter、异值 Switch；
     // 计划替换、快照采集与 UI 主体编排都在这里
-    void requestAlternatePlacement(WindowPlacement target);
+    void requestAlternatePlacement(WindowPlacement target) override; // N139：WindowStateHost 动作面
     // 五段 UI 主体（不采集快照、不改形态真相）
     void enterFullscreenBody();
     void leaveFullscreenBody();
@@ -317,6 +320,11 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     void bindVideoSurfacePointer(VideoSurface *surface);
     void onVideoPointerMove(const QPointF &pos);
     void onVideoPointerLeave();
+    // ---- N156 / N139：窗框归属 ----
+    // 中央容器 + 标题带 + 菜单栏的装配：系统全局菜单栏的平台两棵树不同
+    void assembleChromeWidgets();
+    // 菜单栏归属收口：系统全局菜单栏不可隐藏，偏好与开关在该平台无处生效
+    void initMenuBarOwnership();
     // ---- N156：手势路由与自驱动环路 ----
     enum class GestureKind { Move, Resize };
     enum class GesturePhase { Begin, Update, End };
@@ -492,10 +500,6 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     void applySubtitleFile(const QString &path, bool secondary);
 
     // ——N97 视频区文件拖放——
-    // "打开文件"的尾部四步收口（对话框入口与拖放共用）：整表替换默认列表并从头开播。
-    // 集合为空即一步都不进——四步里切 tab 的两步排在 onPlayRequested 之前，不先判空
-    // 会"什么都没播"却把前台 tab 切走
-    void playFilesFromPaths(const QStringList &files);
     // 视频区拖放三类事件（DragEnter / DragMove / Drop）的统一处理：一律消费（返回
     // true）；受理与否体现在事件对象上，判据与执行只在 Drop 做一次
     bool handleVideoDropEvent(QDropEvent *event);
@@ -596,7 +600,6 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     // 视频显示区域（N188 VideoSurface）：主窗直接子控件（N3），
     // 脱离布局管理由 syncVideoGeometry 手动同步，父链构造期定死后全程不动
     VideoSurface *m_videoWidget = nullptr;
-    VideoSurface *m_alternateVideoWidget = nullptr;
     // N3：布局槽位占位符，普通态视频区几何的锚点；最小尺寸约束在此
     QWidget *m_videoPlaceholder = nullptr;
     // N67：播放时视频区光标自动隐藏（构造期创建，事件过滤由类自身接管）

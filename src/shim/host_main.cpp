@@ -1,0 +1,406 @@
+// 独立宿主（N139）：三平台共用一份入口，平台差异只有模块加载 API、自身路径与命令行编码。
+// 本文件不链 Qt 与 libmpv，mpv 调用全走动态查址；client.h 只借签名与常量（decltype 取
+// 函数指针类型、不直接调用），不产生到 libmpv 的导入。
+// 选项解析与分类在 ShimOptions，这里只处理平台侧与 mpv 生命周期。
+
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <string>
+#include <utility>
+#include <vector>
+
+#if defined(_WIN32)
+#define _WIN32_WINNT 0x0A00
+#include <windows.h>
+
+// shellapi / shlobj 依赖 windows.h 先就位，故另起一块，不让 clang-format 按名重排
+#include <shellapi.h>
+#include <shlobj.h>
+#else
+#include <dlfcn.h>
+#include <unistd.h>
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
+#endif
+
+#if defined(_WIN32)
+// Windows 专属：名字清单代填核心 pfn_* 槽；POSIX 靠全局作用域解析
+#include "mpv_sym_names.h"
+#endif
+
+#include "ShimOptions.h"
+
+#include <mpv/client.h>
+
+// —— mpv API 签名：取 client.h 的声明，签名随上游漂移在编译期即暴露 ——
+
+using MpvCreateFn = decltype(&mpv_create);
+using MpvInitFn = decltype(&mpv_initialize);
+using MpvSetOptionStringFn = decltype(&mpv_set_option_string);
+using MpvSetPropertyStringFn = decltype(&mpv_set_property_string);
+using MpvGetPropertyFn = decltype(&mpv_get_property);
+using MpvCommandFn = decltype(&mpv_command);
+using MpvTerminateFn = decltype(&mpv_terminate_destroy);
+using MpvCreateClientFn = decltype(&mpv_create_client);
+using MpvClientNameFn = decltype(&mpv_client_name);
+using MpvDestroyFn = decltype(&mpv_destroy);
+// 启动文件随入口交给核心，开流时机归核心
+using EntryFn = int (*)(mpv_handle *, int, const char *const *);
+
+// 从 1 起、每增一项宿主能力加 1；核心只判有无，值仅用于日志诊断
+constexpr int kShimVersion = 1;
+
+#if defined(_WIN32)
+#define OXBOW_SHIM_EXPORT __declspec(dllexport)
+#else
+#define OXBOW_SHIM_EXPORT __attribute__((visibility("default")))
+#endif
+#if defined(__clang__) || defined(__GNUC__)
+// 被剥掉就是探针永远为假、副本接管、宿主静默退出
+#define OXBOW_SHIM_KEEP __attribute__((used))
+#else
+#define OXBOW_SHIM_KEEP
+#endif
+
+extern "C" OXBOW_SHIM_EXPORT OXBOW_SHIM_KEEP int oxbow_shim_version(void) { return kShimVersion; }
+
+// —— 模块加载与符号查找的平台收口 ——
+
+#if defined(_WIN32)
+using LibHandle = HMODULE;
+static LibHandle loadModule(const wchar_t *name) { return LoadLibraryExW(name, nullptr, 0); }
+static void *lookupSymbol(LibHandle lib, const char *name) {
+    return reinterpret_cast<void *>(GetProcAddress(lib, name));
+}
+#else
+using LibHandle = void *;
+static LibHandle loadModule(const char *name, int flags) { return dlopen(name, flags); }
+static void *lookupSymbol(LibHandle lib, const char *name) { return dlsym(lib, name); }
+#endif
+
+// 核心必需而 shim 不用的名字：加载核心前先查，缺席即指名报错；其余名字缺席落 null 槽，
+// 由核心入口校验
+constexpr const char *const kCoreRequiredMpvSymbols[] = {
+    "mpv_set_property",          "mpv_observe_property", "mpv_wait_event",
+    "mpv_render_context_create", "mpv_stream_cb_add_ro",
+};
+
+// —— 自身路径 ——
+
+static std::filesystem::path exePath() {
+#if defined(_WIN32)
+    std::wstring buf(MAX_PATH, L'\0');
+    DWORD len = 0;
+    while ((len = GetModuleFileNameW(nullptr, buf.data(), static_cast<DWORD>(buf.size()))) ==
+           buf.size())
+        buf.resize(buf.size() * 2);
+    buf.resize(len);
+    return std::filesystem::path(std::move(buf));
+#elif defined(__APPLE__)
+    uint32_t size = 0;
+    if (_NSGetExecutablePath(nullptr, &size) != 0) {
+        std::vector<char> buf(size);
+        if (_NSGetExecutablePath(buf.data(), &size) == 0)
+            return std::filesystem::path(buf.data());
+    }
+    return {};
+#else
+    char buf[4096];
+    const ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+    if (n <= 0)
+        return {};
+    buf[n] = '\0';
+    return std::filesystem::path(buf);
+#endif
+}
+
+static std::filesystem::path exeDir() {
+    const std::filesystem::path p = exePath();
+    return p.empty() ? std::filesystem::path() : p.parent_path();
+}
+
+// —— 编码收口：mpv 选项值与路径串一律 UTF-8 ——
+
+#if defined(_WIN32)
+static std::string utf8(const wchar_t *w, int len = -1) {
+    if (!w || (len == -1 && *w == L'\0'))
+        return {};
+    const int n =
+        WideCharToMultiByte(CP_UTF8, 0, w, len == -1 ? -1 : len, nullptr, 0, nullptr, nullptr);
+    std::string out(n > 0 ? n : 0, '\0');
+    if (n > 0)
+        WideCharToMultiByte(CP_UTF8, 0, w, len == -1 ? -1 : len, out.data(), n, nullptr, nullptr);
+    return out;
+}
+static std::string utf8(const std::filesystem::path &p) {
+    return utf8(p.native().c_str(), static_cast<int>(p.native().size()));
+}
+static std::wstring wide(const std::string &s) {
+    const int n =
+        MultiByteToWideChar(CP_UTF8, 0, s.c_str(), static_cast<int>(s.size()), nullptr, 0);
+    std::wstring out(n > 0 ? n : 0, L'\0');
+    if (n > 0)
+        MultiByteToWideChar(CP_UTF8, 0, s.c_str(), static_cast<int>(s.size()), out.data(), n);
+    return out;
+}
+#else
+static std::string utf8(const std::filesystem::path &p) {
+    return p.string(); // POSIX 路径原生即 UTF-8 口径
+}
+#endif
+
+// —— 错误出口 ——
+
+static int fail(const std::string &message) {
+    std::fprintf(stderr, "[oxbow] error: %s\n", message.c_str());
+#if defined(_WIN32)
+    MessageBoxW(nullptr, wide(message).c_str(), L"oxbow", MB_OK | MB_ICONERROR);
+#endif
+    return 1;
+}
+
+// —— 配置目录：exe 同级 portable_config 优先，否则平台用户配置目录 ——
+
+static std::filesystem::path defaultConfigDir() {
+    // 自身目录取不到时不做 portable 探测：空目录拼出来是相对路径，会按 CWD 找到不该找的目录
+    const std::filesystem::path exe = exeDir();
+    if (!exe.empty()) {
+        const std::filesystem::path portable = exe / "portable_config";
+        if (std::filesystem::is_directory(portable))
+            return portable;
+    }
+#if defined(_WIN32)
+    PWSTR roaming = nullptr;
+    if (FAILED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &roaming)))
+        return {};
+    std::filesystem::path dir = std::filesystem::path(roaming) / L"oxbow";
+    CoTaskMemFree(roaming);
+    return dir;
+#else
+    const char *xdg = std::getenv("XDG_CONFIG_HOME");
+    if (xdg && *xdg)
+        return std::filesystem::path(xdg) / "oxbow";
+    const char *home = std::getenv("HOME");
+    if (!home || !*home)
+        return {};
+    return std::filesystem::path(home) / ".config" / "oxbow";
+#endif
+}
+
+// —— 命令行：选项串交 ShimOptions，其余参数原样当文件转给核心 ——
+
+struct LaunchArgs {
+    std::vector<std::pair<std::string, std::string>> options;
+    std::vector<std::string> files;
+};
+
+static LaunchArgs collectArgs(const std::vector<std::string> &rawArgs) {
+    LaunchArgs out;
+    std::vector<std::string> optionStrings;
+    for (const std::string &a : rawArgs) {
+        if (a.rfind("--", 0) == 0) {
+            optionStrings.push_back(a);
+            continue;
+        }
+        // 不判存在性：打不打得开由核心处理，宿主只负责转交
+        out.files.push_back(a);
+    }
+    out.options = Shim::parseOptions(optionStrings);
+    return out;
+}
+
+// —— 主流程 ——
+
+static int runHost(const std::vector<std::string> &rawArgs) {
+#if defined(_WIN32)
+    // 与加载壳同款：Qt 插件目录与运行库同位时指给 Qt（静态形态无运行库，不设）
+#if !defined(OXBOW_STATIC)
+    const std::wstring dir = exeDir().wstring();
+    SetEnvironmentVariableW(L"QT_PLUGIN_PATH", dir.c_str());
+    SetEnvironmentVariableW(L"QT_QPA_PLATFORM_PLUGIN_PATH", (dir + L"\\platforms").c_str());
+#endif
+#endif
+
+    // POSIX 用 RTLD_GLOBAL 让后装核心的未定义 mpv_* 借 libmpv 解析
+#if defined(_WIN32)
+    const LibHandle libmpv = loadModule(L"libmpv-2.dll");
+#elif defined(__APPLE__)
+    LibHandle libmpv = loadModule("libmpv.dylib", RTLD_GLOBAL);
+    if (!libmpv)
+        libmpv = loadModule("libmpv.2.dylib", RTLD_GLOBAL); // brew 两种布局的第二候选
+#else
+    const LibHandle libmpv = loadModule("libmpv.so.2", RTLD_GLOBAL);
+#endif
+    if (!libmpv)
+        return fail("libmpv not found (libmpv-2.dll / libmpv.so.2 / libmpv.dylib)");
+
+    // shim 用的与核心必需的名字一趟查完，缺任一即指名报错
+    std::string missingSymbol;
+    const auto require = [&libmpv, &missingSymbol](const char *name) {
+        void *fn = lookupSymbol(libmpv, name);
+        if (!fn && missingSymbol.empty())
+            missingSymbol = name;
+        return fn;
+    };
+    const auto mpvCreate = reinterpret_cast<MpvCreateFn>(require("mpv_create"));
+    const auto mpvInit = reinterpret_cast<MpvInitFn>(require("mpv_initialize"));
+    const auto mpvSetOption =
+        reinterpret_cast<MpvSetOptionStringFn>(require("mpv_set_option_string"));
+    const auto mpvSetProperty =
+        reinterpret_cast<MpvSetPropertyStringFn>(require("mpv_set_property_string"));
+    const auto mpvGetProperty = reinterpret_cast<MpvGetPropertyFn>(require("mpv_get_property"));
+    const auto mpvCommand = reinterpret_cast<MpvCommandFn>(require("mpv_command"));
+    const auto mpvTerminate = reinterpret_cast<MpvTerminateFn>(require("mpv_terminate_destroy"));
+    const auto mpvCreateClient = reinterpret_cast<MpvCreateClientFn>(require("mpv_create_client"));
+    const auto mpvClientName = reinterpret_cast<MpvClientNameFn>(require("mpv_client_name"));
+    const auto mpvDestroy = reinterpret_cast<MpvDestroyFn>(require("mpv_destroy"));
+    for (const char *name : kCoreRequiredMpvSymbols)
+        require(name);
+    if (!missingSymbol.empty())
+        return fail("libmpv is missing required symbol: " + missingSymbol);
+
+    // 核心必须晚于 libmpv 进入全局作用域；RTLD_NOW 让拼错的 mpv_* 在加载期即暴露
+#if defined(_WIN32)
+    const LibHandle core = loadModule(L"oxbowcore.dll");
+#else
+    const LibHandle core = loadModule("oxbowcore.so", RTLD_NOW | RTLD_LOCAL);
+#endif
+    if (!core)
+        return fail("oxbowcore not found (oxbowcore.dll / oxbowcore.so)");
+
+    const auto entry = reinterpret_cast<EntryFn>(lookupSymbol(core, "oxbow_entry"));
+    if (!entry)
+        return fail("oxbowcore does not export oxbow_entry");
+
+#if defined(_WIN32)
+    // Windows 专属：按名字清单把 libmpv 的函数地址写进核心 pfn_* 槽；缺席留空，
+    // 必需性由核心入口校验
+    for (const char *name : kMpvSymNames) {
+        void *fn = lookupSymbol(libmpv, name);
+        const std::string slotName = std::string("pfn_") + name;
+        void **slot = reinterpret_cast<void **>(lookupSymbol(core, slotName.c_str()));
+        if (slot && fn)
+            memcpy(slot, &fn, sizeof fn);
+    }
+#endif
+
+    // 选项只能在 init 之前设到主 handle 上；脚本接口按名字寻址，核心随后换到命名 client
+    mpv_handle *handle = mpvCreate();
+    if (!handle)
+        return fail("mpv_create failed");
+
+    // 可被用户配置覆盖的缺省；config-dir 隔离 CLI mpv 的配置目录
+    const std::filesystem::path configDir = defaultConfigDir();
+    if (configDir.empty()) {
+        mpvTerminate(handle);
+        return fail("cannot determine config directory (no APPDATA / XDG_CONFIG_HOME / HOME)");
+    }
+    std::error_code fsEc;
+    std::filesystem::create_directories(configDir, fsEc); // 已存在时静默成功
+    mpvSetOption(handle, "config", "yes");
+    mpvSetOption(handle, "config-dir", utf8(configDir).c_str());
+    // 运行档不在 init 前设：pseudo-gui 会带入 builtin-pseudo-gui 钉上 force-window=yes，
+    // 而 libmpv 没有脚本启动门控，核心线程会抢在 wid 之前建顶层窗
+    mpvSetOption(handle, "input-default-bindings", "yes");
+    // [libmpv] 档设 osc=no，而停止态的空闲画面（logo + 拖放提示，N103）由内置 osc 画；
+    // 与 CLI 档行为对齐，宿主显式打开
+    mpvSetOption(handle, "osc", "yes");
+    mpvSetOption(handle, "load-console", "yes");
+    mpvSetOption(handle, "load-context-menu", "yes");
+
+    // 前段尽力下发，结果不看——属性型的名字留给后段；配置在 init 内最晚读入
+    const LaunchArgs args = collectArgs(rawArgs);
+    bool opModeFromArgv = false; // 用户显式给了运行档就不再声明缺省，别盖掉他的选择
+    for (const auto &[name, value] : args.options) {
+        if (name == "player-operation-mode")
+            opModeFromArgv = true;
+        // 宿主接管的渲染面两项与列表操作不在前段下发
+        if (Shim::hostOwnsOption(name))
+            continue;
+        if (Shim::isListOp(name))
+            continue;
+        mpvSetOption(handle, name.c_str(), value.c_str());
+    }
+
+    // 脚本扫描在此发生：装了插件副本时它先执行、探针让位
+    if (mpvInit(handle) != 0) {
+        mpvTerminate(handle);
+        return fail("mpv_initialize failed");
+    }
+
+    // 脚本接口按 client 名寻址：核心要有一个恰好叫 oxbow 的 client。名字被占（同名的
+    // scripts 脚本先加载过）时留在主 handle 上，界面照常，只是脚本接口失效——由核心提示
+    mpv_handle *coreClient = mpvCreateClient(handle, "oxbow");
+    if (coreClient && std::strcmp(mpvClientName(coreClient), "oxbow") == 0) {
+        // 主 handle 留着不读事件会被广播事件噎住，此后全走命名 client
+        mpvDestroy(handle);
+        handle = coreClient;
+    } else if (coreClient) {
+        mpvDestroy(coreClient); // 名字已被取走时 mpv 只加后缀、不报错
+    }
+
+    // 只按属性声明：profile 只在 init 内消费，命令行显式给了就不覆盖
+    if (!opModeFromArgv)
+        mpvSetProperty(handle, "options/player-operation-mode", "pseudo-gui");
+
+    // 配置里的 force-window 压回 no：只该由核心在 attach 之后设。放在 wid 之前——
+    // wid 写入带 UPDATE_VO，此刻不能已有 VO
+    mpvSetProperty(handle, "force-window", "no");
+
+    // 配置里的 wid 置回 -1（mpv 的缺省，即无外部窗口）：读回 -1 才算没设过；0 在
+    // Windows 会嵌桌面、在 X11 会挂根窗，同样要清
+    int64_t wid = -1;
+    if (mpvGetProperty(handle, "wid", MPV_FORMAT_INT64, &wid) >= 0 && wid >= 0)
+        mpvSetProperty(handle, "wid", "-1");
+
+    // 后段重放：列表操作走 change-list，其余按属性设置
+    for (const auto &[name, value] : args.options) {
+        if (Shim::hostOwnsOption(name))
+            continue; // 前段已处理
+        if (Shim::isPreInitOnly(name))
+            continue;
+        std::string base, mode;
+        if (Shim::splitListOp(name, base, mode)) {
+            const char *opValue = std::strcmp(mode.c_str(), "clr") == 0 ? "" : value.c_str();
+            const char *cmd[] = {"change-list", base.c_str(), mode.c_str(), opValue, nullptr};
+            mpvCommand(handle, cmd);
+            continue;
+        }
+        mpvSetProperty(handle, name.c_str(), value.c_str());
+    }
+
+    std::vector<const char *> filePtrs;
+    filePtrs.reserve(args.files.size());
+    for (const std::string &file : args.files)
+        filePtrs.push_back(file.c_str());
+
+    // 返回后无论结果都收尾，退出码照抄
+    const int rc = entry(handle, static_cast<int>(filePtrs.size()), filePtrs.data());
+    mpvTerminate(handle);
+    return rc;
+}
+
+#if defined(_WIN32)
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+    int argc = 0;
+    LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    std::vector<std::string> args;
+    if (argv) {
+        for (int i = 1; i < argc; ++i)
+            args.emplace_back(utf8(argv[i]));
+        LocalFree(argv);
+    }
+    return runHost(args);
+}
+#else
+int main(int argc, char **argv) {
+    std::vector<std::string> args;
+    for (int i = 1; i < argc; ++i)
+        args.emplace_back(argv[i]);
+    return runHost(args);
+}
+#endif

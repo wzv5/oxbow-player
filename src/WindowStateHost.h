@@ -25,6 +25,8 @@ class WindowStateHost {
     virtual WindowPlacement placement() const = 0;
     virtual double videoRatio() const = 0;
     virtual void toggleMaximizeRestore() = 0;
+    // 原生全屏按钮的请求入口（N139：mac 后端须对齐产品形态）
+    virtual void requestAlternatePlacement(WindowPlacement target) = 0;
 
     // 既有读点的便利读法
     bool fullscreen() const { return placement() == WindowPlacement::Fullscreen; }

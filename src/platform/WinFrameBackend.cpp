@@ -557,12 +557,13 @@ void WinFrameBackend::beginSystemMove(const QPoint &) {
         w->startSystemMove();
 }
 
-void WinFrameBackend::beginSystemResize(Qt::Edges edges, const QPoint &) {
+bool WinFrameBackend::beginSystemResize(Qt::Edges edges, const QPoint &) {
     // 最大化态不接缩放
     if (m_host->placement() == WindowPlacement::Maximized)
-        return;
+        return true;
     if (auto *w = m_window->windowHandle())
         w->startSystemResize(edges);
+    return true;
 }
 
 // 全程同步落定：一次调用跑完全序列。顺序是壳 / 状态先行、几何随后

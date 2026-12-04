@@ -48,8 +48,16 @@ class FrameBackend {
     virtual void detach() {}
 
     virtual bool nativeGestures() const { return false; }
+    // 当前形态的装饰由系统给时返回 true：主窗据此让出自绘标题带、边环与热区。
+    // mac 只在迷你壳转自绘（N139）
+    virtual bool systemOwnsChrome() const { return false; }
     virtual void beginSystemMove(const QPoint & /*globalPos*/) {}
-    virtual void beginSystemResize(Qt::Edges /*edges*/, const QPoint & /*globalPos*/) {}
+    // 返回是否受理缩放（受理即进入系统模态循环）；true 含系统明确拒绝的场合——那些
+    // 情形没有替代通道，自驱动环路只会违约束或空转。false 表示本平台无此原语
+    // （N139：mac 迷你缩放，Cocoa 无 startSystemResize）
+    virtual bool beginSystemResize(Qt::Edges /*edges*/, const QPoint & /*globalPos*/) {
+        return false;
+    }
 
     // ---- 计划推进 ----
     // 判断 plan 当前阶段是否已落定（由 resizeEvent / moveEvent / 状态回灌驱动），
@@ -61,6 +69,9 @@ class FrameBackend {
     // 执行一步并报告下一步（Done = 计划完成）。同步落定平台可一次跑完全序列，
     // 异步平台不得同帧写几何
     virtual PlanStep advancePlacement(PlacementPlan & /*plan*/) { return PlanStep::Done; }
+    // Qt 侧窗口态同步会按窗口标志把平台壳覆盖回默认形态，壳切换须在其后再落一次；
+    // 默认无壳
+    virtual void refreshPlacementShell() {}
 
     // ---- 小窗保比三挂钩（默认空转；调用点无平台名判断）----
     // 自发 configure 提案 → 保比目标（基准记未经修正的提案）

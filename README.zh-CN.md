@@ -207,7 +207,9 @@ cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
 
-无需 `Qt6_ROOT` 与 `LIBSODIUM_ROOT`——`find_package` 会命中系统 Qt，加密侧由系统 libsodium（经 pkg-config）与 OpenSSL 覆盖。产物为单个 `build/main.so`，拷至 `~/.config/mpv/scripts/oxbow/main.so` 即可（见[安装](#安装)）。
+无需 `Qt6_ROOT` 与 `LIBSODIUM_ROOT`——`find_package` 会命中系统 Qt，加密侧由系统 libsodium（经 pkg-config）与 OpenSSL 覆盖。
+
+插件产物是 `build/oxbowcore.so`，安装时须改名：`cp build/oxbowcore.so ~/.config/mpv/scripts/oxbow/main.so`（见[安装](#安装)）。
 
 版本号只定义在 `CMakeLists.txt` 顶部的 `project(oxbow-player VERSION …)`。每次发布前手工递增并重新 configure，插件内嵌的版本（关于对话框 / 启动诊断行）才与发布一致。commit hash 与构建时刻每次构建自动重算，无需干预。
 

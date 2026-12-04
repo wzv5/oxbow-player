@@ -101,6 +101,58 @@ if(WIN32)
 endif()
 
 # ---------------------------------------------------------------------------
+# 独立宿主 oxbow（N139）：三平台都编，不链 Qt 与 libmpv（mpv 调用走动态查址）。
+# Windows 为 GUI 子系统 + wmain；选项策略与平台侧入口分两个单元
+# ---------------------------------------------------------------------------
+find_package(Threads REQUIRED)
+add_executable(oxbow
+    src/shim/host_main.cpp
+    src/shim/ShimOptions.cpp
+    src/shim/ShimOptions.h)
+target_link_libraries(oxbow PRIVATE Threads::Threads)
+target_include_directories(oxbow PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+if(WIN32)
+    set_target_properties(oxbow PROPERTIES WIN32_EXECUTABLE TRUE)
+    set(_oxbow_manifest "${CMAKE_CURRENT_SOURCE_DIR}/src/shim/oxbow.exe.manifest")
+    set_property(TARGET oxbow APPEND PROPERTY LINK_DEPENDS "${_oxbow_manifest}")
+    if(MSVC)
+        target_link_options(oxbow PRIVATE /manifest:embed
+            "/manifestinput:${_oxbow_manifest}")
+    else()
+        target_link_options(oxbow PRIVATE "-Wl,/manifest:embed"
+            "-Wl,/manifestinput:${_oxbow_manifest}")
+    endif()
+endif()
+if(MSVC)
+    target_compile_options(oxbow PRIVATE /utf-8)
+endif()
+if(OXBOW_STATIC)
+    target_compile_definitions(oxbow PRIVATE OXBOW_STATIC)
+endif()
+if(OXBOW_PLATFORM STREQUAL "mac")
+    # N139：宿主 rpath 解析同位核心与 libmpv 前缀；-export_dynamic 只在 LTO 下保活探针符号
+    set_target_properties(oxbow PROPERTIES
+        BUILD_RPATH "@executable_path;/opt/local/lib;/opt/homebrew/lib;/usr/local/lib"
+        INSTALL_RPATH "@executable_path;/opt/local/lib;/opt/homebrew/lib;/usr/local/lib"
+        MACOSX_BUNDLE TRUE
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/cmake/OxbowInfo.plist.in"
+        MACOSX_BUNDLE_BUNDLE_NAME "Oxbow"
+        MACOSX_BUNDLE_GUI_IDENTIFIER "io.github.wzv5.oxbow-player"
+        # 信息清单里 CFBundleVersion / CFBundleGetInfoString 取这两个属性，不给值即展开成
+        # 空串（Launch Services 对空版本号会挑刺），版本一律跟 project()
+        MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_INFO_STRING "Oxbow ${PROJECT_VERSION}"
+        MACOSX_BUNDLE_EXECUTABLE_NAME "oxbow")
+    target_link_options(oxbow PRIVATE "-Wl,-export_dynamic")
+elseif(OXBOW_PLATFORM STREQUAL "linux")
+    # Linux 宿主与核心同位即可运行；探针符号单点导出，不用 -rdynamic
+    set_target_properties(oxbow PROPERTIES
+        BUILD_RPATH "\$ORIGIN"
+        INSTALL_RPATH "\$ORIGIN")
+    target_link_options(oxbow PRIVATE "-Wl,--export-dynamic-symbol=oxbow_shim_version")
+endif()
+
+# ---------------------------------------------------------------------------
 # 插件核心 oxbowcore
 # ---------------------------------------------------------------------------
 add_library(oxbowcore MODULE
@@ -332,17 +384,23 @@ if(WIN32)
     file(GLOB _mpv_headers CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/mpv/*.h")
     add_custom_command(
         OUTPUT "${OXBOW_GENERATED_DIR}/mpv_cplugin_syms.h"
+               "${OXBOW_GENERATED_DIR}/mpv_sym_names.h"
         COMMAND ${CMAKE_COMMAND}
             -DMPV_HEADER_DIR=${CMAKE_CURRENT_SOURCE_DIR}/mpv
             -DMPV_SYM_LIST_OUTPUT=${OXBOW_GENERATED_DIR}/mpv_cplugin_syms.h
+            -DMPV_SYM_NAMES_OUTPUT=${OXBOW_GENERATED_DIR}/mpv_sym_names.h
             -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/GenMpvSymList.cmake
         DEPENDS ${_mpv_headers} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/GenMpvSymList.cmake
         COMMENT "Scan mpv headers and generate cplugin symbol forwarding table"
         VERBATIM)
-    add_custom_target(oxbow_mpv_syms DEPENDS "${OXBOW_GENERATED_DIR}/mpv_cplugin_syms.h")
+    add_custom_target(oxbow_mpv_syms DEPENDS "${OXBOW_GENERATED_DIR}/mpv_cplugin_syms.h"
+                                            "${OXBOW_GENERATED_DIR}/mpv_sym_names.h")
     add_dependencies(oxbow_loader oxbow_mpv_syms)
     target_include_directories(oxbow_loader PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
                                                     "${OXBOW_GENERATED_DIR}")
+    # N139：shim 的填槽名字清单同名生成、同目录落位
+    add_dependencies(oxbow oxbow_mpv_syms)
+    target_include_directories(oxbow PRIVATE "${OXBOW_GENERATED_DIR}")
 endif()
 
 # 不链接 libmpv，符号由 mpv 在加载时解析。不要定义 MPV_ENABLE_DEPRECATED=0：内置 client.h
@@ -449,20 +507,29 @@ if(OXBOW_WINTRACE)
 endif()
 
 target_precompile_headers(oxbowcore PRIVATE src/pch.h)
-# 产物名分平台：Windows / macOS 为 oxbowcore，Linux 为 main（mpv 按目录名加载）；PREFIX ""
-# 在 UNIX 下同时去掉 lib 前缀
-set_target_properties(oxbowcore PROPERTIES PREFIX "")
-if(OXBOW_PLATFORM STREQUAL "linux")
-    set_target_properties(oxbowcore PROPERTIES OUTPUT_NAME "main")
-else()
-    set_target_properties(oxbowcore PROPERTIES OUTPUT_NAME "oxbowcore")
-endif()
-# macOS 的 MODULE 默认 -undefined error，而核心仍按未定义符号引用 mpv_*；临时放开，
-# 符号表三平台化（MPV_CPLUGIN_DYNAMIC_SYM）之后必须撤掉
+# 产物名三平台统一为 oxbowcore（N139）；PREFIX "" 去掉 lib 前缀。插件形态的部署名
+# main.<ext> 由安装 / 打包阶段改名，不设平台专属 OUTPUT_NAME
+set_target_properties(oxbowcore PROPERTIES PREFIX "" OUTPUT_NAME "oxbowcore")
+# macOS 的 MODULE 默认 -undefined error，核心仍按未定义符号引用 mpv_*，故保留此例外
 if(OXBOW_PLATFORM STREQUAL "mac")
     target_link_options(oxbowcore PRIVATE "-Wl,-undefined,dynamic_lookup")
     # macOS SDK 把 OpenGL 整族标为 deprecated；一次性压掉，不散写 #pragma
     target_compile_definitions(oxbowcore PRIVATE GL_SILENCE_DEPRECATION)
+    # N139：mac 源加入 CocoaFrameBackend 与 MacAppEvents；启用 OBJCXX 并按文件开 ARC
+    enable_language(OBJCXX)
+    # ARC 落在语言级编译选项上：PCH 按目标选项生成，按文件给会让
+    # cmake_pch.objcxx.hxx.pch 与带 -fobjc-arc 的 .mm 的 ARC 状态不一致而拒绝复用
+    target_compile_options(oxbowcore PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
+    target_sources(oxbowcore PRIVATE
+        src/platform/CocoaFrameBackend.mm
+        src/platform/CocoaFrameBackend.h
+        src/platform/MacAppEvents.cpp
+        src/platform/MacAppEvents.h
+    )
+    find_library(OXBOW_APPKIT_FRAMEWORK AppKit REQUIRED)
+    find_library(OXBOW_FOUNDATION_FRAMEWORK Foundation REQUIRED)
+    target_link_libraries(oxbowcore PRIVATE "${OXBOW_APPKIT_FRAMEWORK}"
+                                            "${OXBOW_FOUNDATION_FRAMEWORK}")
 endif()
 
 # 图标字体内嵌为资源，静态构建下随二进制走，无外部文件部署
@@ -517,6 +584,16 @@ set(MEDIAINFO_DLL "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/mediainfo/MediaInfo.dl
 if(WIN32 AND MPV_BIN_DIR AND EXISTS "${MEDIAINFO_DLL}")
     add_custom_command(TARGET oxbowcore POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${MEDIAINFO_DLL}" "${OXBOW_SCRIPT_DIR}/MediaInfo.dll")
+endif()
+
+# N139：核心与宿主同位 Contents/MacOS；拷贝挂成 ALL，增量只编核心时也能更新 bundle
+if(OXBOW_PLATFORM STREQUAL "mac")
+    add_custom_target(oxbow_bundle_core ALL
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:oxbowcore>
+                $<TARGET_FILE_DIR:oxbow>
+        DEPENDS oxbowcore
+        COMMENT "Copying oxbowcore into oxbow.app")
+    add_dependencies(oxbow_bundle_core oxbow)
 endif()
 
 # ---------------------------------------------------------------------------
@@ -630,6 +707,8 @@ if(OXBOW_BUILD_TESTS)
         src/ai/AiSubtitleCatalog.h
         src/ai/SrtAssembler.cpp
         src/ai/SrtAssembler.h
+        src/shim/ShimOptions.cpp
+        src/shim/ShimOptions.h
         src/WindowStateHost.h
         src/ui/WindowPlacementState.h
         src/ui/MiniAspectTracker.h
@@ -724,6 +803,7 @@ if(OXBOW_BUILD_TESTS)
     oxbow_add_test(SrtAssembler)
     oxbow_add_test(WindowPlacementState)
     oxbow_add_test(MiniAspectTracker)
+    oxbow_add_test(ShimOptions)
     # crypt 两套件与特性同进退；FileByteStream 是通用传输，不受门禁影响
     if(OXBOW_WITH_RCLONE_CRYPT)
         oxbow_add_test(RcloneCrypt)
