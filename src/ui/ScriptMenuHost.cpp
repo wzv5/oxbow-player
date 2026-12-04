@@ -143,9 +143,8 @@ void ScriptMenuHost::buildMenu(const ScriptMenuSpec::Menu &menu, const QString &
     m_closedSent = false;
     QMenu *root = new QMenu(m_window); // 父指针显式挂主窗，不从子件的 window() 现取
     buildNodes(root, menu.items);
-    // 弹出前按 N119 既有口径清焦；点视频区关菜单的那一下不重放成暂停
-    if (QWidget *fw = QApplication::focusWidget())
-        fw->clearFocus();
+    // 弹出前把焦点归回基线；点视频区关菜单的那一下不重放成暂停
+    m_window->resetFocusBaseline();
     m_menu = root;
     connect(root, &QMenu::aboutToHide, this, &ScriptMenuHost::onRootAboutToHide);
     root->setNoReplayFor(m_video);

@@ -395,9 +395,8 @@ void WindowTitleBar::paintEvent(QPaintEvent *) {
 void WindowTitleBar::mousePressEvent(QMouseEvent *event) {
     if (event->button() != Qt::LeftButton)
         return QWidget::mousePressEvent(event);
-    // 同视频区 N117 口径：按下即清焦点（方向键回到全局音量模式）
-    if (auto *fw = QApplication::focusWidget())
-        fw->clearFocus();
+    // 与视频区同口径：按下即把焦点归回基线（方向键回全局音量）
+    emit focusResetRequested();
     // 宿主图标：按下即弹系统菜单（Windows 标题栏惯例），不参与拖动
     if (m_mode == Mode::Normal && iconRect().contains(event->position().toPoint())) {
         event->accept();

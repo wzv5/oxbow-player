@@ -51,6 +51,8 @@ class WindowTitleBar : public QWidget {
     void maximizeRestoreRequested();
     void closeRequested();
     void menuRequested(const QPoint &globalPos);
+    // 按下标题栏即请主窗复位焦点基线；不开反向依赖，由主窗同步直连
+    void focusResetRequested();
     // 标题区拖动三拍：移动超 startDragDistance 首发按下点，随后逐条上报移动，
     // 释放收口。组件不自判原生 / 自驱动，统一交主窗 dispatchGesture（2.7）；
     // 原生路径下循环接管指针后组件不再有事件，多余信号由主窗按环路活性吸收

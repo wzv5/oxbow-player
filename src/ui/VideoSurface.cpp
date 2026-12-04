@@ -13,7 +13,9 @@ VideoSurface::VideoSurface(QWidget *parent) : QWidget(parent) {
     pal.setColor(QPalette::Window, Qt::black);
     setPalette(pal);
     setAcceptDrops(true);
-    setFocusPolicy(Qt::TabFocus);
+    // 焦点基线落本控件。ClickFocus 让 Qt 在投递按下事件前按策略置焦，不依赖过滤器
+    // 与自清的先后；不含 StrongFocus，Tab 链候选集不变
+    setFocusPolicy(Qt::FocusPolicy(Qt::TabFocus | Qt::ClickFocus));
 }
 
 // N156：原生支的指针源 QWindow 装上后终身有效

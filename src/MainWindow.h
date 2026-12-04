@@ -97,6 +97,9 @@ class MainWindow : public QMainWindow, public WindowStateHost {
 
     // N174：就绪公告出口
     void announceScriptReady();
+    // 焦点基线出口：让位期清焦，其余时候落视频区。复位一律经此——清空的 focus_child
+    // 会让窗口激活的兜底回落到 Tab 链首
+    void resetFocusBaseline();
     // "打开文件"的尾部四步收口：整表替换默认列表并从头开播，与视频区拖放共用。
     // 集合为空即一步都不进——四步里切 tab 的两步排在 onPlayRequested 之前，不先判空
     // 会"什么都没播"却把前台 tab 切走。N139：外部打开请求（mac 的 Finder 双击 /
@@ -118,7 +121,7 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     // N90：ShortcutOverride 否决的控件链侧兜底（常态由 eventFilter 的窗口层先收下，
     // 本覆写只补过滤器随窗口重建而缺位的瞬间）
     bool event(QEvent *event) override;
-    // N5：空白区域点击清焦（未被交互控件消费的按下事件冒泡至此）
+    // 空白区域点击的焦点兜底（未被交互控件消费的按下事件才冒泡至此）
     void mousePressEvent(QMouseEvent *event) override;
     // N87：插件未认领按键的兜底出口（翻译得出 mpv 键名即异步注入 keypress）
     void keyPressEvent(QKeyEvent *event) override;
@@ -145,8 +148,8 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     void ensureMpvBindingDialog(); // N89：mpv 键位编辑对话框（非模态、按需创建）
     void customizeTools();         // N134
     void applyShortcutsLive();     // N86：落盘成功后的即时生效（从 ini 重载键位）
-    // N90：console 开关驱动的键盘让位。开：一次性焦点收口到主窗并装窗口级过滤器；
-    // 关：拆过滤器即完。键位表全程不动，让位期内键盘归属由焦点位置决定
+    // console 开关驱动的键盘让位。开：清空焦点并装窗口级过滤器；关：拆过滤器、
+    // 把焦点基线还给视频区。键位表全程不动，让位期内键盘归属由焦点位置决定
     void onConsoleOpenChanged(bool open);
     void copyScreenshotToClipboard(); // N78：截图 → 剪贴板（Ctrl+C 与文件菜单共用）
     void saveScreenshotToFile();      // N78：截图另存为（Ctrl+E 与文件菜单共用）
@@ -262,7 +265,7 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     // 条目与其子菜单、空子菜单摘除、分隔线走 appendMenuSeparator；命令条目经
     // runToolCommand 执行
     void buildMpvMenuItems(QMenu &menu, const QList<MpvController::MenuDataItem> &items);
-    // N119：视频区右键菜单入口，弹出前按 N5 清焦
+    // 视频区右键菜单入口，弹出前把焦点归回基线
     void showVideoContextMenu(const QPoint &globalPos);
     QWidget *createLeftArea();
     // A15：无状态按钮统一接线——事件来源走 action trigger，启停跟随 action enabled

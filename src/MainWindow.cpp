@@ -788,8 +788,7 @@ MainWindow::MainWindow(MpvController *controller, AppearanceManager *appearance,
     connect(m_titleBar, &WindowTitleBar::menuRequested, this, [this](const QPoint &globalPos) {
         // 菜单栏隐藏时的菜单按钮出口：用 MenuSpec 渲染整张菜单（与右键菜单同源），
         // 弹层父指针显式挂主窗而非浮窗（pitfalls：transient parent 链）
-        if (auto *fw = QApplication::focusWidget())
-            fw->clearFocus();
+        resetFocusBaseline();
         QMenu root(this);
         for (const MenuSpec::Group &group : MenuSpec::kGroups)
             renderMenuGroup(*root.addMenu(tr(group.title)), group);
@@ -805,6 +804,9 @@ MainWindow::MainWindow(MpvController *controller, AppearanceManager *appearance,
             [this] { dispatchGesture(GesturePhase::End, GestureKind::Move, {}, {}); });
     connect(m_titleBar, &WindowTitleBar::systemMenuRequested, this,
             [this](const QPoint &globalPos) { m_frameBackend->showSystemMenu(globalPos); });
+    // 同步直连：标题栏不反向依赖主窗
+    connect(m_titleBar, &WindowTitleBar::focusResetRequested, this,
+            &MainWindow::resetFocusBaseline);
 
     // N174：总线与版本宿主，先于任何业务宿主出生
     m_scriptBus = new ScriptMessageBus(controller, this);
@@ -1014,11 +1016,7 @@ QWidget *MainWindow::createLeftArea() {
                                          m_playlistToggle, m_muteButton};
     for (QAbstractButton *b : noFocusButtons) {
         b->setFocusPolicy(Qt::NoFocus);
-        // 点击控制按钮时把焦点重置到主窗口
-        connect(b, &QAbstractButton::pressed, [] {
-            if (auto *fw = QApplication::focusWidget())
-                fw->clearFocus();
-        });
+        connect(b, &QAbstractButton::pressed, this, &MainWindow::resetFocusBaseline);
     }
 
     // N38：进度条 / 音量条同样不接受焦点——同理把焦点留空，方向键恒为全局音量模式，
@@ -1026,10 +1024,7 @@ QWidget *MainWindow::createLeftArea() {
     QAbstractSlider *noFocusSliders[] = {m_progressSlider, m_volumeSlider};
     for (QAbstractSlider *s : noFocusSliders) {
         s->setFocusPolicy(Qt::NoFocus);
-        connect(s, &QAbstractSlider::sliderPressed, s, [] {
-            if (auto *fw = QApplication::focusWidget())
-                fw->clearFocus();
-        });
+        connect(s, &QAbstractSlider::sliderPressed, this, &MainWindow::resetFocusBaseline);
     }
 
     controlLayout->addWidget(m_playButton);
@@ -1303,9 +1298,8 @@ void MainWindow::connectActions() {
 // N119：菜单栏装配——六个顶级菜单是常驻实例（既有语义与 N85 的过滤都挂在实例上），
 // 只换内容不重建容器；内容挂 aboutToShow，打开时所见即当前状态
 void MainWindow::createMenuBar() {
-    // N85：菜单栏按下清焦的过滤挂载——QMenuBar 自行消费按下事件，主窗
-    // mousePressEvent 的冒泡兜底（N5）够不到它，点击菜单栏焦点会原地留在
-    // 播放列表，方向键回不到全局音量模式。分支语义见 eventFilter。
+    // 菜单栏自行消费按下事件，主窗 mousePressEvent 的冒泡兜底够不到它：不在此复位，
+    // 焦点会原地留在播放列表，方向键回不到全局音量模式。分支语义见 eventFilter。
     // N156：挂显式成员 m_menuBar（容器内），不得再经 QMainWindow::menuBar()
     m_menuBar->installEventFilter(this);
 
@@ -1381,10 +1375,9 @@ void MainWindow::renderMenuItems(QMenu &menu, std::span<const MenuSpec::Item> it
 }
 
 // N119：视频区右键菜单入口——整棵现建、建完即渲染、exec 即毁，动作仍是共享主实例。
-// 弹出前按 N5 清焦；弹层父指针挂 window()（pitfalls：transient parent 链）
+// 弹出前把焦点归回基线；弹层父指针挂 window()（pitfalls：transient parent 链）
 void MainWindow::showVideoContextMenu(const QPoint &globalPos) {
-    if (auto *fw = QApplication::focusWidget())
-        fw->clearFocus();
+    resetFocusBaseline();
     QMenu root(window());
     for (const MenuSpec::Group &group : MenuSpec::kGroups)
         renderMenuGroup(*root.addMenu(tr(group.title)), group);
@@ -2984,6 +2977,9 @@ void MainWindow::showEvent(QShowEvent *event) {
     // 创建后补丁：系统边框 / 菜单位 / APPWINDOW / DWM 圆角；原地改 style 不 withdraw
     m_frameBackend->applyCreationFixups();
     applyStartupGeometry();
+    // 预置焦点基线：未激活窗口只记 focus_child、不发 FocusIn，激活时兑现；隐藏目标
+    // 只被记成 hidden_focus_widget，故必须晚于 show
+    resetFocusBaseline();
 }
 
 // 视频区几何手动同步（N3）：全屏铺满客户区；普通与小窗（N156）同走布局对位，占位符
@@ -3103,7 +3099,7 @@ void MainWindow::restoreOriginalParent(QWidget *what) {
 }
 
 // §三-3：浮窗显隐唯一出口（§三-5 末条：显隐只经此，不在别处直接 setVisible/show）。
-// 播放列表浮窗隐藏前按焦点归还纪律把键盘焦点送回主窗（§二-1），杜绝焦点滞留已隐藏窗口
+// 播放列表浮窗隐藏前把焦点交回基线，杜绝焦点滞留已隐藏窗口
 void MainWindow::setOverlayShown(Overlay which, bool shown) {
     QWidget *overlay = which == Overlay::ControlBar ? m_controlOverlay
                        : which == Overlay::Playlist ? m_playlistOverlay
@@ -3112,7 +3108,7 @@ void MainWindow::setOverlayShown(Overlay which, bool shown) {
         return;
     if (!shown && which == Overlay::Playlist) {
         if (auto *fw = QApplication::focusWidget(); fw && overlay->isAncestorOf(fw)) {
-            setFocus();
+            resetFocusBaseline();
             activateWindow();
         }
     }
@@ -3712,6 +3708,19 @@ void MainWindow::leaveMiniBody() {
     settleLayoutNow(m_playlist);
 }
 
+// 焦点基线出口。让位期必须清空：键盘归属判据与输入法回退都以空焦点为前提。其余时候
+// 把焦点交给视频区——该顶层 focus_child 是激活兜底唯一能兑现的东西
+void MainWindow::resetFocusBaseline() {
+    if (m_inputYielded || !m_videoWidget || !m_videoWidget->isVisible()) {
+        if (auto *fw = QApplication::focusWidget())
+            fw->clearFocus(); // 视频区不可用时退回清焦
+        return;
+    }
+    if (QApplication::focusWidget() == m_videoWidget)
+        return;
+    m_videoWidget->setFocus(Qt::OtherFocusReason);
+}
+
 // 恢复段：回 base 的收口（面板可见性、左栏宽、占位符最小尺寸、导航器与字幕浏览器、
 // 焦点、zoom 回写）；幂等
 void MainWindow::restoreNormalBody() {
@@ -3734,10 +3743,8 @@ void MainWindow::restoreNormalBody() {
         placement() == WindowPlacement::Normal)
         if (const auto &snap = m_placementState.snapshot())
             applyPlaylistGeometry(true, snap->leftPaneWidth);
-    // N117：激活指派晚于显示序列，预置视频区为顶层 focus_child 抢在指派前，
-    // FocusIn 处自清归 null。让位期跳过，维持 N90 的 null 基线（N95 组字不受扰）
-    if (!m_inputYielded)
-        m_videoWidget->setFocus(Qt::OtherFocusReason);
+    // 激活指派晚于显示序列，预置基线抢在指派前
+    resetFocusBaseline();
     requestVideoGeometrySync();
 }
 
@@ -3907,7 +3914,7 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
     // 平台的 ShortcutOverride 征询（接受即跳过匹配、键照常按普通键投递）——实测两平台这条
     // 征询都走到本过滤器，故外层一并收下并 return true；KeyPress 截断分支承接被否决后投递
     // 的键与匹配幸存键（Tab 仍须拦在焦点导航之前）。焦点落在子控件时两分支都放行，键盘归属
-    // 交回插件快捷键与控件的常规派发——预期行为，复位手段是任一路清焦（N5 / N85 等）
+    // 交回插件快捷键与控件的常规派发——预期行为，复位手段是任一焦点基线调用
     if (watched == windowHandle()) {
         if (yieldOwnsKeyboard()) {
             if (event->type() == QEvent::ShortcutOverride) {
@@ -3925,16 +3932,13 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
         return false;
     }
 
-    // N85：菜单栏按下清焦——左键按下即对焦点控件清焦（方向键回到全局音量模式），
-    // 但恒返回 false 不吞事件，菜单照常打开。右键豁免（与视频区分支一致）。
-    // 弹层是独立 popup 窗口不参与主窗焦点链，清焦时机在按下瞬间即已足够
+    // 菜单栏按下即把焦点归回基线（方向键回全局音量），但不吞事件，菜单照常打开；
+    // 弹层是独立 popup，不进主窗焦点链，按下瞬间复位即可
     if (watched == m_menuBar) {
         if (event->type() == QEvent::MouseButtonPress) {
             auto *me = static_cast<QMouseEvent *>(event);
-            if (me->button() == Qt::LeftButton) {
-                if (auto *fw = QApplication::focusWidget())
-                    fw->clearFocus();
-            }
+            if (me->button() == Qt::LeftButton)
+                resetFocusBaseline();
         }
         return false;
     }
@@ -4003,7 +4007,7 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
                              : -m_volumeWheelStep);
             return true;
         case QEvent::ContextMenu: {
-            // N119：右键抬起时由平台层投递本事件，不必自判左右键；清焦与弹层收口在
+            // N119：右键抬起时由平台层投递本事件，不必自判左右键；焦点复位与弹层收口在
             // showVideoContextMenu。键盘唤出不在本方案（非目标），命中即放行
             auto *ce = static_cast<QContextMenuEvent *>(event);
             if (ce->reason() == QContextMenuEvent::Keyboard)
@@ -4019,9 +4023,8 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
             // N157：门控判在前（全按钮转发，表外按钮由取名落空跳过）
             if (mouseForwardingActive()) {
                 const auto *me = static_cast<const QMouseEvent *>(event);
-                // N5：早退前先把焦点交回全局，否则右键后方向键仍落在播放列表
-                if (auto *fw = QApplication::focusWidget())
-                    fw->clearFocus();
+                // 早退前先归回基线，否则方向键仍落在播放列表
+                resetFocusBaseline();
                 // mpv 原生输入面自己收得到右键，代投会双开菜单
                 if (me->button() == Qt::RightButton && m_videoWidget->voOwnsInputSurface())
                     return true;
@@ -4031,9 +4034,8 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
             auto *me = static_cast<QMouseEvent *>(event);
             if (me->button() != Qt::LeftButton)
                 break; // 右键不进这套按压 / 双击计时（菜单归 ContextMenu 分支）
-            // N5：点击画面即离开列表焦点，方向键回到全局音量模式
-            if (auto *fw = QApplication::focusWidget())
-                fw->clearFocus();
+            // 点击画面即离开列表焦点，方向键回全局音量
+            resetFocusBaseline();
             if (event->type() == QEvent::MouseButtonDblClick) {
                 m_clickTimer->stop();
                 m_clickAction = ClickAction::None;
@@ -4062,13 +4064,6 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
                 return true;
             }
             break;
-        case QEvent::FocusIn: {
-            // N117：程序性置焦当场自清归 null；Tab / Backtab 是真焦点导航，放行
-            const auto reason = static_cast<QFocusEvent *>(event)->reason();
-            if (reason != Qt::TabFocusReason && reason != Qt::BacktabFocusReason)
-                m_videoWidget->clearFocus();
-            break;
-        }
         default:
             break;
         }
@@ -4339,14 +4334,11 @@ void MainWindow::resetSpeed() {
     m_osd->show(tr("Speed: 1x"));
 }
 
-// N5：空白区域点击清焦兜底——未被交互控件消费的鼠标按下事件一路冒泡至此，
-// 清除焦点使方向键回到全局音量模式；列表/滑条/按钮等自行消费按下事件，
-// 不会到达此处，语义自动正确
+// 空白区域点击的焦点兜底：未被交互控件消费的按下事件才冒泡至此。给焦而非清焦——
+// 清空 focus_child 后，mac 下次激活会回落到 Tab 链首
 void MainWindow::mousePressEvent(QMouseEvent *event) {
-    if (event->button() == Qt::LeftButton) {
-        if (auto *fw = QApplication::focusWidget())
-            fw->clearFocus();
-    }
+    if (event->button() == Qt::LeftButton)
+        resetFocusBaseline();
     QMainWindow::mousePressEvent(event);
 }
 
@@ -4364,8 +4356,8 @@ void MainWindow::keyPressEvent(QKeyEvent *event) {
 // N90：让位期键盘归属判据（合取式，单点）——让位生效 ∧ 焦点不属于主窗内任何子控件。
 // 实测落点是 focusWidget() 归空（Windows 与 X11 一致）：主窗从未设焦点策略（QMainWindow 默认
 // NoFocus），clearFocus 与点视频画面 / 点空白都不会把主窗本体设成焦点控件；"等于主窗本体"一条
-// 只在将来给主窗开了焦点策略时成立，留作余量。N117 起列表侧之外视频区也可接焦（链上首个
-// Tab 落点，让位期激活兜底会短暂落它再自清），计入判据。eventFilter 的 windowHandle 分支与
+// 只在将来给主窗开了焦点策略时成立，留作余量。基线期焦点在视频区、让位期由出口清焦，
+// 两臂都覆盖。eventFilter 的 windowHandle 分支与
 // event() 的 ShortcutOverride 覆写共用；焦点在播放列表侧控件时判据不成立，键盘交回常规派发
 bool MainWindow::yieldOwnsKeyboard() const {
     QWidget *fw = QApplication::focusWidget();
@@ -4685,20 +4677,16 @@ void MainWindow::applyShortcutsLive() {
     rebuildToolActions();
 }
 
-// N87：console 开 → 让出全部键盘；关 → 收回。N90 改判：让位期键盘归属由焦点位置决定，
-// 键位表全程不动——开时只做一次性焦点收口（console 一开即可打字，已定案 6）并装上
-// 窗口级过滤器；关时拆掉即完，无任何恢复动作
+// console 开 → 让出全部键盘；关 → 收回。让位期键盘归属由焦点位置决定，键位表全程不动：
+// 开时做一次性焦点收口并装上窗口级过滤器，关时拆掉过滤器、把焦点基线还给视频区
 void MainWindow::onConsoleOpenChanged(bool open) {
     if (open == m_inputYielded)
         return;
     m_inputYielded = open;
     if (open) {
-        // 一次性焦点收口：焦点留在播放列表时方向键会被列表的 ShortcutOverride 认领
-        // （N5），console 的历史导航与移光标就失效；清焦后主窗内再无焦点控件
-        // （focusWidget() 归空，判据的 nullptr 臂），正入 eventFilter 的截断分支。
-        // 期内不维持焦点、不做二次收口——焦点落回子控件即归属交回（设计 2 / 设计 3）
-        if (auto *fw = QApplication::focusWidget())
-            fw->clearFocus();
+        // 一次性焦点收口：焦点留在播放列表时方向键会被列表认领，console 的历史导航
+        // 与移光标失效；期内不维持焦点，落回子控件即归属交回
+        resetFocusBaseline();
         attachYieldFilter();
         // N95：让位期启用输入法（mpv console 打开时置 input-ime 的插件侧对形）。
         // 运行期翻转属性平台侧不自动感知，须 update(ImEnabled) 触发重新关联——
@@ -4721,6 +4709,8 @@ void MainWindow::onConsoleOpenChanged(bool open) {
         QGuiApplication::inputMethod()->update(Qt::ImEnabled);
         QGuiApplication::inputMethod()->reset();
         m_imeComposing = false;
+        // 让位期已清空 focus_child，不补这一次，mac 下次激活会回落到链首
+        resetFocusBaseline();
     }
 }
 
@@ -5469,10 +5459,7 @@ void MainWindow::rebuildControlBarButtons() {
         // 才压得住勾选底色；非 checkable 按钮取不到 QIcon::On，多传一参无副作用
         button->setIcon(Ui::themedIcon(iconName, palette().color(QPalette::WindowText),
                                        palette().color(QPalette::HighlightedText)));
-        connect(button, &QAbstractButton::pressed, button, [] {
-            if (auto *fw = QApplication::focusWidget())
-                fw->clearFocus();
-        });
+        connect(button, &QAbstractButton::pressed, this, &MainWindow::resetFocusBaseline);
         connect(button, &QPushButton::clicked, this, [this, tool] { runTool(tool); });
         (tool.barSide == BarSide::Right ? m_rightToolBar : m_leftToolBar)->addButton(button);
         button->hide();
