@@ -60,6 +60,7 @@ class DirSettingsPage : public ProviderSettingsPage {
         layout->setContentsMargins(0, 0, 0, 0);
         auto *form = new QFormLayout;
         form->setContentsMargins(0, 0, 0, 0);
+        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
 
         auto *rootRow = new QHBoxLayout;
         m_rootEdit = new QLineEdit;

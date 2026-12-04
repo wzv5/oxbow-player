@@ -795,6 +795,7 @@ class JellyfinSettingsPage : public ProviderSettingsPage {
         layout->setContentsMargins(0, 0, 0, 0);
         auto *form = new QFormLayout;
         form->setContentsMargins(0, 0, 0, 0);
+        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
 
         m_urlEdit = new QLineEdit;
         form->addRow(tr("URL"), m_urlEdit);

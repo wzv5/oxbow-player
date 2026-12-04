@@ -160,6 +160,7 @@ class ScriptListSettingsPage : public ProviderSettingsPage {
         layout->setContentsMargins(0, 0, 0, 0);
         auto *form = new QFormLayout;
         form->setContentsMargins(0, 0, 0, 0);
+        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
 
         // 可编辑下拉：首项恒为空串（取不到通道时等同普通输入框）
         m_idCombo = new QComboBox;
@@ -168,8 +169,6 @@ class ScriptListSettingsPage : public ProviderSettingsPage {
         m_idCombo->addItem(QString());
         if (const auto channel = registry ? registry->resolve<ScriptListChannel>() : nullptr)
             m_idCombo->addItems(channel->registeredIds());
-        // Breeze 按 sizeHint 定宽，空首项令宽度提示塌到箭头宽，显式钉最小宽
-        m_idCombo->setMinimumWidth(220);
         form->addRow(tr("ID"), m_idCombo);
 
         auto *note =

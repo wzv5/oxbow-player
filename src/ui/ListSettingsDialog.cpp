@@ -18,6 +18,8 @@ ListSettingsDialog::ListSettingsDialog(QWidget *parent, const QString &currentNa
 
     // ——行 1 + 行 2：名称与列表类型同属一个 QFormLayout，标签列自动对齐——
     auto *formLayout = new QFormLayout;
+    // mac 样式按 sizeHint 定宽，显式放开域上限使各行吃满可用宽度
+    formLayout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     m_nameEdit = new QLineEdit(currentName);
     formLayout->addRow(tr("Playlist Name"), m_nameEdit);
 
