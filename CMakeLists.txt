@@ -28,6 +28,10 @@ if(NOT OXBOW_PLATFORM STREQUAL "win")
     set(OXBOW_WITH_OPTIONAL_DEPENDENCY_INSTALLER OFF CACHE BOOL "" FORCE)
 endif()
 
+if(OXBOW_PLATFORM STREQUAL "mac")
+    enable_language(OBJCXX)
+endif()
+
 # 静态 Qt 只限 Windows。运行库收紧刻意只看 OXBOW_STATIC：clang（MSVC ABI、GNU 前端）
 # 下 CMake 的 MSVC 判定为假，加 MSVC 限定会让静态 Qt 的 Release 插件对象
 # （_ITERATOR_DEBUG_LEVEL=0）与 Debug 对象（=2）在链接期 failifmismatch
@@ -495,13 +499,12 @@ if(OXBOW_WINTRACE)
         src/windowtrace/WindowTraceDriver.cpp
         src/windowtrace/WindowTraceDriver.h
     )
-    if(OXBOW_PLATFORM STREQUAL "mac")
-        message(FATAL_ERROR "OXBOW_WINTRACE: macOS 没有原生探针实现，本特性在 macOS 上不可用")
-    endif()
-    if(WIN32)
+    if(OXBOW_PLATFORM STREQUAL "win")
         target_sources(oxbowcore PRIVATE src/windowtrace/TraceNative_win.cpp)
-    else()
+    elseif(OXBOW_PLATFORM STREQUAL "linux")
         target_sources(oxbowcore PRIVATE src/windowtrace/TraceNative_linux.cpp)
+    elseif(OXBOW_PLATFORM STREQUAL "mac")
+        target_sources(oxbowcore PRIVATE src/windowtrace/TraceNative_mac.mm)
     endif()
     target_compile_definitions(oxbowcore PRIVATE OXBOW_WINTRACE)
 endif()
@@ -515,8 +518,6 @@ if(OXBOW_PLATFORM STREQUAL "mac")
     target_link_options(oxbowcore PRIVATE "-Wl,-undefined,dynamic_lookup")
     # macOS SDK 把 OpenGL 整族标为 deprecated；一次性压掉，不散写 #pragma
     target_compile_definitions(oxbowcore PRIVATE GL_SILENCE_DEPRECATION)
-    # N139：mac 源加入 CocoaFrameBackend 与 MacAppEvents；启用 OBJCXX 并按文件开 ARC
-    enable_language(OBJCXX)
     # ARC 落在语言级编译选项上：PCH 按目标选项生成，按文件给会让
     # cmake_pch.objcxx.hxx.pch 与带 -fobjc-arc 的 .mm 的 ARC 状态不一致而拒绝复用
     target_compile_options(oxbowcore PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)

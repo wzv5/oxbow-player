@@ -24,6 +24,14 @@ constexpr int kTickMs = 25;
 
 QString envValue(const char *key) { return qEnvironmentVariable(key); }
 
+// mac 没有 XDG 会话类型：按平台名落固定值，别让它恒为 unknown
+QString sessionName() {
+    if (QGuiApplication::platformName() == QLatin1String("cocoa"))
+        return QStringLiteral("macos");
+    return envValue("XDG_SESSION_TYPE").isEmpty() ? QStringLiteral("unknown")
+                                                  : envValue("XDG_SESSION_TYPE");
+}
+
 } // namespace
 
 WindowTrace *WindowTrace::attach(MainWindow *main, ActionManager *actions) {
@@ -123,8 +131,7 @@ void WindowTrace::writeSessionRow() {
         QStringLiteral("platform=%1;session=%2;pid=%3;version=%4;screen=%5;dpr=%6;trace=%7;"
                        "thresholds=%8/%9/%10;budget=%11")
             .arg(QGuiApplication::platformName())
-            .arg(envValue("XDG_SESSION_TYPE").isEmpty() ? QStringLiteral("unknown")
-                                                        : envValue("XDG_SESSION_TYPE"))
+            .arg(sessionName())
             .arg(QCoreApplication::applicationPid())
             .arg(QCoreApplication::applicationVersion())
             .arg(TraceTable::rect(m_main->screen() ? m_main->screen()->geometry() : QRect()))
