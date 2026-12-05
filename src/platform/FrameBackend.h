@@ -73,6 +73,14 @@ class FrameBackend {
     // 默认无壳
     virtual void refreshPlacementShell() {}
 
+#ifdef OXBOW_WINTRACE
+    // ---- 取证面（仅取证构建存在，产品路径不读）----
+    // 平台过渡是否在途：过渡期窗口不发事件，取证侧不得把这段无事件当成"已落定"
+    virtual bool placementInFlight() const { return false; }
+    // 退场靠超时兜底的累计次数
+    virtual int exitTimeoutCount() const { return 0; }
+#endif
+
     // ---- 小窗保比三挂钩（默认空转；调用点无平台名判断）----
     // 自发 configure 提案 → 保比目标（基准记未经修正的提案）
     virtual QSize miniAspectSize(const QSize &proposal, double /*ratio*/) { return proposal; }

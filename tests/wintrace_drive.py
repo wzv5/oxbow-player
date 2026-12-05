@@ -176,25 +176,31 @@ def screen_size(trace):
     return 0, 0
 
 
-def drag_edge(env, trace, pid, geo, step_px, steps, tag, edge="right", inset=1):
+def drag_edge(env, trace, pid, geo, width_step, steps, tag, edge="right"):
     """按住一条边沿拖；按钮不松就不能重新导航（边沿跟着手势走）。
 
     抓取命中本身不稳定：±1px 之差就可能落进客户区或者落到桌面，表现成"手势完全没反应"。
-    故按下先走一段，看有没有真出 resize 行，没出就松开重来（最多两次）。
+    故按下先走一段，看有没有真出 resize 行，没出就松开重来（最多三次）。
 
-    命中点一律往窗内缩 `inset` 像素：无框窗的合成器 frameGeometry 比可见面大一圈，最外侧
-    那一列落在外扩区里（指针在那里既不进客户区、也不进合成器边框）——实测按在 `x+w-1`
-    连试两次都判 grab-miss，缩 1px 后两次都抓到。
+    命中点一律往窗内缩 1 像素：无框窗的合成器 frameGeometry 比可见面大一圈，最外侧那一列
+    落在外扩区里，指针在那里既不进客户区、也不进合成器边框（按 `x+w-1` 实测 grab-miss）。
 
-    窗口贴住屏幕右边时右沿的抓取区落在屏外，指针够不到——这时改从左沿拖（step 符号反过来）。
+    `width_step` 是每次移动让**宽度**变化的像素数，左右两边的指针方向由 `edge` 定，
+    故同一个符号在两边都表示"变宽/变窄"，调用侧不必自己翻符号。
+
+    窗口贴住屏幕右边时右沿的抓取区落在屏外，指针够不到——这时改从左沿拖。
     """
-    for attempt in range(2):
+    dx = width_step if edge == "right" else -width_step
+    for attempt in range(3):
         if edge == "left":
-            target_x = geo["x"] + inset
+            target_x = geo["x"] + 1
         else:
-            target_x = geo["x"] + geo["w"] - 1 - inset
+            target_x = geo["x"] + geo["w"] - 2
         target_y = geo["y"] + geo["h"] // 2
-        ok, x, y = navigate(env, pid, target_x, target_y, tolerance=0)
+        # 指针停在边沿上时合成器不会再发一次"进入边沿"，按下就抓不到：先退进窗内再压回去。
+        # 上一手势结束的位置正是这条边，故这一步不能省
+        navigate(env, pid, target_x + (-40 if edge == "right" else 40), target_y)
+        ok, x, y = navigate(env, pid, target_x, target_y, iterations=12, tolerance=0)
         if not ok:
             write_cmd(trace, f"gesture={tag};align=False;at={x},{y};attempt={attempt + 1}")
             geo = kwin(env, "GEO", pid) or geo
@@ -202,23 +208,24 @@ def drag_edge(env, trace, pid, geo, step_px, steps, tag, edge="right", inset=1):
         time.sleep(0.25)  # 停稳再按：悬停不足时合成器还没认成"边框抓取"
         mark = resize_rows(trace)
         mouse(env, "0x40")
-        subprocess.run(["ydotool", "mousemove", "-x", str(step_px), "-y", "0"],
+        subprocess.run(["ydotool", "mousemove", "-x", str(dx), "-y", "0"],
                        env=env, capture_output=True)
         time.sleep(0.25)
         if resize_rows(trace) == mark:  # 没抓到：松开，查一次最新几何再来
             mouse(env, "0x80")
-            write_cmd(trace, f"gesture={tag};grab-miss;attempt={attempt + 1}")
+            write_cmd(trace, f"gesture={tag};grab-miss;target={target_x},{target_y};"
+                             f"attempt={attempt + 1}")
             geo = kwin(env, "GEO", pid) or geo
             continue
         write_cmd(trace, f"gesture={tag};edge={edge};target={target_x},{target_y};align=True;"
-                        f"from={geo['w']}x{geo['h']};step={step_px};attempt={attempt + 1}")
+                        f"from={geo['w']}x{geo['h']};step={dx};attempt={attempt + 1}")
         try:
             for step in range(steps):
                 # 真拖拽不会匀速到底：三分之一处故意停顿一拍，专门量"松手前停一下"会不会换轴
                 if step == steps // 3:
                     write_cmd(trace, f"drag-hold={tag};after={step}")
                     time.sleep(0.35)
-                subprocess.run(["ydotool", "mousemove", "-x", str(step_px), "-y", "0"],
+                subprocess.run(["ydotool", "mousemove", "-x", str(dx), "-y", "0"],
                                env=env, capture_output=True)
                 time.sleep(0.02)
                 if step % 8 == 0:
@@ -235,23 +242,21 @@ def drag_edge(env, trace, pid, geo, step_px, steps, tag, edge="right", inset=1):
     return None
 
 
-def run_drag(env, trace, pid, border_inset=1):
+def run_drag(env, trace, pid):
     """小窗保比必须真拖：先向外拉大，再向内压到下限——两次都看逐帧比例与落点。"""
     geo = kwin(env, "GEO", pid)
     if not geo:
         print("drag: geometry query failed", file=sys.stderr)
         return False
     screen_w, _ = screen_size(trace)
-    # 贴住屏幕右边（留不出抓取区）就改从左边拖：两边的宽度语义相同，指针够得着才测得成
-    close_to_right = screen_w and geo["x"] + geo["w"] >= screen_w - 2
-    if close_to_right:
-        edge, grow_step = "left", -6
-    else:
-        edge, grow_step = "right", 6
-    grown = drag_edge(env, trace, pid, geo, grow_step, 30, "grow", edge, border_inset)
+    # 贴住屏幕右边（留不出抓取区）就改从左边拉大：两边的宽度语义相同，指针够得着才测得成
+    grow_edge = "left" if screen_w and geo["x"] + geo["w"] >= screen_w - 2 else "right"
+    grown = drag_edge(env, trace, pid, geo, 6, 30, "grow", grow_edge)
     if not grown:
         return False
-    shrunk = drag_edge(env, trace, pid, grown, -grow_step * 2, 40, "shrink", edge, border_inset)
+    # 压小固定从左沿：右沿在拉大落定之后再按抓不到（光标退回窗内再压回也没解锁，Linux 实测
+    # grab-miss 且窗口一格不动），左沿同一次运行里一次就抓到
+    shrunk = drag_edge(env, trace, pid, grown, -12, 40, "shrink", "left")
     if not shrunk:
         return False
     if shrunk["w"] > grown["w"]:
@@ -306,9 +311,6 @@ def main(argv):
     if os.path.lexists(link):
         os.remove(link)
     os.symlink(args.plugin, link)
-    if args.session == "wayland":
-        with open(os.path.join(scripts, "oxbow.ini"), "w", encoding="utf-8") as handle:
-            handle.write("videoBackend=opengl\n")
 
     # 轨迹与命令行都是会话态：残留的 .cmd 会在新会话首拍被整体重放（含上轮的 done）
     for path in (args.trace, args.trace + ".cmd"):

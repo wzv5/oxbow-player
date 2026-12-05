@@ -396,6 +396,8 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     // A20：播放列表显隐几何联动——左 pane 宽度不变、主窗口向右扩展，
     // 空间不足先压视频区触底再压播放列表宽度（实测值写回记忆）
     void applyPlaylistGeometry(bool expanding, int leftAnchor);
+    // 退全屏 / 小窗后按快照重排左右 pane：窗口回到 base 宽度才落，过渡中间帧不算
+    void applyPendingPaneRestore();
     // N162：程序性几何变更前的布局收口，解除主窗最小尺寸的旧钉（N125 同因）
     void settleLayoutNow(QWidget *from);
     // A20：启动几何收口（定宽 → 定高 → 居中），仅首次 show 执行
@@ -668,6 +670,12 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     QPointer<UpdateDialog> m_updateDialog;    // 按需创建，WA_DeleteOnClose
     void showUpdateDialog(bool startCheck);   // 自动与手动共用的单一打开函数
 
+#ifdef OXBOW_WINTRACE
+    // ---- 取证面（仅取证构建存在）----
+    // 取证驱动以友元直读，产品接口不为取证让出方法
+    friend class WindowTraceDriver;
+#endif
+
 #ifdef OXBOW_WITH_OPTIONAL_DEPENDENCY_INSTALLER
     // ---- N150：可选依赖安装器 ----
     QAction *m_installDependenciesAction = nullptr;         // 帮助菜单入口（自建，不进登记表）
@@ -746,6 +754,13 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     // 最大化倍率待办：presence 即 pending（撤最大化的 configure 踩几何，目标视频尺寸
     // 等落定再定尺；不与替代形态计划共用）
     std::optional<QSize> m_pendingScaleWant;
+    // 分栏待重排：退全屏 / 小窗后窗口还没回 base 宽度，先挂着；宽度到位那一拍再落
+    struct PaneRestore {
+        int videoWidth = 0;
+        int playlistWidth = 0;
+        int clientWidth = 0; // base 客户区宽度（最大化去向按原生最大化态判，不用此值）
+    };
+    std::optional<PaneRestore> m_paneRestore;
 
     // ---- N13：轨道选择 ----
     QList<MpvController::TrackInfo> m_tracks;

@@ -84,8 +84,10 @@ def check(rows):
                 break
         moves = [row for row in rows
                  if row[0] == "event" and row[7] == "move" and int(row[1]) > gesture_ms]
-        if scenario == "mini-drag" and len(resizes) < 10:
-            problems.append(f"拖拽未落到窗口（resize 事件 {len(resizes)} 条）")
+        # 换壳那一拍的过渡尺寸落在 gesture= 之前，不属本次手势
+        gesture_resizes = [row for row in resizes if int(row[1]) > gesture_ms]
+        if scenario == "mini-drag" and len(gesture_resizes) < 10:
+            problems.append(f"拖拽未落到窗口（resize 事件 {len(gesture_resizes)} 条）")
         if scenario == "title-drag" and not moves:
             problems.append("标题栏拖动未生效（没有 move 事件）")
         if scenario == "title-dblclick" and not any(
@@ -115,22 +117,26 @@ def check(rows):
                     problems.append(f"第 {round_no} 次施压后 cover={cover} ≠ 期望 {want}")
         if ratio and scenario != "press-toggle":
             # 一拍落两行：合成器给的 raw configure（spontaneous=1）与产品保比写回的那一下
-            # （spontaneous=0）。保比说的是后者，只取程序性写回，且同拍只留最后一行。
-            # Windows 没有合成器那一拍：Qt 的 resize 全部带 spontaneous=1，此时退回全取
-            # ——否则这条判据在 Windows 上恒为“无样本”，保比破了也判绿
-            programmatic = [row for row in resizes if row[19] == "0" and row[12] == "mini"]
-            pool = programmatic or [row for row in resizes if row[12] == "mini"]
+            # （spontaneous=0）。保比说的是后者，只取程序性写回；分组键用 beat（row[3]），
+            # 同拍只留最后一行。Windows 没有合成器那一拍：Qt 的 resize 全部带 spontaneous=1，
+            # 此时退回全取——否则这条判据在 Windows 上恒为“无样本”，保比破了也判绿
+            programmatic = [row for row in gesture_resizes
+                            if row[19] == "0" and row[12] == "mini"]
+            pool = programmatic or [row for row in gesture_resizes if row[12] == "mini"]
             last_by_beat = {}
             for row in pool:
                 size = parse_geo(row[14])
                 if size:
-                    last_by_beat[row[2]] = size
+                    last_by_beat[row[3]] = size
             residuals = [size[1] - size[0] / ratio for size in last_by_beat.values()]
             if residuals:
                 spread = max(residuals) - min(residuals)
                 if spread > 2:
                     problems.append(f"拖动中保比破了：余量 {min(residuals):.1f}.."
                                     f"{max(residuals):.1f}px 摆动 {spread:.1f}px")
+            elif any(row[12] == "mini" for row in resizes):
+                # 轨迹里本有 mini 行却一条样本都没留下：取样点被排空，按无样本报红，不静默判绿
+                problems.append("拖动中保比无样本（gesture= 之后的 mini resize 行被排空）")
         for row in rows:
             if row[0] != "note" or not row[27].startswith("gesture-result"):
                 continue
@@ -267,6 +273,29 @@ def check(rows):
     for cover, sizes in sizes_by_cover.items():
         if len(sizes) > 1:
             problems.append(f"{cover} 尺寸跨轮不恒定：{';'.join(f'{w}x{h}' for w, h in sorted(sizes))}")
+
+    # 外框守恒不等于分栏守恒：全屏期列表从 splitter 摘下再挂回，尺寸可能被按 sizeHint
+    # 重排成"视频区变宽、列表变窄"，外框仍是 823，只有 pane 宽能看出来。普通态收尾的
+    # 轮末分栏必须与轮首、首轮末态逐像素相等
+    pane_sets = {}
+    for row in rows:
+        if row[0] != "summary" or row[12] != "normal":
+            continue
+        fields = dict(item.split("=", 1) for item in row[27].split(";") if "=" in item)
+        panes, entry = fields.get("panes"), fields.get("entry-panes")
+        if not panes or not entry:
+            continue
+        # 列表收起时 panes 恒 "<视频宽>/0"，轮首轮末相等也会判绿；这里的样本必须真测到分栏
+        if panes.endswith("/0") or entry.endswith("/0"):
+            problems.append(f"round{row[5]} 分栏收起（轮首 {entry} → 轮末 {panes}），分栏无样本")
+            continue
+        if panes != entry:
+            problems.append(f"round{row[5]} 分栏在轮内被改写：轮首 {entry} → 轮末 {panes}")
+        pane_sets.setdefault(panes, []).append(row[5])
+    if len(pane_sets) > 1:
+        detail = ";".join(f"round{','.join(rounds)}={panes}"
+                          for panes, rounds in sorted(pane_sets.items()))
+        problems.append(f"分栏跨轮不恒定：{detail}")
 
     # Windows 探针回填（nat_zoomed 只在实体探针拿到时非空）：产品形态与原生窗口态必须
     # 一致。只看 cover 会把“自称最大化、原生仍是普通”判绿——fs 从小窗来源退出回最大化

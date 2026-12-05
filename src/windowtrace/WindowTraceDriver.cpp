@@ -6,6 +6,7 @@
 #include "Logging.h"
 #include "MainWindow.h"
 #include "WindowTrace.h"
+#include "platform/FrameBackend.h"
 #include "platform/PlatformUtil.h"
 
 namespace {
@@ -103,6 +104,10 @@ void WindowTraceDriver::start() {
     beginRound();
 }
 
+QList<int> WindowTraceDriver::panesNow() const {
+    return m_main && m_main->m_splitter ? m_main->m_splitter->sizes() : QList<int>();
+}
+
 void WindowTraceDriver::beginRound() {
     if (m_driftPx > 0) {
         // 负测试旋钮：只在剧本参数上扰动，不碰产品代码；每轮把基座抬 1px（可带方向）
@@ -115,6 +120,7 @@ void WindowTraceDriver::beginRound() {
                           .arg(target.height()));
     }
     m_roundEntrySize = m_main->size();
+    m_roundEntryPanes = panesNow();
     m_index = 0;
     m_trace->setPosition(m_round, m_index + 1);
     issueStep();
@@ -210,22 +216,39 @@ void WindowTraceDriver::tick() {
         m_running = false;
         return;
     }
+    // 两条取证事实：兜底次数落 note，过渡在途不算静默
+    FrameBackend *backend = m_main ? m_main->m_frameBackend.get() : nullptr;
+    if (backend) {
+        const int timeouts = backend->exitTimeoutCount();
+        while (m_exitTimeoutsSeen < timeouts) {
+            ++m_exitTimeoutsSeen;
+            m_trace->note(QStringLiteral("fullscreen-exit-timeout=1"));
+        }
+    }
     if (!m_waiting)
         return;
+
+    // 过渡在途不判静默；收尾后从那一刻重算起点
+    if (backend && backend->placementInFlight()) {
+        m_holdSettle = true;
+    } else if (m_holdSettle) {
+        m_holdSettle = false;
+        m_settleFloorMs = now;
+    }
 
     const quint64 serial = m_trace->eventSerial();
     if (!m_firstEventSeen && serial > m_eventMarkSerial)
         m_firstEventSeen = true;
 
-    if (!m_firstEventSeen && now - m_stepStartMs > kFirstEventTimeoutMs) {
+    if (!m_firstEventSeen && !m_holdSettle && now - m_stepStartMs > kFirstEventTimeoutMs) {
         m_trace->noEvent(QStringLiteral("first-event-timeout;want=%1;step=%2")
                              .arg(m_plan.wants.at(m_index))
                              .arg(m_index + 1));
         advance();
         return;
     }
-    if (m_firstEventSeen) {
-        const qint64 quietFor = now - m_trace->lastEventMs();
+    if (m_firstEventSeen && !m_holdSettle) {
+        const qint64 quietFor = now - qMax(m_trace->lastEventMs(), m_settleFloorMs);
         if (quietFor >= kQuietMs && m_trace->beat() > m_trace->lastEventBeat()) {
             advance();
             return;
@@ -267,12 +290,16 @@ void WindowTraceDriver::advance() {
     // 每轮收口：一行摘要 + 逐轮保比漂移的现场判据（同一剧本点反复跑，末态尺寸必须稳；
     // 基准取首轮末态，逐轮都比它，免得把"轮首本来就不同态"的剧本误判成漂移）
     const QSize exitSize = m_main->size();
+    const QList<int> exitPanes = panesNow();
+    const auto paneText = [](const QList<int> &panes) {
+        return QStringLiteral("%1/%2").arg(panes.value(0)).arg(panes.value(1));
+    };
     if (!m_referenceExitSize.isValid())
         m_referenceExitSize = exitSize;
     const int dx = exitSize.width() - m_referenceExitSize.width();
     const int dy = exitSize.height() - m_referenceExitSize.height();
     m_trace->summary(QStringLiteral("round=%1;entry=%2x%3;exit=%4x%5;dx=%6;dy=%7;beats=%8;"
-                                    "events=%9")
+                                    "events=%9;entry-panes=%10;panes=%11")
                          .arg(m_round)
                          .arg(m_roundEntrySize.width())
                          .arg(m_roundEntrySize.height())
@@ -281,10 +308,19 @@ void WindowTraceDriver::advance() {
                          .arg(dx)
                          .arg(dy)
                          .arg(m_trace->beat())
-                         .arg(m_trace->eventSerial()));
+                         .arg(m_trace->eventSerial())
+                         .arg(paneText(m_roundEntryPanes))
+                         .arg(paneText(exitPanes)));
     if (dx != 0 || dy != 0)
         m_trace->anomaly(
             QStringLiteral("round-drift;round=%1;dx=%2;dy=%3").arg(m_round).arg(dx).arg(dy));
+    // 外框不变也可能分栏互换（视频区变宽 / 列表变窄）：普通态收尾时左右 pane 与轮首不等
+    // 就在此点出位置；跨轮恒定由判据按 summary 汇总
+    if (m_plan.wants.last() == QLatin1String("normal") && exitPanes != m_roundEntryPanes)
+        m_trace->anomaly(QStringLiteral("pane-drift;round=%1;entry=%2;exit=%3")
+                             .arg(m_round)
+                             .arg(paneText(m_roundEntryPanes))
+                             .arg(paneText(exitPanes)));
 
     ++m_round;
     if (m_round > m_plan.rounds) {

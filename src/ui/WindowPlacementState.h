@@ -11,6 +11,7 @@ struct BaseSnapshot {
     WindowPlacement base = WindowPlacement::Normal;
     QRect baseRect;
     int leftPaneWidth = 0;
+    int playlistWidth = 0;
     double zoom = 0.0;
     double panX = 0.0;
     double panY = 0.0;

@@ -28,6 +28,7 @@ class WindowTraceDriver : public QObject {
     };
 
     void loadPlan(const QString &scenario, int roundsOverride, int driftPx);
+    QList<int> panesNow() const; // {左 pane, 播放列表}
     void beginRound();
     void issueStep();
     bool issueWant(const QString &want);
@@ -51,8 +52,13 @@ class WindowTraceDriver : public QObject {
     bool m_waiting = false;
     bool m_finished = false;
     bool m_firstEventSeen = false;
+    // Space 过渡期窗口不发事件，静默窗会被提前满足；在途时不判静默，收尾后重算起点
+    bool m_holdSettle = false;
+    qint64 m_settleFloorMs = 0;
+    int m_exitTimeoutsSeen = 0; // 已落成 note 的兜底次数
     qint64 m_stepStartMs = 0;
     qint64 m_eventMarkSerial = 0;
     QSize m_roundEntrySize;
+    QList<int> m_roundEntryPanes;
     QSize m_referenceExitSize; // 保比漂移基准：首轮末态
 };

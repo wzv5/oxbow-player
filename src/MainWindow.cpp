@@ -2560,6 +2560,28 @@ void MainWindow::applyPlaylistGeometry(bool expanding, int leftAnchor) {
         move(tl); // move() 对外框坐标（N1⑥），resize() 对客户区坐标（N10）
 }
 
+// 退场后的分栏回归：窗口回到 base 宽度（或已最大化）那一拍，按进场前的左右 pane
+// 宽度重排。中间帧不动——那时可用宽度还没到位，setSizes 会被按比例折算成别的分栏
+void MainWindow::applyPendingPaneRestore() {
+    if (!m_paneRestore)
+        return;
+    if (placement() == WindowPlacement::Mini || !m_playlist->isVisible()) {
+        m_paneRestore.reset();
+        return;
+    }
+    const bool atBase = placement() == WindowPlacement::Maximized
+                            ? bool(windowState() & Qt::WindowMaximized)
+                            : width() == m_paneRestore->clientWidth;
+    if (!atBase)
+        return;
+    m_splitter->setSizes({m_paneRestore->videoWidth, m_paneRestore->playlistWidth});
+    m_paneRestore.reset();
+    // 分栏落定后视频区随之换宽，补一次几何对位（本拍不在窗口 resize 上，不会自动触发）
+    requestVideoGeometrySync();
+    if (isVisible())
+        QCoreApplication::sendPostedEvents(this, kVideoGeometrySyncEvent);
+}
+
 // N162：程序性几何变更前的布局收口。主窗最小尺寸缓存在 widget item 里，顶层 activate()
 // 的递归失效碰不到（N125 同因），须沿父链逐层标脏、冲掉入队重排，再先失效后激活重钉。
 // 只用于程序性几何变更，resizeEvent 不得调用
@@ -2908,6 +2930,9 @@ void MainWindow::resizeEvent(QResizeEvent *event) {
     if (m_restoreRefitRect && m_frameBackend->geometrySettlesAsynchronously())
         tryRestoreRefit();
     updateNormalSizeTruth(); // 普通态落定帧更新尺寸真相（内部自判条件）
+    // 分栏重排压在几何落定之后：过渡中间帧还没到 base 宽度，那里落不进去
+    if (m_paneRestore)
+        QMetaObject::invokeMethod(this, &MainWindow::applyPendingPaneRestore, Qt::QueuedConnection);
     repositionNavigator();
     // N3：主窗 resize 是全屏/还原后视频区对位的可靠最终触发点。只请求合并落位——
     // 同一同步栈内的尺寸变化只写一次，浮窗定位随落位末尾收口
@@ -3573,6 +3598,7 @@ void MainWindow::requestAlternatePlacement(WindowPlacement target) {
         m_refitAfterMaximize = false;
         m_restoreRefitRect.reset();
         m_pendingScaleWant.reset();
+        m_paneRestore.reset(); // 又进了替代形态：上一次退场的分栏待办作废
     }
     if (*transition == AlternateTransition::Enter) {
         if (enterSnapshot)
@@ -3626,6 +3652,7 @@ BaseSnapshot MainWindow::collectBaseSnapshot() const {
     snap.base = placement(); // Enter 前的 Normal / Maximized
     snap.baseRect = snap.base == WindowPlacement::Maximized ? restoredNormalRect() : geometry();
     snap.leftPaneWidth = m_splitter->widget(0)->width(); // 顶端快照点（普通几何下采集）
+    snap.playlistWidth = m_playlist->isVisible() ? m_playlist->width() : 0;
     snap.zoom = m_controller->propertyDouble(QStringLiteral("video-zoom"), 0.0);
     snap.panX = m_controller->propertyDouble(QStringLiteral("video-pan-x"), 0.0);
     snap.panY = m_controller->propertyDouble(QStringLiteral("video-pan-y"), 0.0);
@@ -3737,6 +3764,12 @@ void MainWindow::restoreNormalBody() {
         m_controller->setProperty(QStringLiteral("video-pan-y"), snap->panY);
     }
     m_playlist->setVisible(m_playlistVisibleTruth);
+    // 全屏期列表被摘出 splitter 再挂回，分栏会被按 sizeHint 重排成"视频区变宽、列表
+    // 变窄"，而外框宽度不变；窗口回到 base 宽度后按进场前的分栏重排（见 resizeEvent）
+    if (!Platform::paneWidthNeedsRefill() && m_playlist->isVisible())
+        if (const auto &snap = m_placementState.snapshot(); snap && snap->playlistWidth > 0)
+            m_paneRestore =
+                PaneRestore{snap->leftPaneWidth, snap->playlistWidth, snap->baseRect.width()};
     // N156：无框后不再重建客户区矩形，但浮窗重挂会让 splitter 重新分配左右 pane，
     // 退出侧须按快照锚点补宽——只有窗口管理器不按退出前几何还原的平台需要
     if (Platform::paneWidthNeedsRefill() && m_playlistVisibleTruth &&
