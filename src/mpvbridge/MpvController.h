@@ -14,8 +14,10 @@
 class MpvController : public QObject, public MpvApiPort {
     Q_OBJECT
   public:
-    // 裸 handle 读串（读不到返回空串）
+    // 读不到返回空串
     static QString propertyString(mpv_handle *handle, const char *name);
+    static QString commandResultString(mpv_handle *handle, const QStringList &args);
+    static QString resolveConfigDir(mpv_handle *handle);
 
     explicit MpvController(mpv_handle *mpv, QObject *parent = nullptr);
 
@@ -298,8 +300,7 @@ class MpvController : public QObject, public MpvApiPort {
     // N121：把预估值有界阻塞交接给 GUI 线程（上限见实现处 kPreloadResizeTimeoutMs）
     void requestPreloadResize();
 
-    // N147：配置目录与两条文件路径的一次求值——构造期各跑一遍后填入下方缓存成员，
-    // 公开 getter 只读返回（口径与校验顺序见上方声明处）
+    // N147：配置目录与两条文件路径在构造期各求值一次，填入下方缓存成员，getter 只读返回
     QString resolveConfigDir() const;
     QString resolveInputConfPath() const;
 

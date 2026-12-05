@@ -50,10 +50,13 @@ static bool clientApiTooOld() {
 }
 
 // 判据要读 ini、让位行要进日志，故应用名 → 路径 → 日志须先就位（N139）
-static void ensureEarlySetup() {
+static void ensureEarlySetup(mpv_handle *handle) {
     if (!qApp)
         QCoreApplication::setApplicationName(App::name());
-    App::initializePaths();
+    QString hostIniDir;
+    if (App::shimVersion() != 0)
+        hostIniDir = MpvController::resolveConfigDir(handle);
+    App::initializePaths(hostIniDir);
     Logging::install(App::paths().iniFile());
 }
 
@@ -293,7 +296,7 @@ extern "C" MPV_EXPORT int mpv_open_cplugin(mpv_handle *handle) {
 
     // 安全模式（N164）：命中即让位（return 0 不算失败），不建窗口、不下发定值、
     // 不注册协议、不起事件线程。判据读 ini、让位行进日志，故前面先装配
-    ensureEarlySetup();
+    ensureEarlySetup(handle);
     if (const QString yieldReason = safeModeShouldYield(handle, App::paths().iniFile());
         !yieldReason.isEmpty()) {
         OXBOW_LOG_INFO().noquote()
@@ -308,7 +311,7 @@ extern "C" MPV_EXPORT int oxbow_entry(mpv_handle *handle, int fileCount, const c
     // 独立宿主入口（N139）：主线程调用，没有插件形态的让位判据
     if (clientApiTooOld())
         return 0;
-    ensureEarlySetup();
+    ensureEarlySetup(handle);
     QStringList launchFiles;
     if (files) {
         for (int i = 0; i < fileCount; ++i)

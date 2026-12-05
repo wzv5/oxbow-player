@@ -13,6 +13,14 @@ namespace {
 // 只在本文件两处落点使用，故为文件内常量
 const QString kIniFileName = QStringLiteral("oxbow.ini");
 
+// 写探针（N147）：Windows 上 isWritable() 不反映 ACL，改以建临时文件判定
+bool writableDir(const QString &dir) {
+    if (dir.isEmpty())
+        return false;
+    QTemporaryFile probe(dir + QStringLiteral("/oxbow-XXXXXX.tmp"));
+    return probe.open();
+}
+
 // 以本函数地址反查核心插件自身模块目录（动态形态 oxbowcore.dll、静态形态部署为
 // main.dll 的核心本身、Linux / macOS 的 .so 与 .dylib，同一份代码全覆盖；两平台共用
 // dladdr，返回的都是模块绝对路径）
@@ -65,28 +73,34 @@ const QString &AppPaths::iniDir() const {
 
 const AppPaths &paths() { return AppPaths::instance(); }
 
-void initializePaths() {
+void initializePaths(const QString &hostIniDir) {
     AppPaths &self = AppPaths::instance();
     if (self.m_initialized)
         return;
     self.m_initialized = true;
 
-    // N147：pluginDir 是 ini 判定的输入，三项在入口一次算全
     self.m_pluginDir = coreModuleDir();
 
-    // 插件目录写探针通过即落插件目录（只读目录下 QSettings 静默失败）；回落 Qt 标准
-    // 位置须在 applicationName 设定之后（入口顺序保证），否则目录名缺 Oxbow 一层
     QString iniFile;
-    if (!self.m_pluginDir.isEmpty()) {
-        QTemporaryFile probe(self.m_pluginDir + QStringLiteral("/oxbow-XXXXXX.tmp"));
-        if (probe.open())
-            iniFile = QDir(self.m_pluginDir).filePath(kIniFileName);
+    // N202：目录已由 resolveConfigDir 复核存在，这里只判可写，不建目录，去尾分隔符
+    if (!hostIniDir.isEmpty()) {
+        QString dir = hostIniDir;
+        while (dir.endsWith(u'/') || dir.endsWith(u'\\'))
+            dir.chop(1);
+        if (writableDir(dir))
+            iniFile = QDir(dir).filePath(kIniFileName);
     }
     if (iniFile.isEmpty()) {
-        const QString fallback =
-            QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
-        QDir().mkpath(fallback);
-        iniFile = QDir(fallback).filePath(kIniFileName);
+        // 只读目录下 QSettings 静默失败，故先做写探针；回落 Qt 标准位置必须在
+        // applicationName 设定之后，否则目录名缺 Oxbow 一层
+        if (writableDir(self.m_pluginDir))
+            iniFile = QDir(self.m_pluginDir).filePath(kIniFileName);
+        if (iniFile.isEmpty()) {
+            const QString fallback =
+                QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+            QDir().mkpath(fallback);
+            iniFile = QDir(fallback).filePath(kIniFileName);
+        }
     }
     self.m_iniFile = iniFile;
     self.m_iniDir = QFileInfo(iniFile).absolutePath();
