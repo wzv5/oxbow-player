@@ -172,19 +172,17 @@ Playlist *PlaylistWidget::listOfView(const PlaylistListView *view) const {
     return listView ? listView->list() : nullptr;
 }
 
-// N5：列表持焦时认领全部导航键，抑制全局音量动作（↑/↓）；
-// 认领集合含 ←→/PgUp/PgDn/Home/End，为后续列表键盘功能预留。
-// accept 后按键作为普通键盘事件送达列表；过滤器须返回 false 放行事件本身
-// 回车另计：它由列表自己消费（播选中项），认领后不再交快捷键系统，避免用户在
-// oxbow.ini [shortcuts] 手写 Return 时把本功能顶掉（Qt6 的 shortcut 匹配先于键事件）
+// 列表持焦时认领 ↑↓/PgUp/PgDn/Home/End，抑制全局音量动作（↑/↓）；←/→ 不认领（N201）——
+// 列表横向没有原生命令，须留给 seek 快捷键匹配。认领限无修饰键，组合键归快捷键系统与 mpv。
+// accept 只挡快捷键匹配，事件本身仍须返回 false 放行，按键才作为普通键事件送达列表。
+// 回车也在此认领，但由下方 KeyPress 自己消费（播选中项）：不认领会被用户写进
+// [shortcuts] 的 Return 顶掉——Qt6 的快捷键匹配先于键事件。
 bool PlaylistWidget::eventFilter(QObject *watched, QEvent *event) {
-    // N90：列表认领的导航键集合——下方 ShortcutOverride 认领与 KeyPress 转投豁免共用
+    // 认领与下方的 KeyPress 转投豁免共用这一集合，两处口径须一致
     constexpr auto isNavigationKey = [](int key) {
         switch (key) {
         case Qt::Key_Up:
         case Qt::Key_Down:
-        case Qt::Key_Left:
-        case Qt::Key_Right:
         case Qt::Key_PageUp:
         case Qt::Key_PageDown:
         case Qt::Key_Home:
@@ -201,9 +199,14 @@ bool PlaylistWidget::eventFilter(QObject *watched, QEvent *event) {
     const bool onList = qobject_cast<QListWidget *>(watched) != nullptr;
     const bool onTabBar = watched == tabBar();
     if ((onList || onTabBar) && event->type() == QEvent::ShortcutOverride) {
-        const int key = static_cast<QKeyEvent *>(event)->key();
-        // tab 条只认领回车——导航键在那儿是切 tab 用的，必须交回原生行为
-        if (isActivateKey(key) || (onList && isNavigationKey(key)))
+        const auto *ke = static_cast<QKeyEvent *>(event);
+        const bool plain = ke->modifiers() == Qt::NoModifier;
+        // tab 条的 ←/→ 是它切 tab 的原生命令：不认领会被 seek 快捷键先匹配走，
+        // QTabBar::keyPressEvent 就收不到
+        const bool tabBarNav =
+            onTabBar && plain && (ke->key() == Qt::Key_Left || ke->key() == Qt::Key_Right);
+        if (isActivateKey(ke->key()) || (onList && plain && isNavigationKey(ke->key())) ||
+            tabBarNav)
             event->accept();
     }
     // N49 §2.7：焦点在搜索框时认领无修饰键的按键——全局单键动作（空格暂停、
