@@ -115,7 +115,8 @@ def check(rows):
                     problems.append(f"第 {round_no} 次施压没有结果行")
                 elif cover != want:
                     problems.append(f"第 {round_no} 次施压后 cover={cover} ≠ 期望 {want}")
-        if ratio and scenario != "press-toggle":
+        if ratio and not scenario.startswith("press-"):
+            # 施压剧本没有拖动，启动与换壳产生的 mini resize 行会混进样本
             # 一拍落两行：合成器给的 raw configure（spontaneous=1）与产品保比写回的那一下
             # （spontaneous=0）。保比说的是后者，只取程序性写回；分组键用 beat（row[3]），
             # 同拍只留最后一行。Windows 没有合成器那一拍：Qt 的 resize 全部带 spontaneous=1，

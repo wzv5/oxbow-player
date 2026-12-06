@@ -9,8 +9,8 @@ mac 的独有前提：
 - 合成指针要辅助功能授权（TCC 认会话宿主，不认脚本文件；换机 / 换会话要重新授权）。
 - 系统标题栏归 AppKit，双击 zoom 不经产品，产品形态也不会因此翻——`title-dblclick`
   先真跑一次，取不到覆盖态就按未覆盖报（退出码 3）。
-- 没有合成器施压口，`press-mini` / `press-cover` 一律未覆盖；键盘施压 `press-toggle`
-  走 CGEventPost 真按键（与指针同一张授权），前提是能把被测进程顶到前台。
+- 没有合成器施压口，`press-mini` / `press-cover` 一律未覆盖；键盘施压 `press-toggle` /
+  `press-mini-key` 走 CGEventPost 真按键（与指针同一张授权），前提是能把被测进程顶到前台。
 
 用法：
   python tests/wintrace_mac.py --scenario cover-seq --trace /tmp/wt-cover.csv --judge
@@ -34,7 +34,7 @@ COL_FRAME_GEO = 15
 DEFAULT_APP = os.path.expanduser("~/oxbow-build-wintrace/oxbow.app/Contents/MacOS/oxbow")
 
 # 被测层分派：手势剧本要注入，其余剧本只等 done 或按未覆盖收尾
-GESTURES = ("title-drag", "title-dblclick", "mini-drag", "press-toggle")
+GESTURES = ("title-drag", "title-dblclick", "mini-drag", "press-toggle", "press-mini-key")
 UNCOVERED = {
     "press-mini": "no-synthesizer-port",
     "press-cover": "no-synthesizer-port",
@@ -96,6 +96,7 @@ def click(x, y, clicks=1):
 # AXFrontmost 顶前台（授权与指针同一张），顶不动再退回 NSRunningApplication。
 # 键码是物理键：kVK_ANSI_I 落的是布局翻译前的那个键，IME 截走时按键到不了产品。
 KVK_ANSI_I = 34
+KVK_ANSI_F = 3
 
 CF = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
 CF.CFStringCreateWithCString.restype = ctypes.c_void_p
@@ -121,6 +122,19 @@ def cf_str(text):
     return CF.CFStringCreateWithCString(None, text.encode("utf-8"), 0x08000100)  # UTF-8
 
 
+def objc_lib():
+    """libobjc 句柄；AppKit 要先载入，objc_getClass 才找得到它的类。"""
+    objc = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
+    objc.objc_getClass.restype = ctypes.c_void_p
+    objc.objc_getClass.argtypes = [ctypes.c_char_p]
+    objc.sel_registerName.restype = ctypes.c_void_p
+    objc.sel_registerName.argtypes = [ctypes.c_char_p]
+    objc.objc_msgSend.restype = ctypes.c_void_p
+    objc.objc_msgSend.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    ctypes.CDLL("/System/Library/Frameworks/AppKit.framework/AppKit")
+    return objc
+
+
 def frontmost(pid):
     """读 AXFrontmost；读不到返回 None（授权不足或进程已退）。"""
     app = AS.AXUIElementCreateApplication(pid)
@@ -138,6 +152,23 @@ def frontmost(pid):
     return result
 
 
+def front_pid():
+    """窗口服务器认定的前台 app pid（NSWorkspace）；读不到返回 None。
+
+    AXFrontmost 会误报：合成键实际投给了别的 app，"键会落到谁"只能问这一侧。
+    """
+    objc = objc_lib()
+    workspace = objc.objc_msgSend(objc.objc_getClass(b"NSWorkspace"),
+                                  objc.sel_registerName(b"sharedWorkspace"))
+    if not workspace:
+        return None
+    app = objc.objc_msgSend(workspace, objc.sel_registerName(b"frontmostApplication"))
+    if not app:
+        return None
+    objc.objc_msgSend.restype = ctypes.c_int
+    return int(objc.objc_msgSend(app, objc.sel_registerName(b"processIdentifier")))
+
+
 def ax_activate(pid):
     app = AS.AXUIElementCreateApplication(pid)
     if not app:
@@ -151,18 +182,10 @@ def ax_activate(pid):
 
 def objc_activate(pid):
     """AX 顶不动时的退路：NSRunningApplication activateWithOptions:3。"""
-    objc = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
-    objc.objc_getClass.restype = ctypes.c_void_p
-    objc.objc_getClass.argtypes = [ctypes.c_char_p]
-    objc.sel_registerName.restype = ctypes.c_void_p
-    objc.sel_registerName.argtypes = [ctypes.c_char_p]
-    objc.objc_msgSend.restype = ctypes.c_void_p
-    objc.objc_msgSend.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint64]
-    appkit = ctypes.CDLL("/System/Library/Frameworks/AppKit.framework/AppKit")
-    del appkit  # 只为把 AppKit 载进来，下面的 objc_getClass 才找得到这个类
-    cls = objc.objc_getClass(b"NSRunningApplication")
+    objc = objc_lib()
     instance = objc.objc_msgSend(
-        cls, objc.sel_registerName(b"runningApplicationWithProcessIdentifier:"), pid)
+        objc.objc_getClass(b"NSRunningApplication"),
+        objc.sel_registerName(b"runningApplicationWithProcessIdentifier:"), pid)
     if not instance:
         return False
     objc.objc_msgSend.restype = ctypes.c_bool
@@ -170,25 +193,41 @@ def objc_activate(pid):
     return bool(objc.objc_msgSend(instance, objc.sel_registerName(b"activateWithOptions:"), 3))
 
 
+def is_front(pid):
+    """前台判据：AXFrontmost 只作快路径，落定与否以 NSWorkspace 的进程号为准。"""
+    real = front_pid()
+    if real is None:
+        return bool(frontmost(pid))
+    return real == pid
+
+
 def activate(trace, pid):
     """把被测进程顶到前台；返回用了哪条路（用于轨迹里留证）。"""
-    if frontmost(pid):
+    if is_front(pid):
         return "already"
     for name, attempt in (("ax", ax_activate), ("objc", objc_activate)):
         if attempt(pid):
             time.sleep(0.4)
-            if frontmost(pid) is not False:
+            if is_front(pid):
                 return name
     return "failed"
 
 
-def press_i():
-    """按一次 I：只发按下与抬起，不夹修饰键（产品键位表认的是裸 I）。"""
+def press_key(code):
+    """按一次物理键：只发按下与抬起，不夹修饰键（产品键位表认的是裸键）。"""
     for down in (True, False):
-        event = CG.CGEventCreateKeyboardEvent(None, KVK_ANSI_I, down)
+        event = CG.CGEventCreateKeyboardEvent(None, code, down)
         CG.CGEventPost(0, event)
         CF.CFRelease(event)
         time.sleep(0.02)
+
+
+def press_i():
+    press_key(KVK_ANSI_I)
+
+
+def press_f():
+    press_key(KVK_ANSI_F)
 
 
 def ready_row(trace):
@@ -319,39 +358,48 @@ def wait_cover(trace, since, want, timeout=8.0):
     return observed
 
 
-def run_press(trace, pid, rounds):
-    """键盘反复进出小窗：走产品键位表认领的 I，不是进程内 trigger。
+def run_press_sequence(trace, pid, steps, tag):
+    """按 (按键, want) 序列施压，逐发硬比。
 
-    每发之前都重新顶前台：VM 里窗口可能被别的会话抢走，键投错地方就会变成
-    "产品没反应"的假红。顶不动记 failed，由调用方按通道失败收尾。
+    每发之前都重新顶前台：窗口被别的会话抢走时键就投错地方，那会记成产品没反应。
     """
     backend = activate(trace, pid)
     wc.note(trace, f"press-activate={backend}")
     if backend == "failed":
         # 顶不到前台就是键投不到被测窗口：工具侧未覆盖（exit 3），不是产品红
-        wc.note(trace, "gesture=press-toggle;grab-failed;reason=no-frontmost")
+        wc.note(trace, f"gesture={tag};grab-failed;reason=no-frontmost")
         return False
-    for index in range(rounds):
+    for index, (send, want) in enumerate(steps):
         time.sleep(0.3)
-        want = "normal" if index % 2 else "mini"
         before = wc.last_cover(wc.read_rows(trace))
         if activate(trace, pid) == "failed":
             # 中途被别的 app 抢走且抢不回：这一发等于没按到，记未覆盖收口
-            wc.note(trace, "gesture=press-toggle;grab-failed;reason=no-frontmost")
+            wc.note(trace, f"gesture={tag};grab-failed;reason=no-frontmost")
             return False
         wc.note(trace, f"press=round{index + 1};from={before};want={want}")
         start = len(wc.read_rows(trace))
-        press_i()
+        send()
         cover = wait_cover(trace, start, want)
         frame = latest_frame(trace) or (0, 0, 0, 0)
         wc.note(trace, f"press-result=round{index + 1};cover={cover};"
                        f"geo={frame[0]}x{frame[1]}")
         if cover != want:
             return False
-        # 等落定再发下一次：本剧本量的是"每按一次都真翻形态"，连按会把多次请求
-        # 挤进同一次形态切换的编排里，测的就不是单次路径
+        # 等落定再发下一发：连按会把多次请求挤进同一次形态切换，测不到单次路径
         time.sleep(0.5)
     return True
+
+
+def run_press(trace, pid, rounds):
+    """键盘反复进出小窗：走产品键位表认领的 I，不是进程内 trigger。"""
+    steps = [(press_i, "normal" if index % 2 else "mini") for index in range(rounds)]
+    return run_press_sequence(trace, pid, steps, "press-toggle")
+
+
+def run_press_mini_key(trace, pid):
+    """小窗进出后按键：换壳把 first responder 收归窗口自身，回到普通后 F 仍须进 mpv。"""
+    steps = [(press_i, "mini"), (press_i, "normal"), (press_f, "fs"), (press_f, "normal")]
+    return run_press_sequence(trace, pid, steps, "press-mini-key")
 
 
 def zoomed_now(trace, since):
@@ -422,6 +470,8 @@ def main(argv):
                     ok = run_mini_drag(trace)
                 elif args.scenario == "press-toggle":
                     ok = run_press(trace, process.pid, args.rounds or 6)
+                elif args.scenario == "press-mini-key":
+                    ok = run_press_mini_key(trace, process.pid)
                 else:
                     ok = run_title(trace, args.scenario)
                     if args.scenario == "title-drag" and not moved_since(trace, since):

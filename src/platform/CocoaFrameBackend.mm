@@ -303,6 +303,11 @@ void CocoaFrameBackend::applyShell(bool titled) {
                : NSWindowStyleMaskBorderless;
     if (nsw.styleMask != wanted)
         nsw.styleMask = wanted;
+    // 换掩码会把 first responder 收归窗口自身，keyDown 从此不进 contentView（Qt 的
+    // QNSView），只剩 key equivalent 能到快捷键系统——插件键照常、mpv 键全断。
+    // 只在 responder 正是窗口时交还，IME 与控件级 responder 不碰，也不改 Qt 焦点控件
+    if (nsw.firstResponder == nsw && nsw.contentView)
+        [nsw makeFirstResponder:nsw.contentView];
 }
 
 void CocoaFrameBackend::applyMiniSize() {
