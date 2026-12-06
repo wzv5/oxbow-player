@@ -157,4 +157,9 @@ enum class OsdOverlayId : int {
     CacheStatus,    // 自增 = 1002：CacheStatusOsd 缓冲持续态
 };
 
+// ——N203 overlay 模板字体族——
+// 取通用族名，字体实体与缺字回退交给各平台 libass 后端。宿主族名不能进模板：mac 上它是
+// 隐藏名 .AppleSystemUIFont，CoreText 解析成 Helvetica 后缺字回退被拒，中文一律方框
+inline QString osdFontFamily() { return QStringLiteral("sans-serif"); }
+
 } // namespace App

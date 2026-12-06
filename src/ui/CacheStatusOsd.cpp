@@ -22,8 +22,7 @@ QString escapeOverlayText(const QString &text) {
 } // namespace
 
 CacheStatusOsd::CacheStatusOsd(QWidget *hostWindow, QWidget *videoWidget, MpvController *controller)
-    : QObject(hostWindow), m_host(hostWindow), m_videoWidget(videoWidget),
-      m_controller(controller) {
+    : QObject(hostWindow), m_videoWidget(videoWidget), m_controller(controller) {
     m_delayTimer = new QTimer(this);
     m_delayTimer->setSingleShot(true);
     connect(m_delayTimer, &QTimer::timeout, this, &CacheStatusOsd::onDelayTimeout);
@@ -147,12 +146,12 @@ void CacheStatusOsd::refreshNow() {
     m_percent = qMax(m_percent, raw);
     // 两行拼一条 Dialogue 用 \N 行内换行——data 按换行拆条，分开写会各自按 \pos
     // 定位而叠在一起；\rDefault 钉在 mpv 对 osd-overlay 轨道的编译默认样式（用户
-    // --osd-* 不入内，N113 实测口径），\fn 钉住宿主字体族
+    // --osd-* 不入内，N113 实测口径）
     const QString data =
         QStringLiteral(
             "{\\rDefault\\an1\\pos(12,%1)\\fn%2\\fs18\\b0\\i0\\u0\\s0\\fsp0\\fscx100\\fscy100"
             "\\bord1\\shad0\\blur0.4\\1a&H40&\\3a&H00&\\c&HFFFFFF&\\3c&H000000&\\q2}%3\\N%4")
-            .arg(QString::number(h - 8), m_host->font().family(),
+            .arg(QString::number(h - 8), App::osdFontFamily(),
                  escapeOverlayText(tr("Buffering… %1%").arg(m_percent)),
                  escapeOverlayText(
                      tr("%1/s").arg(Util::formatFileSize(qMax<qint64>(qint64(0), speed)))));

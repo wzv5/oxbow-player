@@ -175,7 +175,7 @@ void OsdController::sendOverlay(const QString &text, int w, int h) {
     m_controller->command({QStringLiteral("osd-overlay"),
                            QString::number(static_cast<int>(App::OsdOverlayId::Message)),
                            QStringLiteral("ass-events"),
-                           assembleOverlayAss(m_host->font().family(), m_overlayFontSize, text),
+                           assembleOverlayAss(App::osdFontFamily(), m_overlayFontSize, text),
                            QString::number(w), QString::number(h), QStringLiteral("-1")});
 }
 

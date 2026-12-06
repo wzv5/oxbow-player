@@ -36,7 +36,6 @@ class CacheStatusOsd : public QObject {
     void updateState();
     void refreshNow(); // 现读两属性 → 组装 → 重发
 
-    QWidget *m_host = nullptr;        // 主窗：QObject 父 + 字体来源
     QWidget *m_videoWidget = nullptr; // 视频区：overlay res 取其逻辑尺寸
     MpvController *m_controller = nullptr;
     // ——显示条件三标志（N153：三观察任一为真即视为缓冲，NONE 归 false）——
