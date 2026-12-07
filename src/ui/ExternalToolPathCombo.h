@@ -10,10 +10,9 @@
 class ExternalToolPathCombo : public QWidget {
     Q_OBJECT
   public:
-    // configDir 供候选发现使用（ini 所在目录；启动侧与设置对话框语义一致）；插件目录
-    // 取 App::paths() 的出口在构造期定格（N147），与 configDir 一起注入 ExternalTool
-    // 那两只函数（它们只吃参数、不读单点）
-    ExternalToolPathCombo(const ExternalToolSpec &spec, const QString &configDir,
+    // iniDir 是候选的第一个位置；插件目录在构造期从 App::paths() 定格——两者一起喂给
+    // ExternalTool 的两只函数，本类不读单点之外的东西
+    ExternalToolPathCombo(const ExternalToolSpec &spec, const QString &iniDir,
                           QWidget *parent = nullptr);
 
     // 逻辑值：自动 = 空串；编辑框文本去空白后为空、或等于自动项文案均视为自动，
@@ -32,7 +31,7 @@ class ExternalToolPathCombo : public QWidget {
 
     ExternalToolSpec m_spec;
     QString m_pluginDir;
-    QString m_configDir;
+    QString m_iniDir;
     QString m_autoLabel;
     QComboBox *m_combo = nullptr;
 };

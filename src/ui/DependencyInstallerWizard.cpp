@@ -67,12 +67,12 @@ class DescriptionDelegate : public QStyledItemDelegate {
 } // namespace
 
 DependencyInstallerWizard::DependencyInstallerWizard(DependencyInstallJob *job,
-                                                     const QString &pluginDir,
+                                                     const QString &installRoot,
                                                      std::function<void()> executionRefresh,
                                                      QWidget *parent)
     : QWizard(parent, Qt::Window | Qt::WindowMinimizeButtonHint | Qt::WindowCloseButtonHint |
                           Qt::WindowSystemMenuHint),
-      m_job(job), m_pluginDir(pluginDir), m_executionRefresh(std::move(executionRefresh)) {
+      m_job(job), m_installRoot(installRoot), m_executionRefresh(std::move(executionRefresh)) {
     setWindowTitle(wizText(kWizardTitle));
     setWizardStyle(QWizard::ClassicStyle);
     // 末页（执行页）禁用 Back：执行不可逆进页即跑，回去既不重算也不刷新
@@ -110,7 +110,7 @@ DependencyInstallerWizard::DependencyInstallerWizard(DependencyInstallJob *job,
 void DependencyInstallerWizard::startQuerySession() {
     m_queriesRunning = true;
     m_job->beginWizardSession();
-    m_job->startQueries(m_pluginDir);
+    m_job->startQueries(m_installRoot);
 }
 
 void DependencyInstallerWizard::buildSelectPage() {
@@ -123,9 +123,9 @@ void DependencyInstallerWizard::buildSelectPage() {
     auto *hint = new QLabel(page);
     hint->setWordWrap(true);
     hint->setText(wizText(kHintCheckStates) + QLatin1Char('\n') +
-                  wizText(kHintInstallLocation, m_pluginDir.isEmpty()
+                  wizText(kHintInstallLocation, m_installRoot.isEmpty()
                                                     ? emptyCell()
-                                                    : QDir::toNativeSeparators(m_pluginDir)));
+                                                    : QDir::toNativeSeparators(m_installRoot)));
     layout->addWidget(hint);
 
     m_tree = new QTreeWidget(page);
@@ -210,7 +210,7 @@ void DependencyInstallerWizard::populateTree() {
             Row &row = m_rows[static_cast<size_t>(index)];
             row.item = item;
             row.facts.installed =
-                QFileInfo::exists(DependencySwap::pluginPath(m_pluginDir, installedMarkerOf(comp)));
+                QFileInfo::exists(DependencySwap::markerPath(m_installRoot, comp));
             // 模型不探测：已安装列由本地事实现算，该行探测侧出生即落定
             row.facts.probeSettled = isModelComponent(comp);
             setCheckState(row, row.facts.installed ? Qt::PartiallyChecked : Qt::Unchecked);
@@ -395,17 +395,17 @@ void DependencyInstallerWizard::onFinished(int installed, int removed, int faile
 bool DependencyInstallerWizard::ensureWritable() {
     QString location;
     QString error;
-    if (!m_pluginDir.isEmpty()) {
-        QTemporaryFile probe(QDir(m_pluginDir).filePath(QStringLiteral("oxbow-probe-XXXXXX")));
+    if (!m_installRoot.isEmpty()) {
+        QTemporaryFile probe(QDir(m_installRoot).filePath(QStringLiteral("oxbow-probe-XXXXXX")));
         probe.setAutoRemove(true);
         if (probe.open())
             return true;
-        location = QDir::toNativeSeparators(m_pluginDir);
+        location = QDir::toNativeSeparators(m_installRoot);
         error = probe.errorString();
     } else {
-        // 目录反查失败：位置无址可显示，原因由本侧给
+        // 安装根取不到：位置无址可显示，原因由本侧给
         location = emptyCell();
-        error = wizText(kReasonPluginDirUnknown);
+        error = wizText(kReasonInstallDirUnknown);
     }
     QMessageBox::warning(this, wizText(kDialogTitleNotWritable),
                          wizText(kDialogBodyNotWritable).arg(location, error));
@@ -419,7 +419,7 @@ bool DependencyInstallerWizard::askConfirmation(const QVector<PlanEntry> &plan) 
         const qint64 peak = planPeakDiskBytes(plan, [this](Id id) {
             return m_rows[static_cast<size_t>(id)].facts.query.downloadBytes;
         });
-        const QStorageInfo storage(m_pluginDir);
+        const QStorageInfo storage(m_installRoot);
         if (storage.isValid() && storage.bytesAvailable() >= 0 && peak > 0 &&
             storage.bytesAvailable() < peak)
             warning =
@@ -452,7 +452,7 @@ void DependencyInstallerWizard::initializePage(int id) {
     // 查询期日志只属于第一页：自启执行前清空日志框
     m_logBox->clear();
     m_executing = true;
-    m_job->startExecute(m_pluginDir, m_plan);
+    m_job->startExecute(m_installRoot, m_plan);
 }
 
 void DependencyInstallerWizard::reject() {

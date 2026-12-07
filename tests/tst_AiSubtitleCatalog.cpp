@@ -40,7 +40,8 @@ class TestAiSubtitleCatalog : public QObject {
     void builtinArraysShapeAndJoin();
     void selectAsrCommandByMode();
     void readSettingsPrefersWrittenValues();
-    void selfCheckPathsResolveUnderPluginDir();
+    void selfCheckPathsResolveUnderInstallRoot();
+    void selfCheckAnchorsRelativeArgsAtInstallRoot();
     void selfCheckRequiresConfiguredCustom();
     void selfCheckDispatchesByDomain();
     void customCommandBatchLaunch();
@@ -134,19 +135,19 @@ void TestAiSubtitleCatalog::readSettingsPrefersWrittenValues() {
     QVERIFY(values.translationModel.isEmpty());
 }
 
-void TestAiSubtitleCatalog::selfCheckPathsResolveUnderPluginDir() {
+void TestAiSubtitleCatalog::selfCheckPathsResolveUnderInstallRoot() {
 #ifdef Q_OS_WIN
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    const QString pluginDir = dir.path();
+    const QString installRoot = dir.path();
     // 内置形：程序段走三步解析（文件须真实存在，先造程序再取表），./ 开头的模型实参
-    // 按相对路径定形（不补后缀、不进 PATH），${wav_file} 与旗标不进清单
+    // 按安装根定形（不补后缀、不进 PATH），${wav_file} 与旗标不进清单
     const QStringList command =
         splitCommandLine(QStringLiteral("./funasr/llama-funasr-cli --enc ./model/enc.gguf"
                                         " -m ./model/llm.gguf --vad ./model/vad.gguf"
                                         " -a ${wav_file} --srt"));
-    createFiles({pluginDir + QStringLiteral("/funasr/llama-funasr-cli.exe")});
-    const QStringList paths = selfCheckPaths(command, pluginDir, QString());
+    createFiles({installRoot + QStringLiteral("/funasr/llama-funasr-cli.exe")});
+    const QStringList paths = selfCheckPaths(command, installRoot, QString());
     QCOMPARE(paths.size(), 4);
     QVERIFY(paths.at(0).endsWith(QStringLiteral("funasr/llama-funasr-cli.exe")));
     QVERIFY(paths.at(1).endsWith(QStringLiteral("model/enc.gguf")));
@@ -160,7 +161,41 @@ void TestAiSubtitleCatalog::selfCheckPathsResolveUnderPluginDir() {
 
     // 程序解析不到（文件撤掉）即整表为空、自检判不可用（N149）
     QVERIFY(QFile::remove(paths.at(0)));
-    QVERIFY(selfCheckPaths(command, pluginDir, QString()).isEmpty());
+    QVERIFY(selfCheckPaths(command, installRoot, QString()).isEmpty());
+#else
+    QSKIP("程序解析依赖后缀枚举语义，只在 Windows 侧成立");
+#endif
+}
+
+// `./` 实参不做加工、只按安装根锚定：子进程工作目录就是安装根，同名文件只摆在插件目录
+// 不算数；程序段仍走三步解析，插件目录那份能兜底
+void TestAiSubtitleCatalog::selfCheckAnchorsRelativeArgsAtInstallRoot() {
+#ifdef Q_OS_WIN
+    QTemporaryDir iniTmp;
+    QTemporaryDir pluginTmp;
+    QVERIFY(iniTmp.isValid() && pluginTmp.isValid());
+    const QString ini = QDir::cleanPath(iniTmp.path());
+    const QString plugin = QDir::cleanPath(pluginTmp.path());
+    const QStringList command =
+        splitCommandLine(QStringLiteral("./n205only/n205cli -m ./model/n205.bin -l auto"));
+
+    // 程序两份都在、模型只在插件目录：程序取安装根，模型仍按安装根拼（那里没有）
+    createFiles({ini + QStringLiteral("/n205only/n205cli.exe"),
+                 plugin + QStringLiteral("/n205only/n205cli.exe"),
+                 plugin + QStringLiteral("/model/n205.bin")});
+    const QStringList paths = selfCheckPaths(command, ini, plugin);
+    QCOMPARE(paths.size(), 2);
+    QVERIFY(paths.at(0).startsWith(ini));
+    QCOMPARE(paths.at(1), QDir::cleanPath(ini + QStringLiteral("/model/n205.bin")));
+    QVERIFY(!allFilesExist(paths));
+
+    // 程序只剩插件目录那份：程序段兜底成立，模型仍锚在安装根
+    QVERIFY(QFile::remove(ini + QStringLiteral("/n205only/n205cli.exe")));
+    createFiles({ini + QStringLiteral("/model/n205.bin")});
+    const QStringList fallback = selfCheckPaths(command, ini, plugin);
+    QVERIFY(fallback.at(0).startsWith(plugin));
+    QCOMPARE(fallback.at(1), QDir::cleanPath(ini + QStringLiteral("/model/n205.bin")));
+    QVERIFY(allFilesExist(fallback));
 #else
     QSKIP("程序解析依赖后缀枚举语义，只在 Windows 侧成立");
 #endif
@@ -175,50 +210,56 @@ void TestAiSubtitleCatalog::selfCheckRequiresConfiguredCustom() {
 }
 
 void TestAiSubtitleCatalog::selfCheckDispatchesByDomain() {
-    // 判据按域各立一条出口（ASR 认解析得到的程序与插件目录下的文件，翻译认服务端
+    // 判据按域各立一条出口（ASR 认解析得到的程序与安装根下的文件，翻译认服务端
     // 文件或端点）：两档模式并非同一件事，将来各自的档位不同步扩也不互相牵扯
 #ifdef Q_OS_WIN
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    const QString pluginDir = dir.path();
-    const QString iniDir = QString(); // 本套自检不吃 ini 目录，传空串照走
+    const QString installRoot = dir.path();
+    const QString noPluginDir = QString(); // 本套只摆一份，插件目录传空串照走
     const QString builtin = QLatin1String(kModeBuiltin);
     const QString custom = QLatin1String(kModeCustom);
 
     // 空目录：两域的内置档都判不可用（程序解析不到即整表为空）
-    QVERIFY(!asrAvailable(builtin, QStringLiteral("whatever"), pluginDir, iniDir));
-    QVERIFY(!translationAvailable(builtin, QStringLiteral("http://h:1/v1"), pluginDir, iniDir));
+    QVERIFY(!asrAvailable(builtin, QStringLiteral("whatever"), installRoot, noPluginDir));
+    QVERIFY(
+        !translationAvailable(builtin, QStringLiteral("http://h:1/v1"), installRoot, noPluginDir));
 
     // ASR 自定义档从"非空即真"改为"解析不到即假"：首段指向不存在的文件判不可用
-    QVERIFY(!asrAvailable(custom, QStringLiteral("mytool -f ${wav_file}"), pluginDir, iniDir));
+    QVERIFY(
+        !asrAvailable(custom, QStringLiteral("mytool -f ${wav_file}"), installRoot, noPluginDir));
 
     // 内置档不吃用户那一串：先造程序文件（解析前提），模型补齐前判不可用
-    createFiles({pluginDir + QStringLiteral("/whisper.cpp/whisper-cli.exe")});
-    QVERIFY(!asrAvailable(builtin, QString(), pluginDir, iniDir)); // 模型缺
-    const QStringList asrPaths = selfCheckPaths(builtinAsrCommand(), pluginDir, iniDir);
+    createFiles({installRoot + QStringLiteral("/whisper.cpp/whisper-cli.exe")});
+    QVERIFY(!asrAvailable(builtin, QString(), installRoot, noPluginDir)); // 模型缺
+    const QStringList asrPaths = selfCheckPaths(builtinAsrCommand(), installRoot, noPluginDir);
     QCOMPARE(asrPaths.size(), 3); // 程序 + 两个模型（${wav_file} 不进表）
     createFiles(asrPaths);
-    QVERIFY(asrAvailable(builtin, QStringLiteral("whatever"), pluginDir, iniDir));
+    QVERIFY(asrAvailable(builtin, QStringLiteral("whatever"), installRoot, noPluginDir));
 
     // 自定义档补上真实程序后转可用（只判程序，不查模型）
-    createFiles({pluginDir + QStringLiteral("/mytool.exe")});
-    QVERIFY(asrAvailable(custom, QStringLiteral("mytool -f ${wav_file}"), pluginDir, iniDir));
+    createFiles({installRoot + QStringLiteral("/mytool.exe")});
+    QVERIFY(
+        asrAvailable(custom, QStringLiteral("mytool -f ${wav_file}"), installRoot, noPluginDir));
     // 带子目录写法与只摆目录根（第 ② 步）同样判可用
-    createFiles({pluginDir + QStringLiteral("/tools/nested.exe")});
-    QVERIFY(asrAvailable(custom, QStringLiteral("tools/nested"), pluginDir, iniDir));
-    QVERIFY(asrAvailable(custom, QStringLiteral("./tools/nested"), pluginDir, iniDir));
+    createFiles({installRoot + QStringLiteral("/tools/nested.exe")});
+    QVERIFY(asrAvailable(custom, QStringLiteral("tools/nested"), installRoot, noPluginDir));
+    QVERIFY(asrAvailable(custom, QStringLiteral("./tools/nested"), installRoot, noPluginDir));
 
     // 补齐服务端与模型：翻译内置档随之转可用
-    createFiles({pluginDir + QStringLiteral("/llama.cpp/llama-server.exe")});
-    QVERIFY(!translationAvailable(builtin, QStringLiteral("http://h:1/v1"), pluginDir, iniDir));
-    const QStringList serverPaths = selfCheckPaths(builtinServerCommand(), pluginDir, iniDir);
+    createFiles({installRoot + QStringLiteral("/llama.cpp/llama-server.exe")});
+    QVERIFY(
+        !translationAvailable(builtin, QStringLiteral("http://h:1/v1"), installRoot, noPluginDir));
+    const QStringList serverPaths =
+        selfCheckPaths(builtinServerCommand(), installRoot, noPluginDir);
     QCOMPARE(serverPaths.size(), 2); // 服务端 + 模型
     createFiles(serverPaths);
-    QVERIFY(translationAvailable(builtin, QString(), pluginDir, iniDir));
+    QVERIFY(translationAvailable(builtin, QString(), installRoot, noPluginDir));
 
     // 翻译自定义档只判端点串非空：不解析程序、不探端口
-    QVERIFY(!translationAvailable(custom, QString(), pluginDir, iniDir));
-    QVERIFY(translationAvailable(custom, QStringLiteral("http://h:1/v1"), pluginDir, iniDir));
+    QVERIFY(!translationAvailable(custom, QString(), installRoot, noPluginDir));
+    QVERIFY(
+        translationAvailable(custom, QStringLiteral("http://h:1/v1"), installRoot, noPluginDir));
 #else
     QSKIP("程序解析依赖后缀枚举语义，只在 Windows 侧成立");
 #endif
@@ -243,7 +284,7 @@ void TestAiSubtitleCatalog::customCommandBatchLaunch() {
     const QStringList command =
         selectAsrCommand(QStringLiteral("custom"), QStringLiteral("marker.bat -f ${wav_file}"));
     QCOMPARE(command.first(), QStringLiteral("marker.bat"));
-    const QString program = Util::resolveExternalProgram(pluginDir, QString(), command.first());
+    const QString program = Util::resolveExternalProgram(QString(), pluginDir, command.first());
     QVERIFY(QFileInfo(program).isFile());
     QCOMPARE(QDir::cleanPath(program), QDir::cleanPath(bat));
 

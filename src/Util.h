@@ -30,16 +30,13 @@ bool passesExtensionFilter(const QString &nameOrPath, const QStringList &extensi
 // 只一层不递归——递归的环剪枝与部分成功语义归 DirProvider::collect
 QFileInfoList listFiles(const QString &dirPath, const QStringList &extensions);
 
-// 外部程序解析单点（N149）：命令行首段（程序写法）→ 可执行文件绝对路径，命不中返回
-// 空串。前导 `./`（可叠多个）剥掉后按形态分派：绝对写法拆"目录 + 名"回喂一次
-// findExecutable（绝对路径不套 Qt 的后缀清单，必须拆解）；相对与裸名先按原样写法、
-// 再按只留尾段，各在 pluginDir 与 iniDir 上搜一次（两目录一次喂入、插件目录在前，
-// 同名并存随包那份优先），两步都落空最后拿尾段搜系统 PATH——带子目录的写法绝不进
-// PATH。后缀枚举用 Qt 自己的固定清单（.com/.exe/.bat/.cmd），不镜像 PATHEXT；出表
-// 恒为正斜杠绝对路径，输入的大小写形态原样透出。`..` 越界照常拼，本层不做路径安全
-// 语义；token 空白或剥完 `./` 后为空返回空串。两目录入参为空只表示"这一档没得搜"
-// （空串不入搜索表、两目录同形只搜一次），不因此提前判不可得
-QString resolveExternalProgram(const QString &pluginDir, const QString &iniDir,
+// 外部程序解析单点：命令行首段（程序写法）→ 可执行文件绝对路径，命不中返回空串。
+// 次序为 ini 目录 → 插件目录 → PATH，同名并存时安装根那份胜出；带子目录的写法不进
+// PATH。绝对写法必须拆"目录 + 名"回喂 findExecutable——那一步不套 Qt 的后缀清单。
+// 后缀枚举用 Qt 的固定清单（.com/.exe/.bat/.cmd），不镜像 PATHEXT；出表恒为正斜杠
+// 绝对路径，大小写形态原样透出；`..` 越界照常拼，本层不做路径安全语义。两目录入参
+// 为空只表示"这一档没得搜"（空串不入表、同形只搜一次），不因此提前判不可得
+QString resolveExternalProgram(const QString &iniDir, const QString &pluginDir,
                                const QString &token);
 
 // 起进程日志用的命令行串（N149 §2.4）：定形后的程序绝对路径 + 全部实参连成一行；

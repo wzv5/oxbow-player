@@ -29,10 +29,11 @@ class DependencyInstallJob : public QObject {
     void beginWizardSession();
 
     // 查询 + 探测七项；已成功的查询直接回填缓存
-    void startQueries(const QString &pluginDir);
+    void startQueries(const QString &installRoot);
 
     // 执行计划；plan 里的动作由第一页算定，进页不再重算
-    void startExecute(const QString &pluginDir, const QVector<DependencyCatalog::PlanEntry> &plan);
+    void startExecute(const QString &installRoot,
+                      const QVector<DependencyCatalog::PlanEntry> &plan);
 
     // 任意线程可调：置取消旗并 abort 在途 HTTP 作业（进程 kill 由工作线程的等待循环做）
     void cancel();
@@ -59,11 +60,11 @@ class DependencyInstallJob : public QObject {
     };
 
     // —— 以下全部跑在工作线程 ——
-    void runQueries(const QString &pluginDir);
-    void runExecute(const QString &pluginDir, const QVector<DependencyCatalog::PlanEntry> &plan);
+    void runQueries(const QString &installRoot);
+    void runExecute(const QString &installRoot, const QVector<DependencyCatalog::PlanEntry> &plan);
 
-    void probeAll(const QString &pluginDir);
-    void probeExecutable(const QString &pluginDir, const DependencyCatalog::Component &comp);
+    void probeAll(const QString &installRoot);
+    void probeExecutable(const QString &installRoot, const DependencyCatalog::Component &comp);
 
     DependencyCatalog::SourceQuery queryComponent(DependencyCatalog::Id id);
     DependencyCatalog::SourceQuery queryGitHub(DependencyCatalog::Id id);
@@ -78,11 +79,11 @@ class DependencyInstallJob : public QObject {
     HttpClient::Response blockingRequest(const HttpClient &client,
                                          const HttpClient::Request &request);
 
-    void executeEntry(const QString &pluginDir, const DependencyCatalog::PlanEntry &entry,
+    void executeEntry(const QString &installRoot, const DependencyCatalog::PlanEntry &entry,
                       Outcome &outcome);
-    void executeRemove(const QString &pluginDir, const DependencyCatalog::Component &comp,
+    void executeRemove(const QString &installRoot, const DependencyCatalog::Component &comp,
                        Outcome &outcome);
-    void executeInstall(const QString &pluginDir, const DependencyCatalog::PlanEntry &entry,
+    void executeInstall(const QString &installRoot, const DependencyCatalog::PlanEntry &entry,
                         const DependencyCatalog::Component &comp, Outcome &outcome);
     bool downloadWithRetry(DependencyCatalog::Id id, const DependencyCatalog::SourceQuery &query,
                            const QString &destFile);
@@ -91,7 +92,7 @@ class DependencyInstallJob : public QObject {
                       const QByteArray &expectedSha256, const QString &destFile,
                       DependencyCatalog::DownloadFailure *failure, QString *error, int *httpStatus,
                       qint64 *received);
-    bool extractPackage(const QString &pluginDir, DependencyCatalog::Id id,
+    bool extractPackage(const QString &installRoot, DependencyCatalog::Id id,
                         const QString &packageFile);
     QString findTar() const;
     void sleepCancellable(int ms);

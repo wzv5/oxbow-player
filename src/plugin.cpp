@@ -372,10 +372,10 @@ static int run(mpv_handle *handle, const QStringList &launchFiles) {
                      << " resolved=" << backendName(requestedBackend);
 
 #ifdef OXBOW_WITH_OPTIONAL_DEPENDENCY_INSTALLER
-    // N150：启动清理——删上轮安装器留在插件目录的整个 .oxbow-install/（含 backup /
-    // stage / extract 与残留包）。不做跨启动的备份恢复：崩溃在交换窗口里就重装该项；
-    // 删不掉的项记日志、不阻断启动，安装器打开时再清一次
-    DependencySwap::cleanupTempRoot(App::paths().pluginDir());
+    // 启动清理：删安装器留在安装根的整个 .oxbow-install/。不做跨启动的备份恢复——崩在
+    // 交换窗口里就重装该项；删不掉的项只记日志、不阻断启动（只读部署下删不掉是常态），
+    // 安装器打开时再清一次
+    DependencySwap::cleanupTempRoot(App::paths().iniDir());
 #endif
 
     // N84：启动诊断行，自报版本身份，与 About 对话框同源
@@ -388,7 +388,7 @@ static int run(mpv_handle *handle, const QStringList &launchFiles) {
     {
         QSettings s(configFile, QSettings::IniFormat);
         MediaInfoHelper::preload(s.value(externalToolIniKey(ExternalTool::MediaInfo)).toString(),
-                                 App::paths().pluginDir(), App::paths().iniDir());
+                                 App::paths().iniDir(), App::paths().pluginDir());
     }
 
     // N143：sub-delay 追加进 --reset-on-next-file——手册载明该选项默认不重置任何项，

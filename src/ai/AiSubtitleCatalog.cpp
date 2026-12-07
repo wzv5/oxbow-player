@@ -19,6 +19,9 @@ constexpr const char *kNoAudioTrack =
     QT_TRANSLATE_NOOP("AiSubtitleCatalog", "No audio track available");
 constexpr const char *kAsrStartFailed =
     QT_TRANSLATE_NOOP("AiSubtitleCatalog", "Failed to start ASR: %1");
+// 程序段与实参都以安装根为基准：根取不到就没有可跑的前提
+constexpr const char *kInstallLocationUnknown =
+    QT_TRANSLATE_NOOP("AiSubtitleCatalog", "The install location could not be determined");
 constexpr const char *kAsrCommandInvalid =
     QT_TRANSLATE_NOOP("AiSubtitleCatalog", "ASR command line is invalid");
 constexpr const char *kAsrFailed = QT_TRANSLATE_NOOP("AiSubtitleCatalog", "ASR failed: %1");
@@ -101,10 +104,9 @@ constexpr TargetLanguage kTargetLanguages[] = {
     {"Cantonese", "yue"},
 };
 
-// 内置档的判据对象是内置命令解析定形后的那批文件（自定义串在这一档根本不参与运行）
-bool builtinCommandFilesExist(const QStringList &command, const QString &pluginDir,
-                              const QString &iniDir) {
-    const QStringList paths = selfCheckPaths(command, pluginDir, iniDir);
+bool builtinCommandFilesExist(const QStringList &command, const QString &iniDir,
+                              const QString &pluginDir) {
+    const QStringList paths = selfCheckPaths(command, iniDir, pluginDir);
     return !paths.isEmpty() && allFilesExist(paths);
 }
 
@@ -200,20 +202,23 @@ QStringList expandArg(const QStringList &args, const QString &token, const QStri
     return out;
 }
 
-QStringList selfCheckPaths(const QStringList &command, const QString &pluginDir,
-                           const QString &iniDir) {
+QStringList selfCheckPaths(const QStringList &command, const QString &iniDir,
+                           const QString &pluginDir) {
     if (command.isEmpty())
         return {};
-    // 程序段走通用解析（两目录 + PATH 三步，N149）；解析不到即整表为空、自检判不可用
-    const QString program = Util::resolveExternalProgram(pluginDir, iniDir, command.first());
+    // 程序段走三步解析（ini 目录 → 插件目录 → PATH）；解析不到即整表为空
+    const QString program = Util::resolveExternalProgram(iniDir, pluginDir, command.first());
     if (program.isEmpty())
         return {};
+    // `./` 实参只按子进程的工作目录（安装根）拼绝对路径判存在：实参原样下发，这里改写或
+    // 换基准都会让自检与运行期分家
     QStringList paths;
     paths << program;
     for (int i = 1; i < command.size(); ++i) {
-        if (!command.at(i).startsWith(QStringLiteral("./")))
+        const QString &arg = command.at(i);
+        if (!arg.startsWith(QStringLiteral("./")))
             continue;
-        paths << QDir::cleanPath(QDir(pluginDir).filePath(command.at(i).mid(2)));
+        paths << QDir::cleanPath(QDir(iniDir).filePath(arg.mid(2)));
     }
     return paths;
 }
@@ -250,23 +255,23 @@ Settings readSettings(QSettings &ini) {
     return settings;
 }
 
-bool asrAvailable(const QString &mode, const QString &customCommand, const QString &pluginDir,
-                  const QString &iniDir) {
+bool asrAvailable(const QString &mode, const QString &customCommand, const QString &iniDir,
+                  const QString &pluginDir) {
     if (mode == QLatin1String(kModeBuiltin))
-        return builtinCommandFilesExist(builtinAsrCommand(), pluginDir, iniDir);
+        return builtinCommandFilesExist(builtinAsrCommand(), iniDir, pluginDir);
     // 自定义档：非空前置之后判第 0 项解析得到真实文件（N149 从"非空即真"收紧）
     if (!isConfigured(customCommand))
         return false;
     const QStringList tokens = splitCommandLine(customCommand);
     if (tokens.isEmpty())
         return false;
-    return !Util::resolveExternalProgram(pluginDir, iniDir, tokens.first()).isEmpty();
+    return !Util::resolveExternalProgram(iniDir, pluginDir, tokens.first()).isEmpty();
 }
 
-bool translationAvailable(const QString &mode, const QString &customEndpoint,
-                          const QString &pluginDir, const QString &iniDir) {
+bool translationAvailable(const QString &mode, const QString &customEndpoint, const QString &iniDir,
+                          const QString &pluginDir) {
     if (mode == QLatin1String(kModeBuiltin))
-        return builtinCommandFilesExist(builtinServerCommand(), pluginDir, iniDir);
+        return builtinCommandFilesExist(builtinServerCommand(), iniDir, pluginDir);
     return isConfigured(customEndpoint);
 }
 
@@ -379,6 +384,8 @@ QString reasonNoAudioTrack() { return catalogText(kNoAudioTrack); }
 QString reasonAsrStartFailed(const QString &detail) {
     return catalogText(kAsrStartFailed).arg(detail);
 }
+
+QString reasonInstallLocationUnknown() { return catalogText(kInstallLocationUnknown); }
 
 QString reasonAsrCommandInvalid() { return catalogText(kAsrCommandInvalid); }
 

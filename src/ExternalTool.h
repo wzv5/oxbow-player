@@ -24,20 +24,20 @@ const ExternalToolSpec &externalToolSpec(ExternalTool tool);
 // 设置目录那侧按自己的声明写、由 validateCatalog 对着定义校验
 QString externalToolIniKey(ExternalTool tool);
 
-// 候选路径：插件目录 → 配置文件目录 → PATH 各目录 →（Linux）shim 同款标准库目录。
+// 候选路径：ini 目录 → 插件目录 → PATH 各目录 →（Linux）shim 同款标准库目录。
 // 只返回存在的文件，按规范化后的完整路径去重（Windows 下大小写不敏感），保持发现
-// 顺序；出表按平台原生分隔符呈现（这些串直接进下拉框与 ini）。两目录一律由调用方
-// 注入（N147 的 App::paths() 出口在调用点取，本层不反查、不读单点）
-QStringList externalToolCandidates(const ExternalToolSpec &spec, const QString &pluginDir,
-                                   const QString &configDir);
+// 顺序；出表按平台原生分隔符呈现（这些串直接进下拉框与 ini）。两目录由调用方注入，
+// 本层不读单点——用例可自己摆目录
+QStringList externalToolCandidates(const ExternalToolSpec &spec, const QString &iniDir,
+                                   const QString &pluginDir);
 
 // 文件对话框过滤器：显示名 + 目标文件名，只此一个（不提供 All files——浏览面
 // 只能命中 shim 认的目标名）
 QString externalToolBrowseFilter(const ExternalToolSpec &spec);
 
-// 路径选择（N146）：ini 显式值 trim 后非空即走解析定形（N149：插件目录 → 配置文件
-// 目录 → PATH 三步，解析不到判不可用），否则取候选表首项，都没有返回空串。ffmpeg
-// 进程与 MediaInfo 库的"ini 值优先、缺席自动发现"共用这一个选择点；加载目标的校验
-// 与绝对化是另一条口径，住 MediaInfoHelper。两目录同样由调用方注入
+// 路径选择：ini 显式值 trim 后非空即走三步解析定形（ini 目录 → 插件目录 → PATH），
+// 解析不到判不可用；否则取候选表首项，都没有返回空串。ffmpeg 进程与 MediaInfo 库的
+// "ini 值优先、缺席自动发现"共用这一个选择点；加载目标的校验与绝对化是另一条口径，
+// 住 MediaInfoHelper
 QString externalToolResolvedPath(const ExternalToolSpec &spec, const QString &configured,
-                                 const QString &pluginDir, const QString &configDir);
+                                 const QString &iniDir, const QString &pluginDir);

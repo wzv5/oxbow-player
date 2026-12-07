@@ -56,13 +56,13 @@ QString externalToolIniKey(ExternalTool tool) {
     return QString::fromLatin1(externalToolSpec(tool).iniKey);
 }
 
-QStringList externalToolCandidates(const ExternalToolSpec &spec, const QString &pluginDir,
-                                   const QString &configDir) {
+QStringList externalToolCandidates(const ExternalToolSpec &spec, const QString &iniDir,
+                                   const QString &pluginDir) {
     QStringList dirs;
-    if (!pluginDir.isEmpty())
+    if (!iniDir.isEmpty())
+        dirs << iniDir;
+    if (!pluginDir.isEmpty() && pluginDir != iniDir)
         dirs << pluginDir;
-    if (!configDir.isEmpty())
-        dirs << configDir;
     const QStringList pathDirs =
         qEnvironmentVariable("PATH").split(QDir::listSeparator(), Qt::SkipEmptyParts);
     for (const QString &dir : pathDirs)
@@ -103,14 +103,13 @@ QString externalToolBrowseFilter(const ExternalToolSpec &spec) {
            QStringLiteral(" (%1)").arg(spec.targetFileName);
 }
 
-// N143 起的解析单点；N149 起显式值经 Util::resolveExternalProgram 三步解析定形
-// （插件目录 → ini 目录 → PATH，判据与自检同源），空串回落候选表首项（出表前
+// 显式值经三步解析定形（ini 目录 → 插件目录 → PATH），空串回落候选表首项（出表前
 // 逐项验过 isFile，天然存在），都没有判不可用
 QString externalToolResolvedPath(const ExternalToolSpec &spec, const QString &configured,
-                                 const QString &pluginDir, const QString &configDir) {
+                                 const QString &iniDir, const QString &pluginDir) {
     const QString trimmed = configured.trimmed();
     if (!trimmed.isEmpty())
-        return Util::resolveExternalProgram(pluginDir, configDir, trimmed);
-    const QStringList candidates = externalToolCandidates(spec, pluginDir, configDir);
+        return Util::resolveExternalProgram(iniDir, pluginDir, trimmed);
+    const QStringList candidates = externalToolCandidates(spec, iniDir, pluginDir);
     return candidates.isEmpty() ? QString() : candidates.first();
 }

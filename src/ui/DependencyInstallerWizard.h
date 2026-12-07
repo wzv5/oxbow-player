@@ -23,8 +23,8 @@ class DependencyInstallerWizard : public QWizard {
         std::function<bool()> m_validate;
     };
 
-    // executionRefresh：执行收口后由主窗回调（重解析外部工具 / 重预载 MediaInfo）
-    DependencyInstallerWizard(DependencyInstallJob *job, const QString &pluginDir,
+    // executionRefresh：执行收口后回调，用于按新的落盘结果重解析外部工具
+    DependencyInstallerWizard(DependencyInstallJob *job, const QString &installRoot,
                               std::function<void()> executionRefresh, QWidget *parent = nullptr);
 
   protected:
@@ -41,7 +41,7 @@ class DependencyInstallerWizard : public QWizard {
     void buildSelectPage();
     void buildExecutePage();
     void populateTree();
-    // 开一轮查询会话：清本会话的 host 失败记录、按插件目录重探重查
+    // 开一轮查询会话：清本会话的 host 失败记录、按安装根重探重查
     void startQuerySession();
     void renderRow(DependencyCatalog::Id id);
     void renderStatus();
@@ -67,7 +67,7 @@ class DependencyInstallerWizard : public QWizard {
     void onFinished(int installed, int removed, int failed, int skipped);
 
     DependencyInstallJob *m_job = nullptr;
-    QString m_pluginDir;
+    QString m_installRoot;
     std::function<void()> m_executionRefresh;
     std::array<Row, DependencyCatalog::kComponentCount> m_rows;
     bool m_checkGuard = false;

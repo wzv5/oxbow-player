@@ -28,18 +28,24 @@ LocalLlmServer::LocalLlmServer(QObject *parent) : QObject(parent) {
 
 LocalLlmServer::~LocalLlmServer() { finishProcess(); }
 
-void LocalLlmServer::start(const QStringList &command, const QString &pluginDir,
-                           const QString &iniDir) {
+void LocalLlmServer::start(const QStringList &command, const QString &iniDir,
+                           const QString &pluginDir) {
     stop();
     m_line.clear();
     m_tail.clear();
     m_state = State::Starting;
 
+    if (iniDir.isEmpty()) {
+        // 工作目录与 `./` 实参的基准不在就没法起：按启动失败收口
+        fail();
+        return;
+    }
     if (command.isEmpty()) {
         fail();
         return;
     }
-    const QString program = Util::resolveExternalProgram(pluginDir, iniDir, command.first());
+    // 实参原样下发，`./` 写法由服务端按工作目录（安装根）解析
+    const QString program = Util::resolveExternalProgram(iniDir, pluginDir, command.first());
     if (program.isEmpty()) {
         fail();
         return;
@@ -48,7 +54,7 @@ void LocalLlmServer::start(const QStringList &command, const QString &pluginDir,
 
     m_process = new QProcess(this);
     m_process->setProcessChannelMode(QProcess::MergedChannels);
-    m_process->setWorkingDirectory(pluginDir);
+    m_process->setWorkingDirectory(iniDir);
     connect(m_process, &QProcess::readyReadStandardOutput, this, &LocalLlmServer::ingestOutput);
     connect(m_process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart && m_state == State::Starting)

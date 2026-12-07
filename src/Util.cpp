@@ -91,7 +91,7 @@ QFileInfoList listFiles(const QString &dirPath, const QStringList &extensions) {
     return out;
 }
 
-QString resolveExternalProgram(const QString &pluginDir, const QString &iniDir,
+QString resolveExternalProgram(const QString &iniDir, const QString &pluginDir,
                                const QString &token) {
     QString name = token.trimmed();
     while (name.startsWith(QStringLiteral("./")))
@@ -105,10 +105,10 @@ QString resolveExternalProgram(const QString &pluginDir, const QString &iniDir,
 
     const QString tail = info.fileName();
     QStringList dirs;
-    if (!pluginDir.isEmpty())
-        dirs << pluginDir;
-    if (!iniDir.isEmpty() && iniDir != pluginDir)
+    if (!iniDir.isEmpty())
         dirs << iniDir;
+    if (!pluginDir.isEmpty() && pluginDir != iniDir)
+        dirs << pluginDir;
 
     if (!dirs.isEmpty()) {
         const QString direct = QStandardPaths::findExecutable(name, dirs);

@@ -125,7 +125,7 @@ class TestUtil : public QObject {
     // 三步各命中一次：① 带子目录只在两目录命中、② 只摆目录根靠尾段命中、③ 尾段在
     // PATH 命中（含控制项：先证裸名读的是当下 PATH）；带子目录的写法绝不进 PATH
     void resolveExternalProgramThreeSteps();
-    // 两目录各命中一形：只摆 ini 目录命中、同名并存插件目录优先、ini 留空只用插件目录
+    // 两目录各命中一形：只摆 ini 目录命中、同名并存 ini 目录优先、ini 留空只用插件目录
     void resolveExternalProgramTwoDirs();
     // 绝对写法拆解回喂：无后缀补可命中、带后缀大小写原样、不存在判不可得、不进 PATH
     // 也不依赖两个目录入参
@@ -1067,19 +1067,19 @@ void TestUtil::resolveExternalProgramThreeSteps() {
     // ①：带子目录的写法（正 / 反斜杠）只在插件目录的子目录上命中，
     // 根上那份同名文件不干扰（①查的是整条写法）
     const QString step1 =
-        Util::resolveExternalProgram(plugin, ini, QStringLiteral("./n149dir/n149cli"));
+        Util::resolveExternalProgram(ini, plugin, QStringLiteral("./n149dir/n149cli"));
     QCOMPARE(QFileInfo(step1).absolutePath(),
              QDir(plugin).absoluteFilePath(QStringLiteral("n149dir")));
     QVERIFY(QFileInfo(step1).isFile());
     // 出表形态钉死：正斜杠绝对路径、写法里的 ./ 与反斜杠都不透出（§2.2）
     QCOMPARE(step1, QDir(plugin).filePath(QStringLiteral("n149dir/n149cli.exe")));
-    QVERIFY(!Util::resolveExternalProgram(plugin, ini, QStringLiteral("n149dir\\n149cli"))
+    QVERIFY(!Util::resolveExternalProgram(ini, plugin, QStringLiteral("n149dir\\n149cli"))
                  .contains(QLatin1Char('\\')));
 
     // ②：抽掉子目录那份，只留目录根——带子目录写法靠只留尾段命中
     QVERIFY(QFile::remove(plugin + QStringLiteral("/n149dir/n149cli.exe")));
     const QString step2 =
-        Util::resolveExternalProgram(plugin, ini, QStringLiteral("./n149dir/n149cli"));
+        Util::resolveExternalProgram(ini, plugin, QStringLiteral("./n149dir/n149cli"));
     QCOMPARE(QFileInfo(step2).absolutePath(), QDir(plugin).absolutePath());
 
     // ③：抽掉插件目录那份，尾段在 PATH 命中。控制项先行——裸名在注入的 PATH 首项
@@ -1090,10 +1090,10 @@ void TestUtil::resolveExternalProgramThreeSteps() {
     const QString savedPath = qEnvironmentVariable("PATH");
     const QByteArray injectedPath = (pathDir + QDir::listSeparator() + savedPath).toLocal8Bit();
     qputenv("PATH", injectedPath);
-    const QString control = Util::resolveExternalProgram(plugin, ini, QStringLiteral("top-cli"));
+    const QString control = Util::resolveExternalProgram(ini, plugin, QStringLiteral("top-cli"));
     QCOMPARE(QFileInfo(control).absolutePath(), QDir(pathDir).absolutePath());
     const QString step3 =
-        Util::resolveExternalProgram(plugin, ini, QStringLiteral("./n149dir/n149cli"));
+        Util::resolveExternalProgram(ini, plugin, QStringLiteral("./n149dir/n149cli"));
     QCOMPARE(QFileInfo(step3).absolutePath(), QDir(pathDir).absolutePath());
 
     // 带子目录的写法在第 ③ 步不参与：抽掉 PATH 项根上的尾段文件、只在项下摆
@@ -1101,13 +1101,13 @@ void TestUtil::resolveExternalProgramThreeSteps() {
     QVERIFY(QFile::remove(pathDir + QStringLiteral("/n149cli.exe")));
     QVERIFY(touchFile(pathDir + QStringLiteral("/n149dir/n149cli.exe")));
     QVERIFY(
-        Util::resolveExternalProgram(plugin, ini, QStringLiteral("./n149dir/n149cli")).isEmpty());
+        Util::resolveExternalProgram(ini, plugin, QStringLiteral("./n149dir/n149cli")).isEmpty());
     QVERIFY(QFile::remove(pathDir + QStringLiteral("/n149dir/n149cli.exe")));
 
     // PATH 还原后第 ③ 步随之失效（逐次现读，不残留上次结果）
     qputenv("PATH", savedPath.toLocal8Bit());
     QVERIFY(
-        Util::resolveExternalProgram(plugin, ini, QStringLiteral("./n149dir/n149cli")).isEmpty());
+        Util::resolveExternalProgram(ini, plugin, QStringLiteral("./n149dir/n149cli")).isEmpty());
 #else
     QSKIP("后缀枚举与 PATH 注入语义只在 Windows 侧成立");
 #endif
@@ -1122,18 +1122,18 @@ void TestUtil::resolveExternalProgramTwoDirs() {
     QVERIFY(touchFile(ini + QStringLiteral("/tool.exe")));
 
     // 只摆 ini 目录：照样命中
-    const QString onlyIni = Util::resolveExternalProgram(plugin, ini, QStringLiteral("tool"));
+    const QString onlyIni = Util::resolveExternalProgram(ini, plugin, QStringLiteral("tool"));
     QCOMPARE(QFileInfo(onlyIni).absolutePath(), QDir(ini).absolutePath());
 
-    // 两目录同名并存：插件目录在前、随包那份优先
+    // 两目录同名并存：ini 目录在前、安装根那份优先
     QVERIFY(touchFile(plugin + QStringLiteral("/tool.exe")));
-    const QString both = Util::resolveExternalProgram(plugin, ini, QStringLiteral("tool"));
-    QCOMPARE(QFileInfo(both).absolutePath(), QDir(plugin).absolutePath());
+    const QString both = Util::resolveExternalProgram(ini, plugin, QStringLiteral("tool"));
+    QCOMPARE(QFileInfo(both).absolutePath(), QDir(ini).absolutePath());
 
-    // ini 入参留空：只用插件目录，不影响命中
-    QCOMPARE(QFileInfo(Util::resolveExternalProgram(plugin, QString(), QStringLiteral("tool")))
+    // 插件目录入参留空：只用 ini 目录，不影响命中
+    QCOMPARE(QFileInfo(Util::resolveExternalProgram(ini, QString(), QStringLiteral("tool")))
                  .absolutePath(),
-             QDir(plugin).absolutePath());
+             QDir(ini).absolutePath());
 #else
     QSKIP("后缀枚举语义只在 Windows 侧成立");
 #endif
@@ -1154,22 +1154,22 @@ void TestUtil::resolveExternalProgramAbsolute() {
 
     // 绝对路径省后缀：拆"目录 + 名"回喂后补出 .exe
     const QString noExt =
-        Util::resolveExternalProgram(plugin, QString(), absDir + QStringLiteral("/noext"));
+        Util::resolveExternalProgram(QString(), plugin, absDir + QStringLiteral("/noext"));
     QVERIFY(QFileInfo(noExt).isFile());
     QVERIFY(noExt.endsWith(QStringLiteral("noext.exe"), Qt::CaseInsensitive));
 
     // 绝对路径带后缀：命中且大小写原样透出（不归一为真名）
     const QString cased =
-        Util::resolveExternalProgram(plugin, QString(), absDir + QStringLiteral("/Mixed.EXE"));
+        Util::resolveExternalProgram(QString(), plugin, absDir + QStringLiteral("/Mixed.EXE"));
     QVERIFY(cased.endsWith(QStringLiteral("Mixed.EXE"), Qt::CaseSensitive));
     QVERIFY(QFileInfo(cased).isFile());
 
     // 绝对路径不进 PATH 也不依赖两目录：指向不存在的文件判不可得，
     // 即便插件目录上摆着同名程序也不被顶替
     QVERIFY(
-        Util::resolveExternalProgram(plugin, dirs.at(1), absDir + QStringLiteral("/absent-tool"))
+        Util::resolveExternalProgram(dirs.at(1), plugin, absDir + QStringLiteral("/absent-tool"))
             .isEmpty());
-    QVERIFY(Util::resolveExternalProgram(plugin, dirs.at(1),
+    QVERIFY(Util::resolveExternalProgram(dirs.at(1), plugin,
                                          absDir + QStringLiteral("/absent-tool.exe"))
                 .isEmpty());
 #else
@@ -1190,16 +1190,16 @@ void TestUtil::resolveExternalProgramSuffixList() {
     QVERIFY(touchFile(plugin + QStringLiteral("/weird.zzz")));
 
     // 只有 bat / cmd 也命中（N149 的立题）
-    QVERIFY(Util::resolveExternalProgram(plugin, QString(), QStringLiteral("./whisper/only-bat"))
+    QVERIFY(Util::resolveExternalProgram(QString(), plugin, QStringLiteral("./whisper/only-bat"))
                 .endsWith(QStringLiteral(".bat"), Qt::CaseInsensitive));
-    QVERIFY(Util::resolveExternalProgram(plugin, QString(), QStringLiteral("./whisper/only-cmd"))
+    QVERIFY(Util::resolveExternalProgram(QString(), plugin, QStringLiteral("./whisper/only-cmd"))
                 .endsWith(QStringLiteral(".cmd"), Qt::CaseInsensitive));
     // 清单外后缀不可得
-    QVERIFY(Util::resolveExternalProgram(plugin, QString(), QStringLiteral("./whisper/only-vbs"))
+    QVERIFY(Util::resolveExternalProgram(QString(), plugin, QStringLiteral("./whisper/only-vbs"))
                 .isEmpty());
-    QVERIFY(Util::resolveExternalProgram(plugin, QString(), QStringLiteral("weird")).isEmpty());
+    QVERIFY(Util::resolveExternalProgram(QString(), plugin, QStringLiteral("weird")).isEmpty());
     // .com 与 .exe 并存：按 Qt 固定顺序取第一个（.com 在前）
-    QVERIFY(Util::resolveExternalProgram(plugin, QString(), QStringLiteral("plain"))
+    QVERIFY(Util::resolveExternalProgram(QString(), plugin, QStringLiteral("plain"))
                 .endsWith(QStringLiteral(".com"), Qt::CaseInsensitive));
 
     // PATHEXT 不镜像：写进自定义后缀后同一写法仍不可得
@@ -1209,7 +1209,7 @@ void TestUtil::resolveExternalProgramSuffixList() {
          QStringLiteral(";.ZZZ"))
             .toLocal8Bit();
     qputenv("PATHEXT", extendedPathExt);
-    QVERIFY(Util::resolveExternalProgram(plugin, QString(), QStringLiteral("weird")).isEmpty());
+    QVERIFY(Util::resolveExternalProgram(QString(), plugin, QStringLiteral("weird")).isEmpty());
     if (savedPathExt.isEmpty())
         qunsetenv("PATHEXT");
     else
@@ -1228,22 +1228,22 @@ void TestUtil::resolveExternalProgramEdges() {
     QVERIFY(touchFile(root.filePath(QStringLiteral("n149outside.exe"))));
 
     // 空 token / 纯空白 / 剥完 ./ 后为空：一律空串
-    QVERIFY(Util::resolveExternalProgram(plugin, QString(), QString()).isEmpty());
-    QVERIFY(Util::resolveExternalProgram(plugin, QString(), QStringLiteral("   ")).isEmpty());
-    QVERIFY(Util::resolveExternalProgram(plugin, QString(), QStringLiteral("./")).isEmpty());
-    QVERIFY(Util::resolveExternalProgram(plugin, QString(), QStringLiteral("./././")).isEmpty());
+    QVERIFY(Util::resolveExternalProgram(QString(), plugin, QString()).isEmpty());
+    QVERIFY(Util::resolveExternalProgram(QString(), plugin, QStringLiteral("   ")).isEmpty());
+    QVERIFY(Util::resolveExternalProgram(QString(), plugin, QStringLiteral("./")).isEmpty());
+    QVERIFY(Util::resolveExternalProgram(QString(), plugin, QStringLiteral("./././")).isEmpty());
 
     // 多重 ./ 与首尾空白照常剥：命中 ①
     QVERIFY(
-        !Util::resolveExternalProgram(plugin, QString(), QStringLiteral("./././n149dir/n149cli"))
+        !Util::resolveExternalProgram(QString(), plugin, QStringLiteral("./././n149dir/n149cli"))
              .isEmpty());
     QVERIFY(
-        !Util::resolveExternalProgram(plugin, QString(), QStringLiteral("  ./n149dir/n149cli  "))
+        !Util::resolveExternalProgram(QString(), plugin, QStringLiteral("  ./n149dir/n149cli  "))
              .isEmpty());
 
     // `..` 越界写法不另设防：按目录语义照常拼出插件目录之外并命中
     const QString outside =
-        Util::resolveExternalProgram(plugin, QString(), QStringLiteral("../n149outside"));
+        Util::resolveExternalProgram(QString(), plugin, QStringLiteral("../n149outside"));
     QVERIFY(QFileInfo(outside).isFile());
     QCOMPARE(QFileInfo(outside).absolutePath(), root.path());
 #else

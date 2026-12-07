@@ -6,9 +6,9 @@
 
 #include "AppPaths.h"
 
-ExternalToolPathCombo::ExternalToolPathCombo(const ExternalToolSpec &spec, const QString &configDir,
+ExternalToolPathCombo::ExternalToolPathCombo(const ExternalToolSpec &spec, const QString &iniDir,
                                              QWidget *parent)
-    : QWidget(parent), m_spec(spec), m_pluginDir(App::paths().pluginDir()), m_configDir(configDir),
+    : QWidget(parent), m_spec(spec), m_pluginDir(App::paths().pluginDir()), m_iniDir(iniDir),
       m_autoLabel(tr("<Auto>")) {
     auto *layout = new QHBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -25,7 +25,7 @@ ExternalToolPathCombo::ExternalToolPathCombo(const ExternalToolSpec &spec, const
     // 而自动项恒占第 0 位；行编辑的占位是"文本为空即显示"
     m_combo->lineEdit()->setPlaceholderText(m_autoLabel);
     m_combo->addItem(m_autoLabel, QString());
-    for (const QString &path : externalToolCandidates(m_spec, m_pluginDir, m_configDir))
+    for (const QString &path : externalToolCandidates(m_spec, m_iniDir, m_pluginDir))
         m_combo->addItem(path, path);
     m_combo->setCurrentIndex(0);
     m_combo->clearEditText();
@@ -74,10 +74,12 @@ void ExternalToolPathCombo::browse() {
     if (!current.isEmpty()) {
         startDir = QFileInfo(current).absolutePath();
     } else {
-        if (!m_pluginDir.isEmpty() && QFileInfo::exists(m_pluginDir))
+        if (!m_iniDir.isEmpty() && QFileInfo::exists(m_iniDir))
+            startDir = m_iniDir;
+        else if (!m_pluginDir.isEmpty() && QFileInfo::exists(m_pluginDir))
             startDir = m_pluginDir;
         else {
-            const QStringList candidates = externalToolCandidates(m_spec, m_pluginDir, m_configDir);
+            const QStringList candidates = externalToolCandidates(m_spec, m_iniDir, m_pluginDir);
             if (!candidates.isEmpty())
                 startDir = QFileInfo(candidates.first()).absolutePath();
         }

@@ -780,7 +780,7 @@ const QList<SettingCategory> &settingCatalog() {
                                                         "SRT blocks or "
                                                         "whisper "
                                                         "timestamp lines, streamed or all at once; "
-                                                        "runs in the plugin "
+                                                        "runs in the configuration "
                                                         "directory without a shell")},
                              {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Translation Mode"),
                               .widget = WidgetKind::Combo,

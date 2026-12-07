@@ -172,19 +172,20 @@ void DependencyInstallJob::beginWizardSession() {
         Qt::QueuedConnection);
 }
 
-void DependencyInstallJob::startQueries(const QString &pluginDir) {
+void DependencyInstallJob::startQueries(const QString &installRoot) {
     // 排队进工作线程：上一轮没跑完就排在它后面，两轮在同一条线程上串行、不交叉
     QMetaObject::invokeMethod(
-        this, [this, pluginDir] { runQueries(pluginDir); }, Qt::QueuedConnection);
+        this, [this, installRoot] { runQueries(installRoot); }, Qt::QueuedConnection);
 }
 
-void DependencyInstallJob::startExecute(const QString &pluginDir, const QVector<PlanEntry> &plan) {
+void DependencyInstallJob::startExecute(const QString &installRoot,
+                                        const QVector<PlanEntry> &plan) {
     QMetaObject::invokeMethod(
         this,
-        [this, pluginDir, plan] {
+        [this, installRoot, plan] {
             if (phase() == Phase::Executing)
                 return; // 同一时刻只有一个作业：执行不另起第二轮
-            runExecute(pluginDir, plan);
+            runExecute(installRoot, plan);
         },
         Qt::QueuedConnection);
 }
@@ -223,10 +224,10 @@ void DependencyInstallJob::markInFlight(const HttpClient::RequestId &id) {
 
 // —— 查询与探测 ——
 
-void DependencyInstallJob::runQueries(const QString &pluginDir) {
+void DependencyInstallJob::runQueries(const QString &installRoot) {
     m_cancel.store(false);
     setPhase(Phase::Querying);
-    probeAll(pluginDir);
+    probeAll(installRoot);
     for (int order = 0; order < kComponentCount && !m_cancel.load(); ++order) {
         const Id id = idAt(order);
         const Component &comp = component(id);
@@ -247,24 +248,24 @@ void DependencyInstallJob::runQueries(const QString &pluginDir) {
     setPhase(Phase::Idle);
 }
 
-void DependencyInstallJob::probeAll(const QString &pluginDir) {
+void DependencyInstallJob::probeAll(const QString &installRoot) {
     for (int order = 0; order < kComponentCount && !m_cancel.load(); ++order) {
         const Component &comp = component(idAt(order));
         if (comp.probe.kind == ProbeKind::None)
             continue; // 模型没有版本可探：已安装列由本地事实现算
         if (comp.probe.kind == ProbeKind::DllVersion) {
-            const QString marker = DependencySwap::pluginPath(pluginDir, installedMarkerOf(comp));
+            const QString marker = DependencySwap::markerPath(installRoot, comp);
             const QString raw = QFileInfo::exists(marker) ? readDllFileVersion(marker) : QString();
             emit probeReady(static_cast<int>(comp.id), normalizeDllFileVersion(raw), raw);
             continue;
         }
-        probeExecutable(pluginDir, comp);
+        probeExecutable(installRoot, comp);
     }
 }
 
-void DependencyInstallJob::probeExecutable(const QString &pluginDir, const Component &comp) {
+void DependencyInstallJob::probeExecutable(const QString &installRoot, const Component &comp) {
     const int order = static_cast<int>(comp.id);
-    const QString marker = DependencySwap::pluginPath(pluginDir, installedMarkerOf(comp));
+    const QString marker = DependencySwap::markerPath(installRoot, comp);
     if (!QFileInfo::exists(marker)) {
         emit probeReady(order, {}, {});
         return;
@@ -274,7 +275,7 @@ void DependencyInstallJob::probeExecutable(const QString &pluginDir, const Compo
     QProcess process;
     process.setProgram(marker);
     process.setArguments(arguments);
-    process.setWorkingDirectory(pluginDir); // 内置命令按插件目录定形，探测同基准
+    process.setWorkingDirectory(installRoot); // 探测对象在安装根里，工作目录同基准
     process.start();
     const ProcessExit exit = waitProcess(process, kProbeTimeoutMs, m_cancel);
     if (exit == ProcessExit::Canceled)
@@ -483,10 +484,10 @@ void DependencyInstallJob::markHostFailed(const QString &host, const QString &re
 
 // —— 执行 ——
 
-void DependencyInstallJob::runExecute(const QString &pluginDir, const QVector<PlanEntry> &plan) {
+void DependencyInstallJob::runExecute(const QString &installRoot, const QVector<PlanEntry> &plan) {
     m_cancel.store(false);
     setPhase(Phase::Executing);
-    cleanupTempRoot(pluginDir); // 进执行页先把临时根清干净，落位与下载都从空根起
+    cleanupTempRoot(installRoot); // 进执行页先把临时根清干净，落位与下载都从空根起
     m_progressDone = 0;
     m_progressTotal = progressDenominator(plan, [this](Id id) { return packageBytes(id); });
     emitProgress();
@@ -495,11 +496,11 @@ void DependencyInstallJob::runExecute(const QString &pluginDir, const QVector<Pl
     for (const PlanEntry &entry : plan) {
         if (m_cancel.load())
             break;
-        executeEntry(pluginDir, entry, outcome);
+        executeEntry(installRoot, entry, outcome);
     }
     setPhase(Phase::Idle);
     emit finished(outcome.installed, outcome.removed, outcome.failed, outcome.skipped);
-    cleanupTempRoot(pluginDir);
+    cleanupTempRoot(installRoot);
 }
 
 qint64 DependencyInstallJob::packageBytes(Id id) const {
@@ -538,7 +539,7 @@ void DependencyInstallJob::finishItem() {
     m_itemDone = 0;
 }
 
-void DependencyInstallJob::executeEntry(const QString &pluginDir, const PlanEntry &entry,
+void DependencyInstallJob::executeEntry(const QString &installRoot, const PlanEntry &entry,
                                         Outcome &outcome) {
     const Component &comp = component(entry.id);
     startItem(entry, packageBytes(entry.id));
@@ -548,11 +549,11 @@ void DependencyInstallJob::executeEntry(const QString &pluginDir, const PlanEntr
         ++outcome.skipped;
         break;
     case Action::Remove:
-        executeRemove(pluginDir, comp, outcome);
+        executeRemove(installRoot, comp, outcome);
         break;
     case Action::Install:
     case Action::Reinstall:
-        executeInstall(pluginDir, entry, comp, outcome);
+        executeInstall(installRoot, entry, comp, outcome);
         break;
     case Action::Keep:
         break;
@@ -566,11 +567,11 @@ void DependencyInstallJob::executeEntry(const QString &pluginDir, const PlanEntr
     finishItem();
 }
 
-void DependencyInstallJob::executeRemove(const QString &pluginDir, const Component &comp,
+void DependencyInstallJob::executeRemove(const QString &installRoot, const Component &comp,
                                          Outcome &outcome) {
     emit stepText(wizText(kStepRemoving, QLatin1String(comp.name)));
-    const SwapResult result = removeFromPluginDir(pluginDir, QLatin1String(comp.installId),
-                                                  QLatin1String(comp.installTarget));
+    const SwapResult result = removeFromInstallRoot(installRoot, QLatin1String(comp.installId),
+                                                    QLatin1String(comp.installTarget));
     advanceStep();
     if (!result.ok) {
         report(Logging::Level::Error, result.error);
@@ -579,19 +580,20 @@ void DependencyInstallJob::executeRemove(const QString &pluginDir, const Compone
     }
     report(Logging::Level::Info,
            QStringLiteral("removed %1")
-               .arg(DependencySwap::pluginPath(pluginDir, QLatin1String(comp.installTarget))));
+               .arg(DependencySwap::installPath(installRoot, QLatin1String(comp.installTarget))));
     ++outcome.removed;
 }
 
-void DependencyInstallJob::executeInstall(const QString &pluginDir, const PlanEntry &entry,
+void DependencyInstallJob::executeInstall(const QString &installRoot, const PlanEntry &entry,
                                           const Component &comp, Outcome &outcome) {
     const QString name = QLatin1String(comp.name);
-    const QString target = DependencySwap::pluginPath(pluginDir, QLatin1String(comp.installTarget));
+    const QString target =
+        DependencySwap::installPath(installRoot, QLatin1String(comp.installTarget));
     QString download;
     // 每一项的下载件与解压残渣当场清（模型成功落位后下载件已随交换迁走，此处空转）
     const auto discardAttempt = [&] {
         QFile::remove(download);
-        DependencySwap::discardExtractDir(pluginDir, comp);
+        DependencySwap::discardExtractDir(installRoot, comp);
     };
 
     const auto cached = m_queryCache.constFind(static_cast<int>(comp.id));
@@ -607,7 +609,7 @@ void DependencyInstallJob::executeInstall(const QString &pluginDir, const PlanEn
 
     // 落点的父目录现建：临时根刚被清过，整包即目标的形态还要落进 stage/<id>
     QString downloadError;
-    download = DependencySwap::prepareDownloadTarget(pluginDir, comp, &downloadError);
+    download = DependencySwap::prepareDownloadTarget(installRoot, comp, &downloadError);
     if (download.isEmpty()) {
         report(Logging::Level::Error, downloadError);
         ++outcome.failed;
@@ -627,14 +629,14 @@ void DependencyInstallJob::executeInstall(const QString &pluginDir, const PlanEn
     QString staged = download; // 整包即目标的形态（模型）：下载件本身就是暂存件
     if (comp.extract.kind != ExtractKind::None) {
         emit stepText(wizText(kStepExtracting, name));
-        if (!extractPackage(pluginDir, comp.id, download)) {
+        if (!extractPackage(installRoot, comp.id, download)) {
             discardAttempt();
             ++outcome.failed;
             return;
         }
         advanceStep();
         QString stageError;
-        if (!DependencySwap::stageExtracted(pluginDir, comp, &staged, &stageError)) {
+        if (!DependencySwap::stageExtracted(installRoot, comp, &staged, &stageError)) {
             report(Logging::Level::Error, stageError);
             discardAttempt();
             ++outcome.failed;
@@ -646,7 +648,7 @@ void DependencyInstallJob::executeInstall(const QString &pluginDir, const PlanEn
     emit stepText(
         wizText(entry.action == Action::Reinstall ? kStepReinstalling : kStepInstalling, name));
     report(Logging::Level::Info, QStringLiteral("placing %1 -> %2").arg(staged, target));
-    const SwapResult result = swapIntoPlace(pluginDir, QLatin1String(comp.installId),
+    const SwapResult result = swapIntoPlace(installRoot, QLatin1String(comp.installId),
                                             QLatin1String(comp.installTarget), staged);
     advanceStep();
     discardAttempt();
@@ -873,7 +875,7 @@ bool DependencyInstallJob::downloadOnce(Id id, const QUrl &url, qint64 expectedB
     return true;
 }
 
-bool DependencyInstallJob::extractPackage(const QString &pluginDir, Id id,
+bool DependencyInstallJob::extractPackage(const QString &installRoot, Id id,
                                           const QString &packageFile) {
     const Component &comp = component(id);
     const QString tar = findTar();
@@ -899,13 +901,13 @@ bool DependencyInstallJob::extractPackage(const QString &pluginDir, Id id,
     }
     report(Logging::Level::Info, QStringLiteral("extracting via %1 (%2)").arg(tar, versionText));
 
-    if (!prepareExtractDir(pluginDir, comp)) {
+    if (!prepareExtractDir(installRoot, comp)) {
         report(Logging::Level::Error, QStringLiteral("could not prepare extraction directory "
                                                      "for %1")
                                           .arg(QLatin1String(comp.installId)));
         return false;
     }
-    const QString extractDir = DependencySwap::extractDirFor(pluginDir, comp);
+    const QString extractDir = DependencySwap::extractDirFor(installRoot, comp);
     QStringList arguments;
     arguments << QStringLiteral("-xf") << packageFile << QStringLiteral("-C") << extractDir;
     if (comp.extract.kind == ExtractKind::SingleFile)

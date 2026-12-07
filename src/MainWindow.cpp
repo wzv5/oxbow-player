@@ -2727,27 +2727,25 @@ void MainWindow::destroySubtitleBrowser() {
     m_subtitleBrowser = nullptr;
 }
 
-// N143：ffmpeg 路径解析单点——ini 显式值经 externalToolResolvedPath 解析定形
-// （N149：插件目录 → ini 目录 → PATH，判据与自检同源），空则取候选表第一项，
-// 都没有判不可用（选择逻辑住 ExternalTool，本处只读 ini 并注入两目录）
-// 设置面路径项变更经 onPluginIniKeysChanged 重解析推送，下一次取数即按新路径
+// ffmpeg 路径解析：选择逻辑住 ExternalTool，本处只读 ini 并注入两目录；设置面路径项
+// 变更经 onPluginIniKeysChanged 推送重解析，下一次取数即按新路径
 QString MainWindow::resolvedFfmpegPath() const {
     if (App::paths().iniFile().isEmpty())
         return {};
     QSettings settings(App::paths().iniFile(), QSettings::IniFormat);
     return externalToolResolvedPath(
         externalToolSpec(ExternalTool::Ffmpeg),
-        settings.value(externalToolIniKey(ExternalTool::Ffmpeg)).toString(),
-        App::paths().pluginDir(), App::paths().iniDir());
+        settings.value(externalToolIniKey(ExternalTool::Ffmpeg)).toString(), App::paths().iniDir(),
+        App::paths().pluginDir());
 }
 
-// 照入口同口径读 ini 重预载 MediaInfo：显式路径优先，未配置回落插件目录与 ini 目录
+// 照入口同口径读 ini 重预载 MediaInfo：显式路径优先，未配置回落 ini 目录与插件目录
 void MainWindow::reloadMediaInfoLibrary() {
     if (App::paths().iniFile().isEmpty())
         return;
     QSettings settings(App::paths().iniFile(), QSettings::IniFormat);
     MediaInfoHelper::preload(settings.value(externalToolIniKey(ExternalTool::MediaInfo)).toString(),
-                             App::paths().pluginDir(), App::paths().iniDir());
+                             App::paths().iniDir(), App::paths().pluginDir());
 }
 
 // N151：自动与手动共用的打开函数——startCheck 为真先发起手动检查（打开即"正在
@@ -2779,7 +2777,7 @@ void MainWindow::openDependencyInstaller() {
         return;
     }
     m_dependencyWizard = new DependencyInstallerWizard(
-        m_dependencyJob, App::paths().pluginDir(), [this] { refreshInstallerResults(); }, nullptr);
+        m_dependencyJob, App::paths().iniDir(), [this] { refreshInstallerResults(); }, nullptr);
     m_dependencyWizard->show();
 }
 

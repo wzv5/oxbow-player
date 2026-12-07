@@ -79,12 +79,12 @@ constexpr const char *kWarnDiskSpace = QT_TRANSLATE_NOOP(
     "DependencyInstallerWizard",
     "The install location may not have enough free space (need about %1, available %2).");
 constexpr const char *kDialogTitleNotWritable =
-    QT_TRANSLATE_NOOP("DependencyInstallerWizard", "Plugin Directory Not Writable");
+    QT_TRANSLATE_NOOP("DependencyInstallerWizard", "Install Location Not Writable");
 constexpr const char *kDialogBodyNotWritable = QT_TRANSLATE_NOOP(
-    "DependencyInstallerWizard", "Cannot write to the plugin directory:\n%1\n\n%2");
-// 探针没跑起来（插件目录反查失败）时的原因行，与 QFile::errorString() 同为整句
-constexpr const char *kReasonPluginDirUnknown =
-    QT_TRANSLATE_NOOP("DependencyInstallerWizard", "The plugin directory could not be determined.");
+    "DependencyInstallerWizard", "Cannot write to the install location:\n%1\n\n%2");
+// 探针没跑起来（安装根取不到）时的原因行，与 QFile::errorString() 同为整句
+constexpr const char *kReasonInstallDirUnknown =
+    QT_TRANSLATE_NOOP("DependencyInstallerWizard", "The install location could not be determined.");
 
 // —— 步骤行与摘要 ——
 constexpr const char *kStepDownloading =

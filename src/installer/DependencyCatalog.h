@@ -77,7 +77,7 @@ struct Component {
     const char *name;                      // 产品名，不进翻译表
     Category category;                     // 所属分类（标题见 categoryGroups）
     const char *descriptionText;           // QT_TRANSLATE_NOOP 源串
-    const char *installTarget;             // 相对插件目录；目录型即目录名
+    const char *installTarget;             // 相对安装根；目录型即目录名
     SourceKind sourceKind;                 // 模型与否由此单点决定（见 isModelComponent）
     const char *installedMarker = nullptr; // "已安装"判据；空 = 同 installTarget（文件型）
     bool isDirectory = false;              // 目录型走整目录交换

@@ -55,12 +55,12 @@ QStringList splitCommandLine(const QString &line);
 // 实参级替换：逐实参把 token 子串换成 value（不许整串拼好后再替换）
 QStringList expandArg(const QStringList &args, const QString &token, const QString &value);
 
-// —— 存在性自检（N149：程序段统一走 Util::resolveExternalProgram，判据是
-// "解析得到真实文件才可用"；模型串不补后缀也不进 PATH）——
-// 内置命令的存在性自检取路径：第 0 项按三步解析，其余以 ./ 开头的实参按模型
-// 相对路径按插件目录定形；程序解析不到即整表为空。返回绝对路径列表
-QStringList selfCheckPaths(const QStringList &command, const QString &pluginDir,
-                           const QString &iniDir);
+// —— 存在性自检（程序段走三步解析；模型串不补后缀也不进 PATH）——
+// `./` 实参本身不加工、运行期原样下发，所以这里只能按子进程的工作目录（安装根）拼绝对
+// 路径判存在——两边基准一旦分家，就会出现自检放行、运行期找不到。程序解析不到即整表为空。
+// 返回绝对路径列表
+QStringList selfCheckPaths(const QStringList &command, const QString &iniDir,
+                           const QString &pluginDir);
 bool allFilesExist(const QStringList &paths);
 // 自定义档的自检前置：trim 后非空
 bool isConfigured(const QString &value);
@@ -84,14 +84,13 @@ struct Settings {
 
 Settings readSettings(QSettings &ini);
 
-// —— 自检分派（判据分域各立：ASR 认解析得到的程序与插件目录下的模型，翻译认服务端
-// 文件或远端端点，两域档位将来也不同步扩）——
-// 内置档判内置命令解析出的程序与 `./` 实参都存在；ASR 自定义档判第 0 项解析得到
-// 真实文件；翻译自定义档只判端点串非空（不探端口可用性）
-bool asrAvailable(const QString &mode, const QString &customCommand, const QString &pluginDir,
-                  const QString &iniDir);
-bool translationAvailable(const QString &mode, const QString &customEndpoint,
-                          const QString &pluginDir, const QString &iniDir);
+// —— 自检分派（两域判据各自独立，档位不同步扩）——
+// 内置档判程序与 `./` 实参都存在；ASR 自定义档判第 0 项解析得到真实文件；翻译自定义档
+// 只判端点串非空（不探端口可用性）
+bool asrAvailable(const QString &mode, const QString &customCommand, const QString &iniDir,
+                  const QString &pluginDir);
+bool translationAvailable(const QString &mode, const QString &customEndpoint, const QString &iniDir,
+                          const QString &pluginDir);
 
 // —— 请求侧归一 ——
 // 端点归一：去空格 → 去尾部 / → 路径不以 /chat/completions 结尾则补上
@@ -129,7 +128,8 @@ QString reasonAudioExtractionFailed(const QString &detail);
 QString reasonFfmpegMissing();
 QString reasonNoAudioTrack();
 QString reasonAsrStartFailed(const QString &detail);
-QString reasonAsrCommandInvalid(); // 命令行拆不出可执行程序（空串、坏档位取值一类）
+QString reasonInstallLocationUnknown(); // 安装根（ini 目录）取不到：程序段与实参都没有基准
+QString reasonAsrCommandInvalid();      // 命令行拆不出可执行程序（空串、坏档位取值一类）
 QString reasonAsrFailed(const QString &detail);
 QString reasonAsrNoOutput();
 QString reasonServerStartFailed();

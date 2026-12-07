@@ -8,12 +8,12 @@ namespace DependencySwap {
 
 namespace {
 
-// 安装根只认插件目录：空串与相对路径拼出来的是相对进程 CWD 的那一份，动它等于动别人的
+// 安装根只认绝对路径下的真实目录：空串与相对路径拼出来的会落到进程 CWD，动它等于动别人的
 // 目录；目录已不在时也不动手——写进去没有消费者读，删掉的是别人同名位置的东西
-bool hasRoot(const QString &pluginDir) {
-    if (pluginDir.isEmpty() || !QDir::isAbsolutePath(pluginDir))
+bool hasRoot(const QString &installRoot) {
+    if (installRoot.isEmpty() || !QDir::isAbsolutePath(installRoot))
         return false;
-    return QFileInfo(pluginDir).isDir();
+    return QFileInfo(installRoot).isDir();
 }
 
 QString joinPath(const QString &base, const QString &relative) {
@@ -41,43 +41,51 @@ void discardBackup(const QString &backupPath, QString *keptPath) {
 
 } // namespace
 
-QString tempRoot(const QString &pluginDir) {
-    return joinPath(pluginDir, QStringLiteral(".oxbow-install"));
+QString tempRoot(const QString &installRoot) {
+    return joinPath(installRoot, QStringLiteral(".oxbow-install"));
 }
 
-QString stageRoot(const QString &pluginDir) { return joinPath(tempRoot(pluginDir), "stage"); }
+QString stageRoot(const QString &installRoot) { return joinPath(tempRoot(installRoot), "stage"); }
 
-QString backupRoot(const QString &pluginDir) { return joinPath(tempRoot(pluginDir), "backup"); }
+QString backupRoot(const QString &installRoot) { return joinPath(tempRoot(installRoot), "backup"); }
 
-QString extractRoot(const QString &pluginDir) { return joinPath(tempRoot(pluginDir), "extract"); }
-
-QString pluginPath(const QString &pluginDir, const QString &relative) {
-    return joinPath(pluginDir, relative);
+QString extractRoot(const QString &installRoot) {
+    return joinPath(tempRoot(installRoot), "extract");
 }
 
-QString downloadTargetPath(const QString &pluginDir, const DependencyCatalog::Component &comp) {
+QString installPath(const QString &installRoot, const QString &relative) {
+    return joinPath(installRoot, relative);
+}
+
+QString markerPath(const QString &installRoot, const DependencyCatalog::Component &comp) {
+    if (installRoot.isEmpty())
+        return {};
+    return installPath(installRoot, QLatin1String(DependencyCatalog::installedMarkerOf(comp)));
+}
+
+QString downloadTargetPath(const QString &installRoot, const DependencyCatalog::Component &comp) {
     using namespace DependencyCatalog;
     if (comp.extract.kind == ExtractKind::None) {
         // 整包即目标：直接下到 stage/<id>/<目标文件名>，落位只做起名换
         const QString fileName = QFileInfo(QLatin1String(comp.installTarget)).fileName();
-        return joinPath(stageDirFor(pluginDir, comp), fileName);
+        return joinPath(stageDirFor(installRoot, comp), fileName);
     }
-    return joinPath(tempRoot(pluginDir), QStringLiteral("%1.pkg").arg(comp.installId));
+    return joinPath(tempRoot(installRoot), QStringLiteral("%1.pkg").arg(comp.installId));
 }
 
-QString extractDirFor(const QString &pluginDir, const DependencyCatalog::Component &comp) {
-    return joinPath(extractRoot(pluginDir), QLatin1String(comp.installId));
+QString extractDirFor(const QString &installRoot, const DependencyCatalog::Component &comp) {
+    return joinPath(extractRoot(installRoot), QLatin1String(comp.installId));
 }
 
-QString prepareDownloadTarget(const QString &pluginDir, const DependencyCatalog::Component &comp,
+QString prepareDownloadTarget(const QString &installRoot, const DependencyCatalog::Component &comp,
                               QString *error) {
     *error = QString();
-    if (!hasRoot(pluginDir)) {
-        *error = QStringLiteral("plugin directory unknown");
+    if (!hasRoot(installRoot)) {
+        *error = QStringLiteral("install directory unknown");
         return {};
     }
     // 落点的父目录现建：临时根刚被清过，而模型的下载件要落进 stage/<id>
-    const QString path = downloadTargetPath(pluginDir, comp);
+    const QString path = downloadTargetPath(installRoot, comp);
     if (!QDir().mkpath(QFileInfo(path).absolutePath())) {
         *error = QStringLiteral("could not create the download directory for %1")
                      .arg(QLatin1String(comp.installId));
@@ -86,37 +94,37 @@ QString prepareDownloadTarget(const QString &pluginDir, const DependencyCatalog:
     return path;
 }
 
-QString stageDirFor(const QString &pluginDir, const DependencyCatalog::Component &comp) {
-    return joinPath(stageRoot(pluginDir), QLatin1String(comp.installId));
+QString stageDirFor(const QString &installRoot, const DependencyCatalog::Component &comp) {
+    return joinPath(stageRoot(installRoot), QLatin1String(comp.installId));
 }
 
-bool prepareExtractDir(const QString &pluginDir, const DependencyCatalog::Component &comp) {
-    if (!hasRoot(pluginDir))
+bool prepareExtractDir(const QString &installRoot, const DependencyCatalog::Component &comp) {
+    if (!hasRoot(installRoot))
         return false;
-    const QString dir = extractDirFor(pluginDir, comp);
+    const QString dir = extractDirFor(installRoot, comp);
     // 清不干净就不往里解：DirRoot 形态把整个解压目录送进暂存，残渣会随交换混进新安装
     if (QFileInfo::exists(dir) && !QDir(dir).removeRecursively())
         return false;
     return QDir().mkpath(dir);
 }
 
-void discardExtractDir(const QString &pluginDir, const DependencyCatalog::Component &comp) {
-    if (!hasRoot(pluginDir))
+void discardExtractDir(const QString &installRoot, const DependencyCatalog::Component &comp) {
+    if (!hasRoot(installRoot))
         return;
-    QDir(extractDirFor(pluginDir, comp)).removeRecursively();
+    QDir(extractDirFor(installRoot, comp)).removeRecursively();
 }
 
-bool stageExtracted(const QString &pluginDir, const DependencyCatalog::Component &comp,
+bool stageExtracted(const QString &installRoot, const DependencyCatalog::Component &comp,
                     QString *staged, QString *error) {
     using namespace DependencyCatalog;
     *staged = QString();
-    if (!hasRoot(pluginDir)) {
-        *error = QStringLiteral("plugin directory unknown");
+    if (!hasRoot(installRoot)) {
+        *error = QStringLiteral("install directory unknown");
         return false;
     }
     const ExtractSpec &spec = comp.extract;
-    const QString extractDir = extractDirFor(pluginDir, comp);
-    const QString stageDir = stageDirFor(pluginDir, comp);
+    const QString extractDir = extractDirFor(installRoot, comp);
+    const QString stageDir = stageDirFor(installRoot, comp);
     const bool singleFile = spec.kind == ExtractKind::SingleFile;
 
     // 待暂存的那一份：目录型是解压目录本身（或要去掉前缀的那一层），文件型是通配命中的条目
@@ -153,7 +161,7 @@ bool stageExtracted(const QString &pluginDir, const DependencyCatalog::Component
                      .arg(QLatin1String(comp.installId));
         return false;
     }
-    if (!QDir().mkpath(singleFile ? stageDir : stageRoot(pluginDir))) {
+    if (!QDir().mkpath(singleFile ? stageDir : stageRoot(installRoot))) {
         *error = QStringLiteral("could not create stage directory");
         return false;
     }
@@ -175,20 +183,20 @@ bool stageExtracted(const QString &pluginDir, const DependencyCatalog::Component
     return true;
 }
 
-SwapResult swapIntoPlace(const QString &pluginDir, const QString &backupId,
+SwapResult swapIntoPlace(const QString &installRoot, const QString &backupId,
                          const QString &relativeTarget, const QString &stagedPath) {
     SwapResult result;
-    if (!hasRoot(pluginDir)) {
-        result.error = QStringLiteral("plugin directory unknown");
+    if (!hasRoot(installRoot)) {
+        result.error = QStringLiteral("install directory unknown");
         return result;
     }
-    const QString target = pluginPath(pluginDir, relativeTarget);
+    const QString target = installPath(installRoot, relativeTarget);
     // 目标父目录不存在先建（如 model/）
     QDir().mkpath(QFileInfo(target).absolutePath());
     QString backupPath;
     if (QFileInfo::exists(target)) {
-        QDir().mkpath(backupRoot(pluginDir));
-        backupPath = joinPath(backupRoot(pluginDir), backupName(backupId));
+        QDir().mkpath(backupRoot(installRoot));
+        backupPath = joinPath(backupRoot(installRoot), backupName(backupId));
         if (!QFile::rename(target, backupPath)) {
             // 这一步同时是占用探测：失败即旧内容原样、该项失败
             result.error =
@@ -216,20 +224,20 @@ SwapResult swapIntoPlace(const QString &pluginDir, const QString &backupId,
     return result;
 }
 
-SwapResult removeFromPluginDir(const QString &pluginDir, const QString &backupId,
-                               const QString &relativeTarget) {
+SwapResult removeFromInstallRoot(const QString &installRoot, const QString &backupId,
+                                 const QString &relativeTarget) {
     SwapResult result;
-    if (!hasRoot(pluginDir)) {
-        result.error = QStringLiteral("plugin directory unknown");
+    if (!hasRoot(installRoot)) {
+        result.error = QStringLiteral("install directory unknown");
         return result;
     }
-    const QString target = pluginPath(pluginDir, relativeTarget);
+    const QString target = installPath(installRoot, relativeTarget);
     if (!QFileInfo::exists(target)) {
         result.ok = true;
         return result;
     }
-    QDir().mkpath(backupRoot(pluginDir));
-    const QString backupPath = joinPath(backupRoot(pluginDir), backupName(backupId));
+    QDir().mkpath(backupRoot(installRoot));
+    const QString backupPath = joinPath(backupRoot(installRoot), backupName(backupId));
     if (!QFile::rename(target, backupPath)) {
         result.error = QStringLiteral("rename of target into backup failed: %1").arg(target);
         return result;
@@ -240,13 +248,13 @@ SwapResult removeFromPluginDir(const QString &pluginDir, const QString &backupId
     return result;
 }
 
-bool cleanupTempRoot(const QString &pluginDir) {
-    if (!hasRoot(pluginDir)) {
+bool cleanupTempRoot(const QString &installRoot) {
+    if (!hasRoot(installRoot)) {
         // 安装根取不到时不做任何删除：说清楚跳过，否则盘上留一份没人认领的临时根也无从查
-        OXBOW_LOG_WARNING() << "installer temp root cleanup skipped: plugin directory unavailable";
+        OXBOW_LOG_WARNING() << "installer temp root cleanup skipped: install directory unavailable";
         return true;
     }
-    const QString root = tempRoot(pluginDir);
+    const QString root = tempRoot(installRoot);
     if (!QFileInfo::exists(root))
         return true;
     if (QDir(root).removeRecursively())

@@ -18,10 +18,9 @@ class LocalLlmServer : public QObject {
     explicit LocalLlmServer(QObject *parent = nullptr);
     ~LocalLlmServer() override;
 
-    // 发起一次服务：command 为内置命令数组（第 0 项程序写法、其余实参）——程序段
-    // 经 Util::resolveExternalProgram 三步解析并记起飞日志（N149），装配不再有拆串
-    // 一步；以插件目录为工作目录，无占位符可换
-    void start(const QStringList &command, const QString &pluginDir, const QString &iniDir);
+    // 发起一次服务：command 第 0 项是程序写法、其余是实参——程序段定形，实参原样下发；
+    // 工作目录取安装根，`./` 写法由服务端自己按它解析
+    void start(const QStringList &command, const QString &iniDir, const QString &pluginDir);
     // 收杀（任务终态与取消同一条出口）；idle 时无操作
     void stop();
 

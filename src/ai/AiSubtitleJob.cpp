@@ -257,6 +257,14 @@ void AiSubtitleJob::startAsr() {
     // 解析入表的 srt 块到达即切"识别"；内置档的模型加载落在这一段
     setStep(Step::InitializingSpeechRecognition);
 
+    const QString iniDir = App::paths().iniDir();
+    const QString pluginDir = App::paths().pluginDir();
+    if (iniDir.isEmpty()) {
+        // 根不在就没有基准：工作目录会退化成进程 CWD，先判掉
+        OXBOW_LOG_WARNING() << "AiSubtitleJob: install location unavailable";
+        fail(AiSubtitleCatalog::reasonInstallLocationUnknown());
+        return;
+    }
     const QStringList command = AiSubtitleCatalog::selectAsrCommand(m_params.settings.asrMode,
                                                                     m_params.settings.asrCommand);
     if (command.isEmpty()) {
@@ -266,8 +274,8 @@ void AiSubtitleJob::startAsr() {
         fail(AiSubtitleCatalog::reasonAsrCommandInvalid());
         return;
     }
-    const QString program = Util::resolveExternalProgram(App::paths().pluginDir(),
-                                                         App::paths().iniDir(), command.first());
+    // 程序段定形；实参原样下发，`./` 写法由子进程按工作目录（安装根）解析
+    const QString program = Util::resolveExternalProgram(iniDir, pluginDir, command.first());
     if (program.isEmpty()) {
         // 程序段解析不到（自检之后文件被动过、ini 档位手改坏一类）；细节只进日志
         OXBOW_LOG_WARNING() << "AiSubtitleJob: ASR program not resolvable:" << command.first();
@@ -280,7 +288,7 @@ void AiSubtitleJob::startAsr() {
     const qint64 generation = m_generation;
     QProcess *process = new QProcess(this);
     m_asr = process;
-    process->setWorkingDirectory(App::paths().pluginDir());
+    process->setWorkingDirectory(iniDir);
     connect(process, &QProcess::readyReadStandardOutput, this, [this, generation, process] {
         if (generation != m_generation)
             return;
@@ -375,8 +383,8 @@ void AiSubtitleJob::startTranslationStage() {
             if (generation == m_generation && m_step == Step::Translation)
                 fail(AiSubtitleCatalog::reasonServerExitedUnexpectedly());
         });
-        m_llmServer->start(AiSubtitleCatalog::builtinServerCommand(), App::paths().pluginDir(),
-                           App::paths().iniDir());
+        m_llmServer->start(AiSubtitleCatalog::builtinServerCommand(), App::paths().iniDir(),
+                           App::paths().pluginDir());
         return;
     }
     runTranslator(m_params.settings.translationApi);
