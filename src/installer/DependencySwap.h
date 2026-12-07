@@ -58,6 +58,11 @@ SwapResult swapIntoPlace(const QString &installRoot, const QString &backupId,
 SwapResult removeFromInstallRoot(const QString &installRoot, const QString &backupId,
                                  const QString &relativeTarget);
 
+// 播种（N206）：安装根里没有该组件的目标文件时，从插件目录复制一份过来。只看"在不在"，
+// 不比较版本、不覆盖已有那份；失败只记日志
+bool seedFromBundle(const QString &installRoot, const QString &pluginDir,
+                    const DependencyCatalog::Component &comp);
+
 // 启动清理：删整个临时根（含 backup / stage / extract 与残留包）。不做跨启动恢复；
 // 删不掉的项记日志，返回 false 不阻断调用方
 bool cleanupTempRoot(const QString &installRoot);

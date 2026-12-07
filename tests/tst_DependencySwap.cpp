@@ -10,7 +10,8 @@
 // 里进行，不碰真实安装根。备份名带时间戳；删 backup 失败不算该项失败；rename 失败
 // 旧内容原样保留；新目标落位失败把 backup 换回；启动清理删整个临时根，不做跨启动恢复；
 // 安装根只认"存在且是绝对路径的目录"——空、相对、已不在、指向文件一律拒；解压目录清不
-// 干净时不往里解。解压本身走系统 tar.exe，不测；只喂解压产物判暂存整理。
+// 干净时不往里解。解压本身走系统 tar.exe，不测；只喂解压产物判暂存整理。播种只补缺失、
+// 不动已有那份（N206）。
 
 using namespace DependencyCatalog;
 using namespace DependencySwap;
@@ -77,6 +78,9 @@ class TestDependencySwap : public QObject {
     void stageMissingPackageEntry();
     void stageWrongLayout();
     void stageUsesOwnDirNotExtract();
+    void seedFromBundleCopiesWhenMissing();
+    void seedFromBundleSkipsExisting();
+    void seedFromBundleSkipsMissingSource();
 };
 
 void TestDependencySwap::installNewFile() {
@@ -476,6 +480,48 @@ void TestDependencySwap::stageUsesOwnDirNotExtract() {
     extracted(fx, comp, QStringLiteral("llama-server.exe"));
     QVERIFY(stageExtracted(fx.installRoot(), comp, &staged, &error));
     QVERIFY(!QFile::exists(stageDirFor(fx.installRoot(), comp) + QStringLiteral("/leftover.dll")));
+}
+
+// N206：播种只补缺失
+void TestDependencySwap::seedFromBundleCopiesWhenMissing() {
+    Fixture fx;
+    const Component &comp = component(Id::MediaInfo);
+    const QString pluginDir = fx.target(QStringLiteral("plugin"));
+    QVERIFY(QDir().mkpath(pluginDir));
+    const QString shipped = QDir(pluginDir).filePath(QLatin1String(comp.installTarget));
+    write(shipped, "shipped");
+
+    QVERIFY(seedFromBundle(fx.installRoot(), pluginDir, comp));
+    QFile seeded(markerPath(fx.installRoot(), comp));
+    QVERIFY(seeded.open(QIODevice::ReadOnly));
+    QCOMPARE(seeded.readAll(), QByteArray("shipped"));
+    QVERIFY(QFileInfo::exists(shipped));
+}
+
+void TestDependencySwap::seedFromBundleSkipsExisting() {
+    Fixture fx;
+    const Component &comp = component(Id::MediaInfo);
+    const QString pluginDir = fx.target(QStringLiteral("plugin"));
+    QVERIFY(QDir().mkpath(pluginDir));
+    write(QDir(pluginDir).filePath(QLatin1String(comp.installTarget)), "shipped");
+    write(markerPath(fx.installRoot(), comp), "installed");
+
+    QVERIFY(!seedFromBundle(fx.installRoot(), pluginDir, comp));
+    QFile kept(markerPath(fx.installRoot(), comp));
+    QVERIFY(kept.open(QIODevice::ReadOnly));
+    QCOMPARE(kept.readAll(), QByteArray("installed"));
+}
+
+void TestDependencySwap::seedFromBundleSkipsMissingSource() {
+    Fixture fx;
+    const Component &comp = component(Id::MediaInfo);
+    // 插件目录既不存在、也存在但没有该文件：都不写
+    QVERIFY(!seedFromBundle(fx.installRoot(), fx.target(QStringLiteral("plugin")), comp));
+    QVERIFY(!QFileInfo::exists(markerPath(fx.installRoot(), comp)));
+
+    QVERIFY(QDir().mkpath(fx.target(QStringLiteral("plugin"))));
+    QVERIFY(!seedFromBundle(fx.installRoot(), fx.target(QStringLiteral("plugin")), comp));
+    QVERIFY(!QFileInfo::exists(markerPath(fx.installRoot(), comp)));
 }
 
 QTEST_GUILESS_MAIN(TestDependencySwap)

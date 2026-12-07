@@ -25,7 +25,8 @@
 #include "streams/StreamRelay.h"
 #include "ui/VideoSurface.h" // N188：attach 重试节拍与缩略图引擎共用
 #ifdef OXBOW_WITH_OPTIONAL_DEPENDENCY_INSTALLER
-#include "installer/DependencySwap.h" // N150：启动清理上一轮安装器的临时根
+#include "installer/DependencyCatalog.h" // N206：随包组件清单
+#include "installer/DependencySwap.h"    // N150：启动清理上一轮安装器的临时根
 #endif
 #ifdef Q_OS_WIN
 #include "platform/TaskbarIntegration.h"
@@ -376,6 +377,13 @@ static int run(mpv_handle *handle, const QStringList &launchFiles) {
     // 交换窗口里就重装该项；删不掉的项只记日志、不阻断启动（只读部署下删不掉是常态），
     // 安装器打开时再清一次
     DependencySwap::cleanupTempRoot(App::paths().iniDir());
+
+    // N206：随包副本在预载之前登记进安装根——安装器只认 ini 根，宿主形态下插件目录与它
+    // 分居两层；晚于预载则本次启动用的仍是插件目录那份
+    constexpr DependencyCatalog::Id kBundleSeeded[] = {DependencyCatalog::Id::MediaInfo};
+    for (const DependencyCatalog::Id id : kBundleSeeded)
+        DependencySwap::seedFromBundle(App::paths().iniDir(), App::paths().pluginDir(),
+                                       DependencyCatalog::component(id));
 #endif
 
     // N84：启动诊断行，自报版本身份，与 About 对话框同源

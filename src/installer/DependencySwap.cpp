@@ -248,6 +248,27 @@ SwapResult removeFromInstallRoot(const QString &installRoot, const QString &back
     return result;
 }
 
+bool seedFromBundle(const QString &installRoot, const QString &pluginDir,
+                    const DependencyCatalog::Component &comp) {
+    if (!hasRoot(installRoot) || pluginDir.isEmpty())
+        return false;
+    const QString target = markerPath(installRoot, comp);
+    if (target.isEmpty() || QFileInfo::exists(target))
+        return false;
+    const QString source = joinPath(pluginDir, QLatin1String(comp.installTarget));
+    if (!QFileInfo(source).isFile())
+        return false;
+    // 播种清单全是文件型组件，目标就在安装根下，父目录不必现建
+    if (!QFile::copy(source, target)) {
+        OXBOW_LOG_WARNING().noquote()
+            << QStringLiteral("could not seed %1 from the plugin directory: %2")
+                   .arg(target, source);
+        return false;
+    }
+    OXBOW_LOG_INFO().noquote() << QStringLiteral("seeded %1 from the plugin directory").arg(target);
+    return true;
+}
+
 bool cleanupTempRoot(const QString &installRoot) {
     if (!hasRoot(installRoot)) {
         // 安装根取不到时不做任何删除：说清楚跳过，否则盘上留一份没人认领的临时根也无从查
