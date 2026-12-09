@@ -4,8 +4,19 @@
 #include <utility>
 #include <vector>
 
-// 宿主命令行策略（N139）：只处理 -- 开头的选项串，纯文本规则
+// 宿主命令行策略（N139）：-- 开头的选项串解析与分流，纯文本规则
 namespace Shim {
+
+struct LaunchArgs {
+    std::vector<std::pair<std::string, std::string>> options;
+    std::vector<std::string> files;
+};
+
+// 分流宿主命令行（N211）：-- 之前按前缀分选项与文件；整参数等于 -- 即终止，
+// 之后一律进文件表（含空串与 -），-- 自身不进任何一张表。
+// 宿主自己要认的开关只从 options 表取，不得回扫原始参数另判前缀——两套判据并存时
+// `-- --x` 会被一边当文件、一边当开关
+LaunchArgs splitArgs(const std::vector<std::string> &rawArgs);
 
 // --name=value 取原值、--name 视为 yes、--no-name 视为 no；非 -- 开头与空名丢弃
 std::vector<std::pair<std::string, std::string>> parseOptions(const std::vector<std::string> &args);

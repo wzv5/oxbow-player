@@ -1,4 +1,4 @@
-// 宿主命令行策略（N139）：选项解析、两段下发的分类与列表操作拆分，纯文本规则。
+// 宿主命令行策略（N139）：分流、选项解析、两段下发的分类与列表操作拆分，纯文本规则。
 
 #include "ShimOptions.h"
 
@@ -38,6 +38,25 @@ const ListOp *matchListOp(const std::string &name) {
 }
 
 } // namespace
+
+LaunchArgs splitArgs(const std::vector<std::string> &rawArgs) {
+    LaunchArgs out;
+    std::vector<std::string> optionStrings;
+    bool filesOnly = false;
+    for (const std::string &a : rawArgs) {
+        if (!filesOnly && a == "--") {
+            filesOnly = true;
+            continue;
+        }
+        // 不判存在性、不筛后缀：- 不在磁盘上也没有后缀，打不打得开由核心处理
+        if (!filesOnly && a.rfind("--", 0) == 0)
+            optionStrings.push_back(a);
+        else
+            out.files.push_back(a);
+    }
+    out.options = parseOptions(optionStrings);
+    return out;
+}
 
 std::vector<std::pair<std::string, std::string>>
 parseOptions(const std::vector<std::string> &args) {

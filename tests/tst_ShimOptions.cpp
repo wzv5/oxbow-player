@@ -4,8 +4,7 @@
 
 #include "shim/ShimOptions.h"
 
-// N139：宿主命令行策略的契约测试——选项串形态、非选项与空名、pre-init 名单、
-// 宿主接管的渲染面两项与列表操作后缀
+// 宿主命令行策略的契约测试（N139、N211）
 
 namespace {
 
@@ -27,6 +26,13 @@ S valueOf(const Pairs &options, const S &name, bool *found = nullptr) {
     return {};
 }
 
+QStringList filesOf(const Shim::LaunchArgs &args) {
+    QStringList out;
+    for (const S &f : args.files)
+        out << q(f);
+    return out;
+}
+
 } // namespace
 
 class TestShimOptions : public QObject {
@@ -35,6 +41,8 @@ class TestShimOptions : public QObject {
   private slots:
     void parseOptionForms();
     void parseDropsUnusableArgs();
+    void splitArgsSeparatesFilesAndOptions();
+    void splitArgsTerminatorRules();
     void preInitOnlyMatchesWholeNames();
     void hostOwnsRenderSurfaceOptions();
     void listOpsSplitIntoBaseAndMode();
@@ -62,6 +70,39 @@ void TestShimOptions::parseDropsUnusableArgs() {
     const Pairs options = Shim::parseOptions({"--no"});
     QCOMPARE(int(options.size()), 1);
     QCOMPARE(q(valueOf(options, "no")), QStringLiteral("yes"));
+}
+
+void TestShimOptions::splitArgsSeparatesFilesAndOptions() {
+    const Shim::LaunchArgs args = Shim::splitArgs({"a.mkv", "--fullscreen", "b.mkv", "-"});
+    QCOMPARE(int(args.options.size()), 1);
+    QCOMPARE(q(valueOf(args.options, "fullscreen")), QStringLiteral("yes"));
+    QCOMPARE(filesOf(args),
+             (QStringList{QStringLiteral("a.mkv"), QStringLiteral("b.mkv"), QStringLiteral("-")}));
+    // 空串参数进文件表，不在分流层丢弃
+    QCOMPARE(filesOf(Shim::splitArgs({"", "a.mkv"})),
+             (QStringList{QString(), QStringLiteral("a.mkv")}));
+    QCOMPARE(q(valueOf(Shim::splitArgs({"--title=x"}).options, "title")), QStringLiteral("x"));
+}
+
+void TestShimOptions::splitArgsTerminatorRules() {
+    const Shim::LaunchArgs args = Shim::splitArgs({"--fullscreen", "--", "--x", "-x", "a.mkv"});
+    QCOMPARE(int(args.options.size()), 1);
+    QCOMPARE(q(valueOf(args.options, "fullscreen")), QStringLiteral("yes"));
+    QCOMPARE(filesOf(args),
+             (QStringList{QStringLiteral("--x"), QStringLiteral("-x"), QStringLiteral("a.mkv")}));
+    const Shim::LaunchArgs bare = Shim::splitArgs({"--"});
+    QCOMPARE(int(bare.options.size()), 0);
+    QCOMPARE(int(bare.files.size()), 0);
+    QCOMPARE(filesOf(Shim::splitArgs({"a.mkv", "--", "b.mkv"})),
+             (QStringList{QStringLiteral("a.mkv"), QStringLiteral("b.mkv")}));
+    // 第二个 -- 起是普通文件名，且它不再影响选项表
+    const Shim::LaunchArgs twice = Shim::splitArgs({"--", "--"});
+    QCOMPARE(filesOf(twice), (QStringList{QStringLiteral("--")}));
+    QCOMPARE(int(twice.options.size()), 0);
+    // 值里带 -- 的不受影响
+    const Shim::LaunchArgs log = Shim::splitArgs({"--log-file=--", "a.mkv"});
+    QCOMPARE(q(valueOf(log.options, "log-file")), QStringLiteral("--"));
+    QCOMPARE(filesOf(log), (QStringList{QStringLiteral("a.mkv")}));
 }
 
 void TestShimOptions::preInitOnlyMatchesWholeNames() {

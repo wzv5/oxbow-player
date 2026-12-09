@@ -1,7 +1,7 @@
 // 独立宿主（N139）：三平台共用一份入口，平台差异只有模块加载 API、自身路径与命令行编码。
 // 本文件不链 Qt 与 libmpv，mpv 调用全走动态查址；client.h 只借签名与常量（decltype 取
 // 函数指针类型、不直接调用），不产生到 libmpv 的导入。
-// 选项解析与分类在 ShimOptions，这里只处理平台侧与 mpv 生命周期。
+// 命令行分流、选项解析与分类在 ShimOptions，这里只处理平台侧与 mpv 生命周期。
 
 #include <cstdint>
 #include <cstdio>
@@ -191,28 +191,6 @@ static std::filesystem::path defaultConfigDir() {
 #endif
 }
 
-// —— 命令行：选项串交 ShimOptions，其余参数原样当文件转给核心 ——
-
-struct LaunchArgs {
-    std::vector<std::pair<std::string, std::string>> options;
-    std::vector<std::string> files;
-};
-
-static LaunchArgs collectArgs(const std::vector<std::string> &rawArgs) {
-    LaunchArgs out;
-    std::vector<std::string> optionStrings;
-    for (const std::string &a : rawArgs) {
-        if (a.rfind("--", 0) == 0) {
-            optionStrings.push_back(a);
-            continue;
-        }
-        // 不判存在性：打不打得开由核心处理，宿主只负责转交
-        out.files.push_back(a);
-    }
-    out.options = Shim::parseOptions(optionStrings);
-    return out;
-}
-
 // —— 主流程 ——
 
 static int runHost(const std::vector<std::string> &rawArgs) {
@@ -313,7 +291,7 @@ static int runHost(const std::vector<std::string> &rawArgs) {
     mpvSetOption(handle, "load-context-menu", "yes");
 
     // 前段尽力下发，结果不看——属性型的名字留给后段；配置在 init 内最晚读入
-    const LaunchArgs args = collectArgs(rawArgs);
+    const Shim::LaunchArgs args = Shim::splitArgs(rawArgs);
     bool opModeFromArgv = false; // 用户显式给了运行档就不再声明缺省，别盖掉他的选择
     for (const auto &[name, value] : args.options) {
         if (name == "player-operation-mode")
