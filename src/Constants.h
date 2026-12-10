@@ -24,6 +24,8 @@ inline QString projectUrl() { return QStringLiteral("https://github.com/%1").arg
 // ——扩展名默认清单（无点、小写；三张表 + 一份合并表）——
 // 一律以逗号紧拼书写再 split：split 不去空白，逗号后加空格会产出坏过滤器。清单只出
 // 扩展名表，对话框过滤器要的 *.ext 形态由 Util::extensionPatterns 加工
+// 图标侧另有同序副本（N212）：scripts/gen_icons.ps1 的表决定关联图标的资源 ID，
+// 改这里的表必须两处同改，否则 DefaultIcon 会指到不存在的资源
 
 // 视频表：照抄 mpv `--video-exts` 的默认表（手册不载具体项，改动前经
 // `--help=video-exts` 核对一次），与音频表无交集

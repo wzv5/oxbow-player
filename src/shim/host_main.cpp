@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cwchar>
 #include <filesystem>
 #include <string>
 #include <utility>
@@ -52,7 +53,7 @@ using MpvDestroyFn = decltype(&mpv_destroy);
 using EntryFn = int (*)(mpv_handle *, int, const char *const *);
 
 // 从 1 起、每增一项宿主能力加 1；核心只判有无，值仅用于日志诊断
-constexpr int kShimVersion = 1;
+constexpr int kShimVersion = 2;
 
 #if defined(_WIN32)
 #define OXBOW_SHIM_EXPORT __declspec(dllexport)
@@ -75,6 +76,21 @@ using LibHandle = HMODULE;
 static LibHandle loadModule(const wchar_t *name) { return LoadLibraryExW(name, nullptr, 0); }
 static void *lookupSymbol(LibHandle lib, const char *name) {
     return reinterpret_cast<void *>(GetProcAddress(lib, name));
+}
+
+using AssocFn = int (*)(int);
+
+// 注册开关的落点（N212）：只加载核心调 oxbow_assoc，libmpv 与 pfn_* 槽都不碰、不建 mpv
+// 句柄——关联不该要求播放栈可用。失败静默返回非零：GUI 子系统没有控制台输出，安装器只看
+// 退出码，弹模态框会把安装卡死
+static int runAssoc(bool unregister) {
+    const LibHandle core = loadModule(L"oxbowcore.dll");
+    if (!core)
+        return 1;
+    const auto assoc = reinterpret_cast<AssocFn>(lookupSymbol(core, "oxbow_assoc"));
+    if (!assoc)
+        return 1;
+    return assoc(unregister ? 1 : 0);
 }
 #else
 using LibHandle = void *;
@@ -126,25 +142,27 @@ static std::filesystem::path exeDir() {
 // —— 编码收口：mpv 选项值与路径串一律 UTF-8 ——
 
 #if defined(_WIN32)
-static std::string utf8(const wchar_t *w, int len = -1) {
-    if (!w || (len == -1 && *w == L'\0'))
+// 都显式给长度，不用 len=-1：那会把结尾 NUL 算进返回值，串里多一枚尾随 \0，逐项比较时
+// 静默错配（pitfalls）
+static std::string utf8(const wchar_t *w) {
+    if (!w)
         return {};
-    const int n =
-        WideCharToMultiByte(CP_UTF8, 0, w, len == -1 ? -1 : len, nullptr, 0, nullptr, nullptr);
-    std::string out(n > 0 ? n : 0, '\0');
-    if (n > 0)
-        WideCharToMultiByte(CP_UTF8, 0, w, len == -1 ? -1 : len, out.data(), n, nullptr, nullptr);
+    const int len = static_cast<int>(std::wcslen(w));
+    const int n = WideCharToMultiByte(CP_UTF8, 0, w, len, nullptr, 0, nullptr, nullptr);
+    if (n <= 0)
+        return {};
+    std::string out(static_cast<size_t>(n), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w, len, out.data(), n, nullptr, nullptr);
     return out;
 }
-static std::string utf8(const std::filesystem::path &p) {
-    return utf8(p.native().c_str(), static_cast<int>(p.native().size()));
-}
+static std::string utf8(const std::filesystem::path &p) { return utf8(p.native().c_str()); }
 static std::wstring wide(const std::string &s) {
-    const int n =
-        MultiByteToWideChar(CP_UTF8, 0, s.c_str(), static_cast<int>(s.size()), nullptr, 0);
-    std::wstring out(n > 0 ? n : 0, L'\0');
-    if (n > 0)
-        MultiByteToWideChar(CP_UTF8, 0, s.c_str(), static_cast<int>(s.size()), out.data(), n);
+    const int len = static_cast<int>(s.size());
+    const int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), len, nullptr, 0);
+    if (n <= 0)
+        return {};
+    std::wstring out(static_cast<size_t>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), len, out.data(), n);
     return out;
 }
 #else
@@ -194,6 +212,14 @@ static std::filesystem::path defaultConfigDir() {
 // —— 主流程 ——
 
 static int runHost(const std::vector<std::string> &rawArgs) {
+    // 分流上移到最前（N212）：注册开关从选项表认领，命中即只加载核心调注册入口退出，
+    // 后面的 libmpv 加载、mpv 句柄与配置目录探测 / 建目录都不发生；其余参数沿用同一份结果
+    const Shim::LaunchArgs args = Shim::splitArgs(rawArgs);
+#if defined(_WIN32)
+    if (const Shim::AssocAction action = Shim::assocAction(args); action != Shim::AssocAction::None)
+        return runAssoc(action == Shim::AssocAction::Unregister);
+#endif
+
 #if defined(_WIN32)
     // 与加载壳同款：Qt 插件目录与运行库同位时指给 Qt（静态形态无运行库，不设）
 #if !defined(OXBOW_STATIC)
@@ -291,12 +317,11 @@ static int runHost(const std::vector<std::string> &rawArgs) {
     mpvSetOption(handle, "load-context-menu", "yes");
 
     // 前段尽力下发，结果不看——属性型的名字留给后段；配置在 init 内最晚读入
-    const Shim::LaunchArgs args = Shim::splitArgs(rawArgs);
     bool opModeFromArgv = false; // 用户显式给了运行档就不再声明缺省，别盖掉他的选择
     for (const auto &[name, value] : args.options) {
         if (name == "player-operation-mode")
             opModeFromArgv = true;
-        // 宿主接管的渲染面两项与列表操作不在前段下发
+        // 宿主接管的选项与列表操作不在前段下发
         if (Shim::hostOwnsOption(name))
             continue;
         if (Shim::isListOp(name))
@@ -338,7 +363,7 @@ static int runHost(const std::vector<std::string> &rawArgs) {
     // 后段重放：列表操作走 change-list，其余按属性设置
     for (const auto &[name, value] : args.options) {
         if (Shim::hostOwnsOption(name))
-            continue; // 前段已处理
+            continue; // 宿主接管的项一律不下发
         if (Shim::isPreInitOnly(name))
             continue;
         std::string base, mode;

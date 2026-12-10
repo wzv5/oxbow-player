@@ -17,6 +17,19 @@ constexpr const char *const kPreInitOnlyOptions[] = {
     "idle",
 };
 
+// 注册开关两名（N212）：认领动作与接管拦截用的是同一组名字
+constexpr const char kRegisterOption[] = "register";
+constexpr const char kUnregisterOption[] = "unregister";
+
+// 宿主接管的选项：渲染面两项恒定，注册开关两名常驻——Windows 的 libmpv 里 register 是真
+// 选项，流进去会在 init 内触发 mpv 自己的注册；别处没有这两项，拦下即丢弃
+constexpr const char *const kHostOwnedOptions[] = {
+    "wid",
+    "force-window",
+    kRegisterOption,
+    kUnregisterOption,
+};
+
 struct ListOp {
     const char *suffix;
     const char *mode;
@@ -84,12 +97,27 @@ parseOptions(const std::vector<std::string> &args) {
     return out;
 }
 
+AssocAction assocAction(const LaunchArgs &args) {
+    for (const auto &[name, value] : args.options) {
+        if (value != "yes")
+            continue;
+        if (name == kRegisterOption)
+            return AssocAction::Register;
+        if (name == kUnregisterOption)
+            return AssocAction::Unregister;
+    }
+    return AssocAction::None;
+}
+
 bool isPreInitOnly(const std::string &name) {
     return std::find(std::begin(kPreInitOnlyOptions), std::end(kPreInitOnlyOptions), name) !=
            std::end(kPreInitOnlyOptions);
 }
 
-bool hostOwnsOption(const std::string &name) { return name == "wid" || name == "force-window"; }
+bool hostOwnsOption(const std::string &name) {
+    return std::find(std::begin(kHostOwnedOptions), std::end(kHostOwnedOptions), name) !=
+           std::end(kHostOwnedOptions);
+}
 
 bool isListOp(const std::string &name) { return matchListOp(name) != nullptr; }
 

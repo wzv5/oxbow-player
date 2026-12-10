@@ -45,6 +45,8 @@ class TestShimOptions : public QObject {
     void splitArgsTerminatorRules();
     void preInitOnlyMatchesWholeNames();
     void hostOwnsRenderSurfaceOptions();
+    void hostOwnsRegisterSwitches();
+    void assocActionRecognition();
     void listOpsSplitIntoBaseAndMode();
 };
 
@@ -123,6 +125,42 @@ void TestShimOptions::hostOwnsRenderSurfaceOptions() {
     QCOMPARE(Shim::hostOwnsOption("vo"), false);
     QCOMPARE(Shim::hostOwnsOption("wo"), false);
     QCOMPARE(Shim::hostOwnsOption("config"), false);
+}
+
+void TestShimOptions::hostOwnsRegisterSwitches() {
+    QCOMPARE(Shim::hostOwnsOption("register"), true);
+    QCOMPARE(Shim::hostOwnsOption("unregister"), true);
+    QCOMPARE(Shim::hostOwnsOption("registering"), false);
+    QCOMPARE(Shim::hostOwnsOption("unregistered"), false);
+}
+
+void TestShimOptions::assocActionRecognition() {
+    using A = Shim::AssocAction;
+    // 裸开关与 =yes 经 parseOptions 归一为同形
+    QCOMPARE(int(Shim::assocAction(Shim::splitArgs({"--register"}))), int(A::Register));
+    QCOMPARE(int(Shim::assocAction(Shim::splitArgs({"--register=yes"}))), int(A::Register));
+    QCOMPARE(int(Shim::assocAction(Shim::splitArgs({"--unregister"}))), int(A::Unregister));
+    QCOMPARE(int(Shim::assocAction(Shim::splitArgs({"--unregister=yes"}))), int(A::Unregister));
+    // 值为 no 只是未设置，不构成动作
+    QCOMPARE(int(Shim::assocAction(Shim::splitArgs({"--no-register"}))), int(A::None));
+    QCOMPARE(int(Shim::assocAction(Shim::splitArgs({"--register=no"}))), int(A::None));
+    // 两动作并存：选项表中先出现的生效
+    QCOMPARE(int(Shim::assocAction(Shim::splitArgs({"--register", "--unregister"}))),
+             int(A::Register));
+    QCOMPARE(int(Shim::assocAction(Shim::splitArgs({"--unregister", "--register"}))),
+             int(A::Unregister));
+    // no 形态不拦住扫描
+    QCOMPARE(int(Shim::assocAction(Shim::splitArgs({"--register=no", "--unregister"}))),
+             int(A::Unregister));
+    // -- 之后全是文件
+    const Shim::LaunchArgs terminated = Shim::splitArgs({"--", "--register"});
+    QCOMPARE(int(Shim::assocAction(terminated)), int(A::None));
+    QCOMPARE(filesOf(terminated), (QStringList{QStringLiteral("--register")}));
+    // 选项可后置；值内带 -- 的无关
+    QCOMPARE(int(Shim::assocAction(Shim::splitArgs({"a.mkv", "--register"}))), int(A::Register));
+    QCOMPARE(int(Shim::assocAction(Shim::splitArgs({"--log-file=--", "--register"}))),
+             int(A::Register));
+    QCOMPARE(int(Shim::assocAction(Shim::splitArgs({}))), int(A::None));
 }
 
 void TestShimOptions::listOpsSplitIntoBaseAndMode() {

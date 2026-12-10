@@ -1,0 +1,12 @@
+@echo off
+setlocal
+
+"%~dp0\oxbow.exe" --register
+if %errorlevel% neq 0 (
+    echo Registration failed. Make sure oxbow.exe is in the same folder as this script.
+    pause
+    exit /b %errorlevel%
+)
+
+pause
+endlocal

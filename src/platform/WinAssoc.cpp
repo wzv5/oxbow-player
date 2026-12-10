@@ -1,0 +1,186 @@
+// 文件关联唯一实现（N212）。一个扩展名一个 ProgID，文件图标才挂得上 ProgID 的 DefaultIcon；
+// 关联不要求播放栈可用，本 TU 因此不碰任何 mpv 符号。根键按进程令牌判定
+// （CheckTokenMembership 认到 Administrators 才写 HKLM），未提权的进程一律 HKCU。Windows 8
+// 起 UserChoice 带哈希校验，程序化设默认关联做不通，落到「打开方式」可选项即上限。
+
+#include "pch.h"
+
+#include <filesystem>
+#include <shlwapi.h> // FTA_OpenIsSafe
+
+#include "Constants.h" // App::defaultMediaExtensions
+
+#include <mpv/client.h> // MPV_EXPORT
+
+namespace {
+
+constexpr wchar_t kProgIdPrefix[] = L"OxbowPlayer.";
+constexpr wchar_t kAppKeyName[] = L"Software\\Classes\\Applications\\oxbow.exe";
+constexpr wchar_t kClientsKeyName[] = L"Software\\Clients\\Media\\OxbowPlayer";
+constexpr wchar_t kClassesRoot[] = L"Software\\Classes\\";
+constexpr wchar_t kRegisteredApplications[] = L"Software\\RegisteredApplications";
+constexpr wchar_t kDisplayName[] = L"Oxbow Player";
+
+// 资源 ID 契约（N212）：scripts/gen_icons.ps1 写死同值，两处必须同改。逐扩展名 ID =
+// kIconIdBase + defaultMediaExtensions() 的序号，kDefaultIconId 给不带后缀那枚用
+constexpr int kDefaultIconId = 100;
+constexpr int kIconIdBase = 101;
+
+// mpv 语义的 is_admin：提权后才写 HKLM
+HKEY tokenRoot() {
+    PSID sid = nullptr;
+    SID_IDENTIFIER_AUTHORITY authority = SECURITY_NT_AUTHORITY;
+    HKEY root = HKEY_CURRENT_USER;
+    if (AllocateAndInitializeSid(&authority, 2, SECURITY_BUILTIN_DOMAIN_RID,
+                                 DOMAIN_ALIAS_RID_ADMINS, 0, 0, 0, 0, 0, 0, &sid)) {
+        BOOL member = FALSE;
+        if (CheckTokenMembership(nullptr, sid, &member) && member)
+            root = HKEY_LOCAL_MACHINE;
+        FreeSid(sid);
+    }
+    return root;
+}
+
+// 按需扩容：关联命令串写死绝对路径，长路径部署不能截断
+std::filesystem::path selfPath() {
+    std::wstring buf(MAX_PATH, L'\0');
+    DWORD len = 0;
+    while ((len = GetModuleFileNameW(nullptr, buf.data(), static_cast<DWORD>(buf.size()))) ==
+           buf.size())
+        buf.resize(buf.size() * 2);
+    buf.resize(len);
+    return {std::move(buf)};
+}
+
+bool writeValue(HKEY root, const wchar_t *subKey, const wchar_t *name, DWORD type, const void *data,
+                DWORD size) {
+    HKEY key = nullptr;
+    if (RegCreateKeyExW(root, subKey, 0, nullptr, REG_OPTION_NON_VOLATILE, KEY_WRITE, nullptr, &key,
+                        nullptr) != ERROR_SUCCESS)
+        return false;
+    const LSTATUS status =
+        RegSetValueExW(key, name, 0, type, static_cast<const BYTE *>(data), size);
+    RegCloseKey(key);
+    return status == ERROR_SUCCESS;
+}
+
+bool writeString(HKEY root, const std::wstring &subKey, const wchar_t *name,
+                 const std::wstring &value) {
+    return writeValue(root, subKey.c_str(), name, REG_SZ, value.c_str(),
+                      static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
+}
+
+bool writeDword(HKEY root, const std::wstring &subKey, const wchar_t *name, DWORD value) {
+    return writeValue(root, subKey.c_str(), name, REG_DWORD, &value, sizeof(value));
+}
+
+// 幂等：缺键不算失败，已删净的环境再卸一次照样成功
+bool deleteTree(HKEY root, const wchar_t *subKey) {
+    const LSTATUS status = RegDeleteTreeW(root, subKey);
+    return status == ERROR_SUCCESS || status == ERROR_FILE_NOT_FOUND ||
+           status == ERROR_PATH_NOT_FOUND;
+}
+
+bool deleteValue(HKEY root, const wchar_t *subKey, const wchar_t *name) {
+    const LSTATUS status = RegDeleteKeyValueW(root, subKey, name);
+    return status == ERROR_SUCCESS || status == ERROR_FILE_NOT_FOUND;
+}
+
+// 注册与反注册共用同一套 ProgID 拼法
+std::wstring progIdOf(const QString &ext) {
+    return std::wstring(kProgIdPrefix) + ext.toStdWString();
+}
+
+// 一步失败立刻收手：半套键面（部分类型换了图标、部分没有）比整套缺失更难收，整轮作废后
+// 由调用方按反注册清掉
+bool writeKeys(HKEY root) {
+    const std::filesystem::path exe = selfPath();
+    const std::wstring exeQuoted = L'"' + exe.wstring() + L'"';
+    // 命令串带 -- 终止符（N211）：文件名以 -- 开头也不会被当成选项吞掉
+    const std::wstring command = exeQuoted + L" -- \"%L\"";
+
+    // 图标库存在性只判一次；缺席退回 exe 第一枚——开发期从构建目录直接 --register 也有
+    // 像样的图标
+    std::error_code ec;
+    const std::filesystem::path iconLib = exe.parent_path() / L"oxbowiconlib.dll";
+    const bool haveLib = std::filesystem::is_regular_file(iconLib, ec);
+    const std::wstring iconQuoted = L'"' + (haveLib ? iconLib : exe).wstring() + L'"';
+    const auto iconRef = [&](int id) {
+        return iconQuoted + (haveLib ? L",-" + std::to_wstring(id) : L",0");
+    };
+
+    const std::wstring appShellKey = std::wstring(kAppKeyName) + L"\\shell";
+    const std::wstring appCommandKey = appShellKey + L"\\open\\command";
+    const std::wstring appDefaultIconKey = std::wstring(kAppKeyName) + L"\\DefaultIcon";
+    const std::wstring supportedTypesKey = std::wstring(kAppKeyName) + L"\\SupportedTypes";
+    const std::wstring capabilitiesKey = std::wstring(kClientsKeyName) + L"\\Capabilities";
+    const std::wstring fileAssociationsKey = capabilitiesKey + L"\\FileAssociations";
+
+    int id = kIconIdBase;
+    for (const QString &ext : App::defaultMediaExtensions()) {
+        const std::wstring progId = progIdOf(ext);
+        const std::wstring progIdKey = std::wstring(kClassesRoot) + progId;
+        const std::wstring progIdShell = progIdKey + L"\\shell";
+        const std::wstring dotted = L"." + ext.toStdWString();
+        const std::wstring typeName = L"Oxbow " + ext.toUpper().toStdWString();
+
+        if (!writeString(root, progIdKey, nullptr, typeName) ||
+            !writeString(root, progIdKey, L"FriendlyTypeName", typeName) ||
+            !writeDword(root, progIdKey, L"EditFlags", FTA_OpenIsSafe) ||
+            // DefaultIcon 必须是子键，图标写它的默认值：写成 ProgID 键上的同名值 shell 不读，
+            // 图标退回打开命令里的 exe
+            !writeString(root, progIdKey + L"\\DefaultIcon", nullptr, iconRef(id)) ||
+            !writeString(root, progIdShell, nullptr, L"open") ||
+            !writeString(root, progIdShell + L"\\open\\command", nullptr, command) ||
+            !writeString(root, supportedTypesKey, dotted.c_str(), L"") ||
+            !writeString(root, fileAssociationsKey, dotted.c_str(), progId))
+            return false;
+        ++id;
+    }
+
+    return writeString(root, kAppKeyName, L"FriendlyAppName", kDisplayName) &&
+           writeString(root, appDefaultIconKey, nullptr, iconRef(kDefaultIconId)) &&
+           writeString(root, appShellKey, nullptr, L"open") &&
+           writeString(root, appCommandKey, nullptr, command) &&
+           writeString(root, capabilitiesKey, L"ApplicationName", kDisplayName) &&
+           writeString(root, capabilitiesKey, L"ApplicationDescription", kDisplayName) &&
+           writeString(root, kRegisteredApplications, L"OxbowPlayer", capabilitiesKey);
+}
+
+// 逐项删到底，一项失败不停手：停在首个失败项只会留下更多残留
+bool deleteKeys(HKEY root) {
+    bool ok = true;
+    for (const QString &ext : App::defaultMediaExtensions()) {
+        if (!deleteTree(root, (std::wstring(kClassesRoot) + progIdOf(ext)).c_str()))
+            ok = false;
+    }
+    if (!deleteTree(root, kAppKeyName))
+        ok = false;
+    if (!deleteTree(root, kClientsKeyName))
+        ok = false;
+    if (!deleteValue(root, kRegisteredApplications, L"OxbowPlayer"))
+        ok = false;
+    return ok;
+}
+
+bool registerAssoc(bool unregister) {
+    const HKEY root = tokenRoot();
+    bool ok = true;
+    if (unregister) {
+        ok = deleteKeys(root);
+    } else if (!writeKeys(root)) {
+        // 写失败即按反注册清掉这一轮可能落下的键面，退出码照旧报失败
+        deleteKeys(root);
+        ok = false;
+    }
+
+    // 不发这个，资源管理器要等下次登录才换图标
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+    return ok;
+}
+
+} // namespace
+
+extern "C" MPV_EXPORT int oxbow_assoc(int unregister) {
+    return registerAssoc(unregister != 0) ? 0 : 1;
+}

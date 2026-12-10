@@ -160,6 +160,8 @@ target_include_directories(oxbow PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
 if(OXBOW_PLATFORM STREQUAL "win")
     set_target_properties(oxbow PROPERTIES WIN32_EXECUTABLE TRUE)
+    # 程序图标资源（N212）：rc 按 .rc 所在目录解析相对引用，../../ 落到仓根 icon/
+    target_sources(oxbow PRIVATE src/shim/oxbow.rc)
     target_include_directories(oxbow PRIVATE "${OXBOW_GENERATED_DIR}")
     add_dependencies(oxbow oxbow_mpv_syms)
     # 清单声明 DPI、UTF-8 代码页、longPathAware 等进程级设置；LINK_DEPENDS 让清单改动也触发重链
@@ -197,6 +199,20 @@ endif()
 
 if(OXBOW_STATIC)
     target_compile_definitions(oxbow PRIVATE OXBOW_STATIC)
+endif()
+
+# ---------------------------------------------------------------------------
+# 关联图标库 oxbowiconlib（仅 Windows，N212）：纯资源 DLL，文件类型图标按资源 ID 从这里取；
+# /NOENTRY /NODEFAULTLIB 免入口与运行库
+# ---------------------------------------------------------------------------
+if(OXBOW_PLATFORM STREQUAL "win")
+    add_library(oxbowiconlib MODULE icon/assoc/assoc_icons.rc)
+    set_target_properties(oxbowiconlib PROPERTIES PREFIX "" OUTPUT_NAME "oxbowiconlib")
+    if(MSVC)
+        target_link_options(oxbowiconlib PRIVATE /NOENTRY /NODEFAULTLIB)
+    else()
+        target_link_options(oxbowiconlib PRIVATE "-Wl,/NOENTRY" "-Wl,/NODEFAULTLIB")
+    endif()
 endif()
 
 # ---------------------------------------------------------------------------
@@ -488,15 +504,17 @@ if(OXBOW_PLATFORM STREQUAL "win" AND OXBOW_WITH_OPTIONAL_DEPENDENCY_INSTALLER)
 endif()
 
 # Windows 专属集成：dwmapi 供 DWM 圆角、ole32 / uuid 供 CLSID_TaskbarList、advapi32 读系统深浅色
+# 与 RegCreateKeyEx 一族、shell32 供 SHChangeNotify（文件关联写键，N212）
 if(OXBOW_PLATFORM STREQUAL "win")
     target_sources(oxbowcore PRIVATE
         src/platform/TaskbarIntegration.cpp
         src/platform/TaskbarIntegration.h
         src/platform/TaskbarState.h
+        src/platform/WinAssoc.cpp
         src/platform/WinFrameBackend.cpp
         src/platform/WinFrameBackend.h
     )
-    target_link_libraries(oxbowcore PRIVATE dwmapi ole32 uuid advapi32)
+    target_link_libraries(oxbowcore PRIVATE dwmapi ole32 uuid advapi32 shell32)
 endif()
 
 # X11 专用助手（EWMH 直发置顶）仅 Linux 参与构建；源内不叠平台守卫——构建条件即唯一权威，
