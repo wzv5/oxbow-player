@@ -171,12 +171,18 @@ static std::string utf8(const std::filesystem::path &p) {
 }
 #endif
 
+// —— 身份 ——
+
+// 外部应用名：配置目录落点与错误框标题。与核心 Constants.h 的 App::nameExternal 同值，两处同改
+constexpr char kAppName[] = "oxbow-player";
+
 // —— 错误出口 ——
 
 static int fail(const std::string &message) {
+    // 前缀是内部名：与核心 Constants.h 的 App::nameInternal 同值，两处同改
     std::fprintf(stderr, "[oxbow] error: %s\n", message.c_str());
 #if defined(_WIN32)
-    MessageBoxW(nullptr, wide(message).c_str(), L"oxbow", MB_OK | MB_ICONERROR);
+    MessageBoxW(nullptr, wide(message).c_str(), wide(kAppName).c_str(), MB_OK | MB_ICONERROR);
 #endif
     return 1;
 }
@@ -192,20 +198,21 @@ static std::filesystem::path defaultConfigDir() {
             return portable;
     }
 #if defined(_WIN32)
-    PWSTR roaming = nullptr;
-    if (FAILED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &roaming)))
+    // Local 而非 Roaming：该目录还承载可选依赖与字幕缓存，属机器绑定数据
+    PWSTR local = nullptr;
+    if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local)))
         return {};
-    std::filesystem::path dir = std::filesystem::path(roaming) / L"oxbow";
-    CoTaskMemFree(roaming);
+    std::filesystem::path dir = std::filesystem::path(local) / kAppName;
+    CoTaskMemFree(local);
     return dir;
 #else
     const char *xdg = std::getenv("XDG_CONFIG_HOME");
     if (xdg && *xdg)
-        return std::filesystem::path(xdg) / "oxbow";
+        return std::filesystem::path(xdg) / kAppName;
     const char *home = std::getenv("HOME");
-    if (!home || !*home)
-        return {};
-    return std::filesystem::path(home) / ".config" / "oxbow";
+    if (home && *home)
+        return std::filesystem::path(home) / ".config" / kAppName;
+    return {};
 #endif
 }
 
@@ -301,7 +308,7 @@ static int runHost(const std::vector<std::string> &rawArgs) {
     const std::filesystem::path configDir = defaultConfigDir();
     if (configDir.empty()) {
         mpvTerminate(handle);
-        return fail("cannot determine config directory (no APPDATA / XDG_CONFIG_HOME / HOME)");
+        return fail("cannot determine config directory (no LOCALAPPDATA / XDG_CONFIG_HOME / HOME)");
     }
     std::error_code fsEc;
     std::filesystem::create_directories(configDir, fsEc); // 已存在时静默成功

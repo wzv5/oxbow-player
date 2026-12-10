@@ -2,11 +2,8 @@
 
 #include "Util.h"
 
-// N151：User-Agent 只取版本身份；全仓只有 Version.cpp 允许 include revision.h
+#include "Constants.h"
 #include "Version.h"
-
-// N52：依赖方向 Util → StreamTransit 单向（StreamTransit 是叶子，不认识 Util）。
-// 全仓 unwrap 只在此一处——"来源路径 → 内部形态"的唯一还原折叠点。
 #include "streams/StreamTransit.h"
 
 namespace Util {
@@ -883,7 +880,10 @@ QUrl GitHub::latestReleaseApiUrl(const QString &repo) {
     return QUrl(QString::fromLatin1(kGithubApi) + repo + QStringLiteral("/releases/latest"));
 }
 
-QByteArray GitHub::userAgent() { return QStringLiteral("oxbow/%1").arg(App::version()).toUtf8(); }
+QByteArray GitHub::userAgent() {
+    return (QString::fromLatin1(App::nameExternal) + QStringLiteral("/%1").arg(App::version()))
+        .toUtf8();
+}
 
 QString GitHub::releaseVersion(const QString &tagName) {
     QString tag = tagName;

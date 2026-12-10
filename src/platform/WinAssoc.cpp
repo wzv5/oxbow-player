@@ -19,7 +19,6 @@ constexpr wchar_t kAppKeyName[] = L"Software\\Classes\\Applications\\oxbow.exe";
 constexpr wchar_t kClientsKeyName[] = L"Software\\Clients\\Media\\OxbowPlayer";
 constexpr wchar_t kClassesRoot[] = L"Software\\Classes\\";
 constexpr wchar_t kRegisteredApplications[] = L"Software\\RegisteredApplications";
-constexpr wchar_t kDisplayName[] = L"Oxbow Player";
 
 // 资源 ID 契约（N212）：scripts/gen_icons.ps1 写死同值，两处必须同改。逐扩展名 ID =
 // kIconIdBase + defaultMediaExtensions() 的序号，kDefaultIconId 给不带后缀那枚用
@@ -116,13 +115,15 @@ bool writeKeys(HKEY root) {
     const std::wstring capabilitiesKey = std::wstring(kClientsKeyName) + L"\\Capabilities";
     const std::wstring fileAssociationsKey = capabilitiesKey + L"\\FileAssociations";
 
+    const std::wstring displayName = App::name().toStdWString();
+
     int id = kIconIdBase;
     for (const QString &ext : App::defaultMediaExtensions()) {
         const std::wstring progId = progIdOf(ext);
         const std::wstring progIdKey = std::wstring(kClassesRoot) + progId;
         const std::wstring progIdShell = progIdKey + L"\\shell";
         const std::wstring dotted = L"." + ext.toStdWString();
-        const std::wstring typeName = L"Oxbow " + ext.toUpper().toStdWString();
+        const std::wstring typeName = displayName + L" " + ext.toUpper().toStdWString();
 
         if (!writeString(root, progIdKey, nullptr, typeName) ||
             !writeString(root, progIdKey, L"FriendlyTypeName", typeName) ||
@@ -138,12 +139,12 @@ bool writeKeys(HKEY root) {
         ++id;
     }
 
-    return writeString(root, kAppKeyName, L"FriendlyAppName", kDisplayName) &&
+    return writeString(root, kAppKeyName, L"FriendlyAppName", displayName) &&
            writeString(root, appDefaultIconKey, nullptr, iconRef(kDefaultIconId)) &&
            writeString(root, appShellKey, nullptr, L"open") &&
            writeString(root, appCommandKey, nullptr, command) &&
-           writeString(root, capabilitiesKey, L"ApplicationName", kDisplayName) &&
-           writeString(root, capabilitiesKey, L"ApplicationDescription", kDisplayName) &&
+           writeString(root, capabilitiesKey, L"ApplicationName", displayName) &&
+           writeString(root, capabilitiesKey, L"ApplicationDescription", displayName) &&
            writeString(root, kRegisteredApplications, L"OxbowPlayer", capabilitiesKey);
 }
 

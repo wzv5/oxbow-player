@@ -66,6 +66,7 @@ static bool LoadCore() {
 
     const std::wstring corePath = pluginDir + L"oxbowcore.dll";
 
+    // 下面三条前缀是内部名：纯 Win32 加载壳取不到常量，与 App::nameInternal 同值，两处同改
     // DLL_LOAD_DIR：核心目录临时居依赖搜索序之首，共置的 Qt 运行库借此解析；
     // 不改进程级默认搜索，不影响 mpv 的延迟 DLL 加载
     g_core = LoadLibraryExW(corePath.c_str(), nullptr,

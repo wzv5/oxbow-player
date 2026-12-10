@@ -174,7 +174,7 @@ namespace GitHub {
 // latest release 的 API 地址（…/releases/latest），不是发布页
 QUrl latestReleaseApiUrl(const QString &repo);
 
-// GitHub 出站请求的 User-Agent：oxbow/<App::version()>。缺了它 GitHub 直接 403
+// GitHub 出站请求的 User-Agent：外部名/版本。缺了它 GitHub 直接 403
 QByteArray userAgent();
 
 // 发布版本：tag_name 去引导 v（只在后接数字时）

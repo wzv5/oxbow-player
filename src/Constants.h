@@ -7,14 +7,19 @@
 // 跨模块共享常量唯一出处（N156 起）：改名只动这里。仅单模块消费的数值落所在
 // .cpp 的文件内常量（不因"改名只动一处"的便利污染全局头）；主题派生色函数仍按
 // N143 纪律归 AppearanceManager。
-// 覆盖：窗口基名（初始/停止态）、关于对话框、applicationName。
+// 覆盖：窗口基名（初始/停止态）、关于对话框、applicationName、注册表显示名与类型名。
 namespace App {
 
-// 窄字符名：QApplication 的 argv 签名要求可写 char*，故为非 const 数组（勿运行期改写）
-inline char nameAscii[] = "oxbow";
+// 外部 ASCII 身份：applicationName 与 GitHub 出站 UA；宿主 shim 与安装包各有同值副本
+inline char nameExternal[] = "oxbow-player";
 
-// 显示名：QString 场景统一入口（标题/关于对话框/applicationName）
-inline QString name() { return QStringLiteral("Oxbow"); }
+// 内部身份：日志前缀与文件名、qWarning 前缀、合成 argv（argv 签名要求可写 char*，故非 const）。
+// 消息总线前缀、oxbow://、user-data 属性、oxbow.ini、client 名与 scripts/oxbow/
+// 另有字面串，不随此值走
+inline char nameInternal[] = "oxbow";
+
+// 显示名：QString 场景统一入口（标题/关于对话框/注册表显示名与类型名）
+inline QString name() { return QStringLiteral("Oxbow Player"); }
 
 // 项目主页：关于对话框版权行下的超链接，链接标题与 URL 同为此值。
 // N151：repo 串单点——更新检查的 latest release API 由它拼出

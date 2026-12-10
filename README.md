@@ -1,4 +1,4 @@
-# Oxbow
+# Oxbow Player
 
 **English** · [简体中文](README.zh-CN.md)
 
@@ -28,11 +28,11 @@
 
 ## Introduction
 
-Oxbow is a desktop video player for Windows and Linux. The playback engine is [mpv](https://mpv.io/), the interface is built with Qt. It runs as an mpv C plugin, so place the plugin folder in mpv's scripts directory and from then on starting mpv gives you the player with its full interface; the plugin interface is stable, so Oxbow is not re-released for each mpv version and you can pair it with the latest mpv.
+Oxbow Player is a desktop video player for Windows and Linux. The playback engine is [mpv](https://mpv.io/), the interface is built with Qt. It runs as an mpv C plugin, so place the plugin folder in mpv's scripts directory and from then on starting mpv gives you the player with its full interface; the plugin interface is stable, so Oxbow Player is not re-released for each mpv version and you can pair it with the latest mpv.
 
-Oxbow focuses on improving everyday use, with an interface that is **lean, efficient and unobtrusive** — no overlay-style interface, since anything covering the frame is a distraction while watching.
+Oxbow Player focuses on improving everyday use, with an interface that is **lean, efficient and unobtrusive** — no overlay-style interface, since anything covering the frame is a distraction while watching.
 
-![Oxbow main window: multi-tab playlists and playback controls](docs/screenshots/en/main-window.png)
+![Oxbow Player main window: multi-tab playlists and playback controls](docs/screenshots/en/main-window.png)
 
 ## Features
 
@@ -70,15 +70,15 @@ Oxbow focuses on improving everyday use, with an interface that is **lean, effic
 
 ## mpv compatibility
 
-Oxbow runs as a plugin inside mpv and has to coexist with other plugins while keeping mpv's own operating conventions intact. It follows these rules:
+Oxbow Player runs as a plugin inside mpv and has to coexist with other plugins while keeping mpv's own operating conventions intact. It follows these rules:
 
-- **It steps aside instead of fighting for the output window.** On load it reads mpv's `wid` property first; if a window is already assigned — either by the user's `--wid` or because another plugin got there first — Oxbow exits before any initialization, so the two never end up covering each other's output.
-- **Keyboard events pass through.** Shortcuts Oxbow claims are handled by itself; every other key is handed back to mpv, so bindings in `input.conf` and mpv's default key map keep working.
-- **Mouse events can pass through (off by default).** By default the mouse is handled entirely by Oxbow's interface; enable **Forward mouse events to mpv** in the settings to hand video-area mouse events back to mpv, so mouse bindings in `input.conf` take effect. Oxbow's built-in mouse actions and fullscreen overlays then step aside.
-- **Script menus are supported (off by default).** Enable **Show mpv menu-data in the Tools menu** in the settings, and Oxbow reads mpv's `menu-data` property and renders the context menu a script provides into the **Tools** menu.
-- **Safe mode (off by default).** When enabled, Oxbow stays out of the way if mpv is started in a shape the plugin cannot take over — a non-GUI run, command-line window or control options, an IPC server, or a video backend that cannot embed. The `OXBOW_SAFE_MODE` environment variable overrides the setting at startup.
+- **It steps aside instead of fighting for the output window.** On load it reads mpv's `wid` property first; if a window is already assigned — either by the user's `--wid` or because another plugin got there first — Oxbow Player exits before any initialization, so the two never end up covering each other's output.
+- **Keyboard events pass through.** Shortcuts Oxbow Player claims are handled by itself; every other key is handed back to mpv, so bindings in `input.conf` and mpv's default key map keep working.
+- **Mouse events can pass through (off by default).** By default the mouse is handled entirely by Oxbow Player's interface; enable **Forward mouse events to mpv** in the settings to hand video-area mouse events back to mpv, so mouse bindings in `input.conf` take effect. Oxbow Player's built-in mouse actions and fullscreen overlays then step aside.
+- **Script menus are supported (off by default).** Enable **Show mpv menu-data in the Tools menu** in the settings, and Oxbow Player reads mpv's `menu-data` property and renders the context menu a script provides into the **Tools** menu.
+- **Safe mode (off by default).** When enabled, Oxbow Player stays out of the way if mpv is started in a shape the plugin cannot take over — a non-GUI run, command-line window or control options, an IPC server, or a video backend that cannot embed. The `OXBOW_SAFE_MODE` environment variable overrides the setting at startup.
 
-See [docs/mpv-compatibility.md](docs/mpv-compatibility.md) for the full list of mpv features and properties Oxbow supports, the window properties it cannot honor, and how safe mode affects loading.
+See [docs/mpv-compatibility.md](docs/mpv-compatibility.md) for the full list of mpv features and properties Oxbow Player supports, the window properties it cannot honor, and how safe mode affects loading.
 
 ## Installation
 
@@ -165,7 +165,7 @@ On Linux, use the same layout and program names without the `.exe` suffix; model
 
 ## Uninstall
 
-**Oxbow is portable**: delete the `scripts/oxbow/` directory and it is gone. All settings and bookmarks live in the single `oxbow.ini` inside that folder and are removed along with it; nothing is written to the registry, nothing is touched system-wide, and mpv itself is unaffected.
+**Oxbow Player is portable**: delete the `scripts/oxbow/` directory and it is gone. All settings and bookmarks live in the single `oxbow.ini` inside that folder and are removed along with it; nothing is written to the registry, nothing is touched system-wide, and mpv itself is unaffected.
 
 ## Building from source
 
@@ -224,7 +224,7 @@ The version number is defined solely in `project(oxbow-player VERSION …)` at t
 
 ## Script interface
 
-Oxbow and scripts talk over mpv's own `script-message` channel. A script sends with `mp.commandv("script-message-to", "oxbow", ...)`, the plugin replies with `oxbow-<protocol>:<event>`. The following protocols are available:
+Oxbow Player and scripts talk over mpv's own `script-message` channel. A script sends with `mp.commandv("script-message-to", "oxbow", ...)`, the plugin replies with `oxbow-<protocol>:<event>`. The following protocols are available:
 
 - **script-action**: puts a script action on the control bar. A custom tool whose command is `@<id>` binds to that action; a click runs an mpv command or calls back the script, and the button icon, tooltip and the checked / disabled / hidden state are all maintained by the script at runtime.
 - **context-menu**: the script hands over a JSON menu and the plugin pops it up at the cursor. Entries run mpv commands or call back the script, with submenus, separators, and checked and disabled entries.
@@ -239,7 +239,7 @@ The mini window state has a public mirror too: the mpv property `user-data/oxbow
 
 ## Why the name
 
-This project was started purely to test Ox Alpha (GLM 5.3 Flash) — the test went so well that it simply grew into a player. The name keeps the ox: an *oxbow* is the U-shaped bow of an ox yoke, the part that fits around the ox's neck and connects its pulling power to the plow — mpv is the ox pulling the cart, and Oxbow is that yoke.
+This project was started purely to test Ox Alpha (GLM 5.3 Flash) — the test went so well that it simply grew into a player. The name keeps the ox: an *oxbow* is the U-shaped bow of an ox yoke, the part that fits around the ox's neck and connects its pulling power to the plow — mpv is the ox pulling the cart, and Oxbow Player is that yoke.
 
 ## Acknowledgements
 

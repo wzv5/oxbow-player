@@ -1,4 +1,4 @@
-# Oxbow
+# Oxbow Player
 
 [English](README.md) · **简体中文**
 
@@ -28,11 +28,11 @@
 
 ## 简介
 
-Oxbow 是 Windows / Linux 上的桌面视频播放器，播放内核为 [mpv](https://mpv.io/)，界面以 Qt 构建。它以 mpv C 插件的形式运行，把插件目录放进 mpv 的 scripts 目录，之后每次启动 mpv 即为带界面的播放器；插件接口稳定，因此不随 mpv 版本重发，可以随意搭配最新版 mpv 使用。
+Oxbow Player 是 Windows / Linux 上的桌面视频播放器，播放内核为 [mpv](https://mpv.io/)，界面以 Qt 构建。它以 mpv C 插件的形式运行，把插件目录放进 mpv 的 scripts 目录，之后每次启动 mpv 即为带界面的播放器；插件接口稳定，因此不随 mpv 版本重发，可以随意搭配最新版 mpv 使用。
 
-Oxbow 专注于改善日常使用体验，界面**精简、高效、不打扰**，不做覆盖遮挡式——播放时任何遮挡都是干扰。
+Oxbow Player 专注于改善日常使用体验，界面**精简、高效、不打扰**，不做覆盖遮挡式——播放时任何遮挡都是干扰。
 
-![Oxbow 主界面](docs/screenshots/zh/main-window.png)
+![Oxbow Player 主界面](docs/screenshots/zh/main-window.png)
 
 ## 功能特性
 
@@ -70,7 +70,7 @@ Oxbow 专注于改善日常使用体验，界面**精简、高效、不打扰**�
 
 ## mpv 兼容性
 
-Oxbow 以插件形式运行在 mpv 中，需要与其他插件共存，同时保留 mpv 自身的操作习惯。为此遵循以下约定：
+Oxbow Player 以插件形式运行在 mpv 中，需要与其他插件共存，同时保留 mpv 自身的操作习惯。为此遵循以下约定：
 
 - **主动避让，不争渲染窗口**：加载时先读取 mpv 的 `wid` 属性。若该属性已有值——用户通过 `--wid` 指定了宿主，或其他插件先行接管——插件在任何初始化之前退出，避免两套输出互相覆盖。
 - **键盘透传**：插件认领的快捷键由自身处理；未认领的按键交还给 mpv，因此 `input.conf` 中的自定义绑定与 mpv 默认键位照常生效。
@@ -165,7 +165,7 @@ Linux 上使用相同的布局和程序名，只是不带 `.exe` 后缀；模型
 
 ## 卸载
 
-**Oxbow 为绿色部署**：删除 `scripts/oxbow/` 目录即完成卸载。全部设置与书签保存在目录内的 `oxbow.ini` 中，随目录一并删除；不写注册表，不改动系统目录，mpv 本身不受影响。
+**Oxbow Player 为绿色部署**：删除 `scripts/oxbow/` 目录即完成卸载。全部设置与书签保存在目录内的 `oxbow.ini` 中，随目录一并删除；不写注册表，不改动系统目录，mpv 本身不受影响。
 
 ## 从源码构建
 
@@ -224,7 +224,7 @@ cmake --build build
 
 ## 脚本接口
 
-Oxbow 与脚本之间走 mpv 自己的消息通道 `script-message` 系列。脚本用 `mp.commandv("script-message-to", "oxbow", ...)` 发给插件，插件用 `oxbow-<协议>:<事件>` 回投。目前提供以下协议：
+Oxbow Player 与脚本之间走 mpv 自己的消息通道 `script-message` 系列。脚本用 `mp.commandv("script-message-to", "oxbow", ...)` 发给插件，插件用 `oxbow-<协议>:<事件>` 回投。目前提供以下协议：
 
 - **script-action**：把脚本动作挂到控制栏。自定义工具的命令写 `@<id>` 即绑定该动作；点击时执行 mpv 命令或回调脚本，按钮图标、tooltip 以及勾选、禁用、隐藏状态都由脚本在运行期维护。
 - **context-menu**：脚本交出 JSON 菜单，由插件在光标处弹出。条目可执行 mpv 命令或回调脚本，支持子菜单、分割线、勾选与禁用。
@@ -239,7 +239,7 @@ Oxbow 与脚本之间走 mpv 自己的消息通道 `script-message` 系列。脚
 
 ## 名字的由来
 
-这个项目最初只是为了测试 Ox Alpha (GLM 5.3 Flash) 的能力而建——测完发现能力非常强，索性一路做成了播放器。名字里留下了这头牛：oxbow 本义是牛轭上的 U 形弓板，套在牛颈上、把牛的力气接到犁上的那个部件——mpv 是埋头拉车的牛，Oxbow 就是那副轭。
+这个项目最初只是为了测试 Ox Alpha (GLM 5.3 Flash) 的能力而建——测完发现能力非常强，索性一路做成了播放器。名字里留下了这头牛：oxbow 本义是牛轭上的 U 形弓板，套在牛颈上、把牛的力气接到犁上的那个部件——mpv 是埋头拉车的牛，Oxbow Player 就是那副轭。
 
 ## 致谢
 

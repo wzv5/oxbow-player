@@ -36,7 +36,7 @@ constexpr unsigned long kMinimumMpvClientApiVersion = MPV_MAKE_VERSION(2, 4);
 
 // 早期门禁失败时日志层尚未装配，走 Qt 警告通道
 static void logBeforeLogging(const QString &message) {
-    qWarning("[%s] %s", App::nameAscii, qPrintable(message));
+    qWarning("[%s] %s", App::nameInternal, qPrintable(message));
 }
 
 // shim 不自检 API 版本（N139），过旧宿主只能在这里得到诊断
@@ -53,7 +53,7 @@ static bool clientApiTooOld() {
 // 判据要读 ini、让位行要进日志，故应用名 → 路径 → 日志须先就位（N139）
 static void ensureEarlySetup(mpv_handle *handle) {
     if (!qApp)
-        QCoreApplication::setApplicationName(App::name());
+        QCoreApplication::setApplicationName(QString::fromLatin1(App::nameExternal));
     QString hostIniDir;
     if (App::shimVersion() != 0)
         hostIniDir = MpvController::resolveConfigDir(handle);
@@ -345,7 +345,7 @@ static int run(mpv_handle *handle, const QStringList &launchFiles) {
 
     // argc/argv 的生命周期必须覆盖整个进程
     static int argc = 1;
-    static char *argv[] = {App::nameAscii, nullptr};
+    static char *argv[] = {App::nameInternal, nullptr};
 
     if (!qApp) {
         // 渲染路着色器为 GLSL 150 core；默认格式须先于任何 context（含 Qt 内部的分享

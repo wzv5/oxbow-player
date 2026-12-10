@@ -92,7 +92,7 @@ void initializePaths(const QString &hostIniDir) {
     }
     if (iniFile.isEmpty()) {
         // 只读目录下 QSettings 静默失败，故先做写探针；回落 Qt 标准位置必须在
-        // applicationName 设定之后，否则目录名缺 Oxbow 一层
+        // applicationName 设定之后，否则目录名缺 applicationName 那一层
         if (writableDir(self.m_pluginDir))
             iniFile = QDir(self.m_pluginDir).filePath(kIniFileName);
         if (iniFile.isEmpty()) {

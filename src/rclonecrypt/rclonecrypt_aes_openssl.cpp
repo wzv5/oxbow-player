@@ -12,6 +12,7 @@
 namespace {
 
 // 与 CNG 后端同口径：单块运算失败只可能是 init 契约被破坏，按不可达显影
+// 前缀是内部名：与核心的 App::nameInternal 同值，两处同改（本层不链 Qt，取不到常量）
 void singleBlockFailed(const char *what) {
     std::fprintf(stderr, "oxbow: %s failed on a single AES block (init contract broken)\n", what);
     std::abort();

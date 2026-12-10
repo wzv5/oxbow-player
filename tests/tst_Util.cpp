@@ -1288,7 +1288,7 @@ void TestUtil::githubHelpers() {
     const QString repo = QStringLiteral("wzv5/oxbow-player");
     QCOMPARE(Util::GitHub::latestReleaseApiUrl(repo).toString(),
              QStringLiteral("https://api.github.com/repos/wzv5/oxbow-player/releases/latest"));
-    QVERIFY(Util::GitHub::userAgent().startsWith("oxbow/"));
+    QVERIFY(Util::GitHub::userAgent().startsWith("oxbow-player/"));
     // 只在后接数字时去 v；非数字尾段与裸 v 原样返回
     QCOMPARE(Util::GitHub::releaseVersion(QStringLiteral("v1.2.3")), QStringLiteral("1.2.3"));
     QCOMPARE(Util::GitHub::releaseVersion(QStringLiteral("v1")), QStringLiteral("1"));

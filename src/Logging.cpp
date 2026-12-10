@@ -96,13 +96,14 @@ int resolveMode(const QString &configFile) {
 }
 
 QString filePathForPid(qint64 pid) {
-    return QDir(QDir::tempPath()).filePath(QStringLiteral("oxbow.%1.log").arg(pid));
+    // 日志是内部诊断件：文件名与行前缀都取内部名，不随应用标识或显示名变
+    return QDir(QDir::tempPath())
+        .filePath(QString::fromLatin1(App::nameInternal) + QStringLiteral(".%1.log").arg(pid));
 }
 
 QString formatLine(Level level, const QDateTime &when, const QString &body) {
-    // 扫码前缀由 App::nameAscii 现拼（改名只动 Constants.h），本层不另立字面串
     return QStringLiteral("[%1] [%2] [%3] %4")
-        .arg(QString::fromLatin1(App::nameAscii),
+        .arg(QString::fromLatin1(App::nameInternal),
              when.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss.zzz")), levelTag(level), body);
 }
 
