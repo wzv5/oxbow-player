@@ -102,6 +102,18 @@ static LibHandle loadModule(const char *name, int flags) { return dlopen(name, f
 static void *lookupSymbol(LibHandle lib, const char *name) { return dlsym(lib, name); }
 #endif
 
+// loader 原文：POSIX 取 dlerror、Windows 取错误码；两者都只在下一次调用前有效，
+// 调用方须在失败后立刻取，中间不插别的 API
+static std::string loaderError() {
+#if defined(_WIN32)
+    const DWORD code = GetLastError(); // 只报码，不翻译成文案
+    return code ? ": win32 error " + std::to_string(code) : std::string();
+#else
+    const char *err = dlerror(); // 取用即清掉这条错误
+    return err && *err ? std::string(": ") + err : std::string();
+#endif
+}
+
 // 核心必需而 shim 不用的名字：加载核心前先查，缺席即指名报错；其余名字缺席落 null 槽，
 // 由核心入口校验
 constexpr const char *const kCoreRequiredMpvSymbols[] = {
@@ -240,18 +252,20 @@ static int runHost(const std::vector<std::string> &rawArgs) {
 #endif
 #endif
 
-    // POSIX 用 RTLD_GLOBAL 让后装核心的未定义 mpv_* 借 libmpv 解析
+    // POSIX 用 RTLD_GLOBAL 让后装核心的未定义 mpv_* 借 libmpv 解析；bind 模式须显式给：
+    // glibc 要求 LAZY / NOW 之一，只给 GLOBAL 会在检索文件之前即 EINVAL，而 dyld 不校验、
+    // 缺省按懒绑定，故 mac 侧掩盖了这一处
 #if defined(_WIN32)
     const LibHandle libmpv = loadModule(L"libmpv-2.dll");
 #elif defined(__APPLE__)
-    LibHandle libmpv = loadModule("libmpv.dylib", RTLD_GLOBAL);
+    LibHandle libmpv = loadModule("libmpv.dylib", RTLD_LAZY | RTLD_GLOBAL);
     if (!libmpv)
-        libmpv = loadModule("libmpv.2.dylib", RTLD_GLOBAL); // brew 两种布局的第二候选
+        libmpv = loadModule("libmpv.2.dylib", RTLD_LAZY | RTLD_GLOBAL); // brew 两种布局的第二候选
 #else
-    const LibHandle libmpv = loadModule("libmpv.so.2", RTLD_GLOBAL);
+    const LibHandle libmpv = loadModule("libmpv.so.2", RTLD_LAZY | RTLD_GLOBAL);
 #endif
     if (!libmpv)
-        return fail("libmpv not found (libmpv-2.dll / libmpv.so.2 / libmpv.dylib)");
+        return fail("libmpv not found (libmpv-2.dll / libmpv.so.2 / libmpv.dylib)" + loaderError());
 
     // shim 用的与核心必需的名字一趟查完，缺任一即指名报错
     std::string missingSymbol;
@@ -285,11 +299,11 @@ static int runHost(const std::vector<std::string> &rawArgs) {
     const LibHandle core = loadModule("oxbowcore.so", RTLD_NOW | RTLD_LOCAL);
 #endif
     if (!core)
-        return fail("oxbowcore not found (oxbowcore.dll / oxbowcore.so)");
+        return fail("oxbowcore not found (oxbowcore.dll / oxbowcore.so)" + loaderError());
 
     const auto entry = reinterpret_cast<EntryFn>(lookupSymbol(core, "oxbow_entry"));
     if (!entry)
-        return fail("oxbowcore does not export oxbow_entry");
+        return fail("oxbowcore does not export oxbow_entry" + loaderError());
 
 #if defined(_WIN32)
     // Windows 专属：按名字清单把 libmpv 的函数地址写进核心 pfn_* 槽；缺席留空，
