@@ -73,7 +73,11 @@ extern "C" OXBOW_SHIM_EXPORT OXBOW_SHIM_KEEP int oxbow_shim_version(void) { retu
 
 #if defined(_WIN32)
 using LibHandle = HMODULE;
-static LibHandle loadModule(const wchar_t *name) { return LoadLibraryExW(name, nullptr, 0); }
+// 显式旗标整表替换默认搜索序，system32 必须在列否则系统依赖不可解析（N214）
+static LibHandle loadModule(const wchar_t *name) {
+    return LoadLibraryExW(name, nullptr,
+                          LOAD_LIBRARY_SEARCH_APPLICATION_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
+}
 static void *lookupSymbol(LibHandle lib, const char *name) {
     return reinterpret_cast<void *>(GetProcAddress(lib, name));
 }
