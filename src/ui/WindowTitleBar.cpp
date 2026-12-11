@@ -231,9 +231,7 @@ class WindowTitleBar::TitleBarButton : public QAbstractButton {
 WindowTitleBar::WindowTitleBar(QWidget *hostWindow, QWidget *parent)
     : QWidget(parent), m_hostWindow(hostWindow) {
     setFocusPolicy(Qt::NoFocus); // 不入 Tab 链（N117 基线）
-    // 图标与 AboutDialog 同源：QFileIconProvider 对宿主 exe 取文件图标（构造期
-    // 取一次；本组件构造一次、寿命随主窗，无需重取）
-    m_icon = QFileIconProvider().icon(QFileInfo(QCoreApplication::applicationFilePath()));
+    m_icon = qApp->windowIcon();
 
     auto *lay = new QHBoxLayout(this);
     lay->setContentsMargins(0, 0, 0, 0);

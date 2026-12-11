@@ -8,13 +8,8 @@ AboutDialog::AboutDialog(QWidget *parent) : QDialog(parent) {
 
     setWindowTitle(tr("About %1").arg(App::name()));
 
-    // 全仓无 setWindowIcon，标题栏图标即宿主 exe 的资源图标；内容区取同源图标
-    // （QFileIconProvider 对 exe 取文件图标）。图标项必须锁宽：QLabel 水平策略是
-    // Preferred，不锁的话上部的多余宽度会按 sizeHint 比例分给它，文字列整体右移
     auto *iconLabel = new QLabel(this);
-    const QIcon hostIcon =
-        QFileIconProvider().icon(QFileInfo(QCoreApplication::applicationFilePath()));
-    iconLabel->setPixmap(hostIcon.pixmap(QSize(kIconSize, kIconSize)));
+    iconLabel->setPixmap(qApp->windowIcon().pixmap(QSize(kIconSize, kIconSize)));
     iconLabel->setFixedSize(kIconSize, kIconSize);
 
     // 标题加粗放大两号；各文字行都不设 alignment——QLabel 缺省即左对齐

@@ -90,6 +90,9 @@ inline QString iconKeyboardArrowDown() { return QStringLiteral("keyboard_arrow_d
 inline QString iconRefresh() { return QStringLiteral("refresh"); }
 inline QString iconSettingsBackupRestore() { return QStringLiteral("settings_backup_restore"); }
 
+// ——应用图标——
+inline QString appIconPath() { return QStringLiteral(":/icon/oxbow.svg"); }
+
 // ——N35 远端请求设置缺省值——
 // iniKey: remoteTimeoutSec（秒）；设置目录 fallback 与 PlaylistWidget 初装配同源。
 // 缺省 10 秒：GitHub API 在慢网络下 5 秒常超时，更新检查与远端浏览共用此值（N151）

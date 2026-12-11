@@ -8,6 +8,9 @@
 #include <mpv/client.h>
 #include <mpv/stream_cb.h> // N52：mpv_stream_cb_add_ro 声明
 
+// 未直接使用：只为让 QtSvg 常驻本模块
+#include <QtSvg/QSvgRenderer>
+
 #include "AppPaths.h"
 #include "Constants.h"
 #include "ExternalTool.h"
@@ -295,6 +298,14 @@ extern "C" MPV_EXPORT int mpv_open_cplugin(mpv_handle *handle) {
     if (surfaceOwnedElsewhere(handle))
         return 0;
 
+    // 本模块不用 QSvgRenderer，构造一次只为留下 QtSvg 导入项：svg 图标引擎自身导入 QtSvg，
+    // 而插件目录不在标准库搜索序里，模块不先常驻则插件加载不上、图标全空且不报错。
+    // 必须真调用——裸取地址会被优化器折叠，导入项静默消失
+    {
+        QSvgRenderer svgAnchor;
+        Q_UNUSED(svgAnchor);
+    }
+
     // 安全模式（N164）：命中即让位（return 0 不算失败），不建窗口、不下发定值、
     // 不注册协议、不起事件线程。判据读 ini、让位行进日志，故前面先装配
     ensureEarlySetup(handle);
@@ -364,6 +375,11 @@ static int run(mpv_handle *handle, const QStringList &launchFiles) {
         // mpv 即销毁句柄，与仍在拆核心的主线程互等死锁
         QApplication::setQuitOnLastWindowClosed(false);
     }
+
+    // 必须在任何窗口创建之前落地
+    qApp->setWindowIcon(QIcon(App::appIconPath()));
+    // Wayland 的 app_id 取 desktopFileName，为空则落成可执行文件名
+    QGuiApplication::setDesktopFileName(QString::fromLatin1(App::nameExternal));
 
     // QApplication 之后定案：auto 按平台选可用后端（wid 优先）；wid 没有可用面的会话落 OpenGL
     const Backend requestedBackend = resolveBackend(requestedChoice);

@@ -57,7 +57,7 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 # ---------------------------------------------------------------------------
 # 依赖
 # ---------------------------------------------------------------------------
-find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets LinguistTools Concurrent Network OpenGLWidgets)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets LinguistTools Concurrent Network OpenGLWidgets Svg)
 find_package(Threads REQUIRED)
 
 # rclone crypt：libsodium 的查找与 SODIUM_STATIC 宏都在 cmake/FindSodium.cmake 与
@@ -434,8 +434,9 @@ target_include_directories(oxbowcore PRIVATE "${OXBOW_GENERATED_DIR}")
 add_dependencies(oxbowcore oxbow_revision)
 target_precompile_headers(oxbowcore PRIVATE src/pch.h)
 
+# svg 图标引擎（iconengines）自身导入 QtSvg，需保证 QtSvg 在导入表内，否则 Windows 动态链接 Qt 时加载失败
 target_link_libraries(oxbowcore PRIVATE
-    Qt6::Widgets Qt6::Concurrent Qt6::Network Qt6::OpenGLWidgets)
+    Qt6::Widgets Qt6::Concurrent Qt6::Network Qt6::OpenGLWidgets Qt6::Svg)
 
 # macOS 的 mpv 没有 wid 实现，wid 呈现面只编 Windows / Linux
 if(NOT OXBOW_PLATFORM STREQUAL "mac")
@@ -580,6 +581,12 @@ qt_add_resources(oxbowcore "fonts"
     PREFIX "/fonts"
     BASE "fonts"
     FILES fonts/MaterialSymbolsRounded_Filled-Regular.ttf
+)
+
+qt_add_resources(oxbowcore "icon"
+    PREFIX "/icon"
+    BASE "icon"
+    FILES icon/oxbow.svg
 )
 
 qt_add_translations(oxbowcore MERGE_QT_TRANSLATIONS
