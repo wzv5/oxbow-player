@@ -112,7 +112,7 @@ jobs:
       - name: Install deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build pkg-config qt6-base-dev qt6-svg-dev qt6-tools-dev qt6-l10n-tools qt6-translations-l10n libsodium-dev libssl-dev libx11-dev
+          sudo apt-get install -y ninja-build pkg-config qt6-base-dev qt6-svg-dev qt6-tools-dev qt6-l10n-tools qt6-translations-l10n libsodium-dev libssl-dev libx11-dev libmpv-dev libmediainfo-dev
 
       - name: Configure and build (with crypt)
         run: |
@@ -147,6 +147,27 @@ jobs:
           path: oxbow-linux-x64-plugin-no-rclone-crypt.tar.gz
           if-no-files-found: error
 
+      - name: Fetch AppImage tools
+        run: |
+          mkdir -p "$RUNNER_TEMP/appimage-tools"
+          curl -L --fail --retry 3 -o "$RUNNER_TEMP/appimage-tools/linuxdeploy.AppImage" \
+            https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          curl -L --fail --retry 3 -o "$RUNNER_TEMP/appimage-tools/linuxdeploy-plugin-qt.AppImage" \
+            https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
+          chmod +x "$RUNNER_TEMP"/appimage-tools/*.AppImage
+
+      - name: Package AppImage
+        run: |
+          scripts/linux_appimage.sh --build-dir build-crypt \
+            --work-dir appimage-work \
+            --tools-dir "$RUNNER_TEMP/appimage-tools"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-x64-appimage
+          path: appimage-work/oxbow-linux-x64.AppImage
+          if-no-files-found: error
+
   release:
     needs: [build-windows, build-linux]
     if: github.event_name == 'push'
@@ -177,6 +198,7 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             dist/oxbow-windows-x64-plugin.7z dist/oxbow-windows-x64-portable.7z dist/oxbow-windows-x64-setup.exe \
             dist/oxbow-linux-x64-plugin.tar.gz dist/oxbow-linux-x64-plugin-no-rclone-crypt.tar.gz \
+            dist/oxbow-linux-x64.AppImage \
             --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes-file release-notes.md
 
   nightly:
@@ -206,5 +228,6 @@ jobs:
           gh release create nightly \
             dist/oxbow-windows-x64-plugin.7z dist/oxbow-windows-x64-portable.7z dist/oxbow-windows-x64-setup.exe \
             dist/oxbow-linux-x64-plugin.tar.gz dist/oxbow-linux-x64-plugin-no-rclone-crypt.tar.gz \
+            dist/oxbow-linux-x64.AppImage \
             --repo "$GITHUB_REPOSITORY" --title nightly \
             --notes "Automated nightly build from the latest main." --prerelease
