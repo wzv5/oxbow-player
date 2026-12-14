@@ -199,7 +199,7 @@ jobs:
   build-macos-26-intel:
     runs-on: macos-26-intel
     env:
-      MACPORTS_PKG: https://distfiles.macports.org/MacPorts/MacPorts-2.12.7-26-Tahoe.pkg
+      MACPORTS_PKG: https://github.com/macports/macports-base/releases/download/v2.12.7/MacPorts-2.12.7-26-Tahoe.pkg
     steps:
       - uses: actions/checkout@v7
 
@@ -212,12 +212,12 @@ jobs:
       - name: Install deps
         # 用 sync 而非 selfupdate：后者在 base 有新版本时会顺带从源码重建 base
         run: |
-          sudo port -v sync
+          sudo port sync
           sudo sed -i '' 's/^#*buildfromsource[[:space:]].*/buildfromsource never/' \
             /opt/local/etc/macports/macports.conf
           grep -q '^buildfromsource[[:space:]]*never' /opt/local/etc/macports/macports.conf
-          sudo port -v install cmake ninja qt6-qtbase qt6-qttools qt6-qttranslations qt6-qtsvg \
-            mpv libmediainfo libsodium openssl3
+          sudo port install cmake ninja qt6-qtbase qt6-qttools qt6-qttranslations qt6-qtsvg \
+            mpv mediainfolib libsodium openssl3
 
       - name: Configure and build
         run: |
