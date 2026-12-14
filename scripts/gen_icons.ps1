@@ -1,15 +1,17 @@
-# 生成 Oxbow 的图标资源（N212）：主程序三件（oxbow.ico / oxbow.svg / oxbow.png）与
-# 逐扩展名文件关联图标（四档 + 一枚无后缀默认图标 + assoc_icons.rc）。
+# 生成 Oxbow 的图标资源（N212 / N207）：主程序三件（oxbow.ico / oxbow.svg / oxbow.png）、
+# 逐扩展名文件关联图标（四档 + 一枚无后缀默认图标 + assoc_icons.rc），以及 macOS 的两份
+# 矢量源（macos/oxbow.svg 应用图标、macos/document.svg 文稿图标）。
 #
-# 维护者本机手工执行、产物入库：构建只编译入库的 .rc，CI 与常规构建都不跑本脚本
-# （生成机的字体与 GDI 行为因此不进入构建链）。任一步失败即非零退出，已写出的
-# 半套产物由调用者清理。
+# 维护者本机手工执行、产物入库：构建只编译入库的 .rc、只拷贝入库的图标，CI 与常规构建
+# 都不跑本脚本（生成机的字体与 GDI 行为因此不进入构建链）。任一步失败即非零退出，已写出
+# 的半套产物由调用者清理；macOS 的栅格格式由 scripts/macos_icons.sh 从矢量源转换。
 #
 # 用法：pwsh -NoProfile -File gen_icons.ps1 [-OutDir <入库目录>] [-Sheet <preview.png>]
 #                                      [-PreviewExtensions mkv,mp4,...]
-#   OutDir 缺省 ..\icon：主程序三件落在该目录根，文件图标落在 assoc 子目录；
-#   -Sheet 只出预览样张，不参与入库；-PreviewExtensions 决定样张展示哪几枚（最多 5 个，
-#   逗号分隔——pwsh -File 把 "mp4,flac" 整个塞进一个元素，脚本内自己再切）。
+#   OutDir 缺省 ..\icon：主程序三件落在该目录根，文件图标落在 assoc 子目录，macOS 的
+#   矢量源落在 macos 子目录；-Sheet 只出预览样张，不参与入库；-PreviewExtensions 决定
+#   样张展示哪几枚（最多 5 个，逗号分隔——pwsh -File 把 "mp4,flac" 整个塞进一个元素，
+#   脚本内自己再切）。
 #
 # 标签文字用 GraphicsPath + FillMode.Winding，不用 TextRenderer：GDI 会把 Google Sans Flex
 # 的分档族认成 Italic（字整体倾斜），而 TextRenderer 走 ClearType，写进 ARGB 图标会带彩色
@@ -50,6 +52,20 @@ $script:DefaultIconId = 100
 $script:IconIdBase = 101
 # 程序图标与逐扩展名图标共用这四档
 $script:Sizes = @(16, 32, 48, 256)
+
+# ---------- macOS 矢量源（N207） ----------
+# macOS 系统图标统一留 100 单位透明边（底板 824/1024），铺满画布会在 Dock 里比邻居大一圈；
+# 标记按圆环外径占底板宽 0.80 定；文稿图标不画底板，沿用 assoc/default.ico 那张纸
+$script:MacPlateInset = 100
+$script:MacPlateRadius = 185
+$script:MacMarkPlateRatio = 0.80
+$script:MacPlateTop = '#FFFFFF'
+$script:MacPlateBottom = '#E9EAF0'
+$script:MacPaperFill = '#FFFFFF'
+$script:MacPaperStroke = '#8C8C8C'
+# 纸边在 1024 画布上 8 单位，与 Windows 侧 256 档的 2px 同比例
+$script:MacPaperStrokeWidth = 8
+$script:MacFoldFill = '#E8EBF0'
 
 # ---------- Oxbow 标记（1024 基准单位，数值取自原手写 icon/oxbow.svg） ----------
 # ico / svg / png 与图标中央的 logo 都从这一组数出，改标记只改这里
@@ -174,31 +190,99 @@ function Render-ProgramIcon([int]$size) {
 }
 
 function Write-MarkSvg([string]$path) {
+    $mark = Get-MarkSvgParts 2
+    Write-SvgFile $path 'oxbow' $mark.Defs $mark.Body
+}
+
+# ---------- SVG 输出 ----------
+# 一份几何、多个外套：标记的半径、描边、箭头、配色只在上面的常量里改
+
+function Get-MarkSvgParts([int]$BodyIndent = 2) {
     $d = [Math]::Round([Math]::Cos([Math]::PI / 4) * $script:RingRadius, 1)
     $startX = $script:MarkCenter + $d
     $startY = $script:MarkCenter + $d
     $endY = $script:MarkCenter - $d
     $hex = { param($c) '#{0:X2}{1:X2}{2:X2}' -f $c.R, $c.G, $c.B }
+    $pad = ' ' * $BodyIndent
+    return @{
+        Defs = @(
+            ('    <linearGradient id="bend" x1="{0}" y1="{1}" x2="{2}" y2="{3}" gradientUnits="userSpaceOnUse">' -f
+                $script:MarkGradFrom[0], $script:MarkGradFrom[1], $script:MarkGradTo[0], $script:MarkGradTo[1]),
+            ('      <stop offset="0" stop-color="{0}"/>' -f (& $hex $script:MarkColorFrom)),
+            ('      <stop offset="1" stop-color="{0}"/>' -f (& $hex $script:MarkColorTo)),
+            '    </linearGradient>'
+        )
+        Body = @(
+            ('{0}<path d="M {1} {2} A {3} {3} 0 1 1 {4} {5}"' -f
+                $pad, $startX, $startY, $script:RingRadius, ($script:MarkCenter + $d), $endY),
+            ('{0}      fill="none" stroke="url(#bend)" stroke-width="{1}" stroke-linecap="round"/>' -f
+                $pad, $script:RingStroke),
+            ('{0}<path d="M {1} {2} L {3} {4} L {5} {6} Z"' -f
+                $pad, $script:ArrowPoints[0], $script:ArrowPoints[1], $script:ArrowPoints[2],
+                $script:ArrowPoints[3], $script:ArrowPoints[4], $script:ArrowPoints[5]),
+            ('{0}      fill="{1}" stroke="{1}" stroke-width="{2}" stroke-linejoin="round"/>' -f
+                $pad, (& $hex $script:ArrowColor), $script:ArrowStroke)
+        )
+    }
+}
+
+function Write-SvgFile([string]$path, [string]$title, [string[]]$defs, [string[]]$content) {
     $lines = @(
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">',
-        '  <title>oxbow</title>',
-        '  <defs>',
-        ('    <linearGradient id="bend" x1="{0}" y1="{1}" x2="{2}" y2="{3}" gradientUnits="userSpaceOnUse">' -f
-            $script:MarkGradFrom[0], $script:MarkGradFrom[1], $script:MarkGradTo[0], $script:MarkGradTo[1]),
-        ('      <stop offset="0" stop-color="{0}"/>' -f (& $hex $script:MarkColorFrom)),
-        ('      <stop offset="1" stop-color="{0}"/>' -f (& $hex $script:MarkColorTo)),
-        '    </linearGradient>',
-        '  </defs>',
-        ('  <path d="M {0} {1} A {2} {2} 0 1 1 {3} {4}"' -f
-            $startX, $startY, $script:RingRadius, ($script:MarkCenter + $d), $endY),
-        ('        fill="none" stroke="url(#bend)" stroke-width="{0}" stroke-linecap="round"/>' -f $script:RingStroke),
-        ('  <path d="M {0} {1} L {2} {3} L {4} {5} Z"' -f
-            $script:ArrowPoints[0], $script:ArrowPoints[1], $script:ArrowPoints[2], $script:ArrowPoints[3],
-            $script:ArrowPoints[4], $script:ArrowPoints[5]),
-        ('        fill="{0}" stroke="{0}" stroke-width="{1}" stroke-linejoin="round"/>' -f (& $hex $script:ArrowColor), $script:ArrowStroke),
-        '</svg>'
+        ('  <title>{0}</title>' -f $title)
     )
+    if ($defs.Count -gt 0) { $lines += @('  <defs>') + $defs + @('  </defs>') }
+    $lines += $content + @('</svg>')
     [System.IO.File]::WriteAllText($path, (($lines -join "`n") + "`n"), [System.Text.UTF8Encoding]::new($false))
+}
+
+function Write-MacAppSvg([string]$path) {
+    # 底板圆角居中，标记按外径占底板宽的比例缩放；大小档由系统从这份矢量切
+    $mark = Get-MarkSvgParts 4
+    $defs = @(
+        '    <linearGradient id="plate" x1="0" y1="0" x2="0" y2="1">',
+        ('      <stop offset="0" stop-color="{0}"/>' -f $script:MacPlateTop),
+        ('      <stop offset="1" stop-color="{0}"/>' -f $script:MacPlateBottom),
+        '    </linearGradient>'
+    ) + $mark.Defs
+    $side = $script:MarkBox - 2 * $script:MacPlateInset
+    # 圆环描边的外沿才是视觉外径：半径 + 半个描边
+    $ringOuter = 2 * ($script:RingRadius + $script:RingStroke / 2)
+    $markScale = [Math]::Round($script:MacMarkPlateRatio * $side / $ringOuter, 3)
+    $content = @(
+        ('  <rect x="{0}" y="{0}" width="{1}" height="{1}" rx="{2}" fill="url(#plate)"/>' -f
+            $script:MacPlateInset, $side, $script:MacPlateRadius),
+        ('  <g transform="translate({0} {0}) scale({1}) translate(-{0} -{0})">' -f
+            $script:MarkCenter, $markScale)
+    ) + $mark.Body + @('  </g>')
+    Write-SvgFile $path 'oxbow' $defs $content
+}
+
+function Write-MacDocumentSvg([string]$path) {
+    # 与 assoc/default.ico 同一张纸：纸的比值取上面的 Paper* / Fold，标记直径取纸宽
+    $mark = Get-MarkSvgParts 4
+    $size = [double]$script:MarkBox
+    $pw = [Math]::Round($script:PaperWidthRatio * $size)
+    $ph = [Math]::Round($script:PaperHeightRatio * $size)
+    $px = [Math]::Round(($size - $pw) / 2)
+    $py = [Math]::Round($script:PaperTopRatio * $size)
+    $fold = [Math]::Round($script:FoldRatio * $size)
+    $right = $px + $pw
+    $bottom = $py + $ph
+    $markScale = [Math]::Round($pw / $script:MarkBox, 3)
+    $content = @(
+        ('  <path d="M {0} {1} H {2} L {3} {4} V {5} H {0} Z"' -f
+            $px, $py, ($right - $fold), $right, ($py + $fold), $bottom),
+        ('        fill="{0}" stroke="{1}" stroke-width="{2}" stroke-linejoin="round"/>' -f
+            $script:MacPaperFill, $script:MacPaperStroke, $script:MacPaperStrokeWidth),
+        ('  <path d="M {0} {1} L {2} {3} L {0} {4} Z"' -f
+            ($right - $fold), $py, $right, ($py + $fold), ($py + $fold)),
+        ('        fill="{0}" stroke="{1}" stroke-width="{2}" stroke-linejoin="round"/>' -f
+            $script:MacFoldFill, $script:MacPaperStroke, $script:MacPaperStrokeWidth),
+        ('  <g transform="translate({0} {1}) scale({2}) translate(-{3} -{3})">' -f
+            ($px + $pw / 2), ($size / 2), $markScale, $script:MarkCenter)
+    ) + $mark.Body + @('  </g>')
+    Write-SvgFile $path 'oxbow document' $mark.Defs $content
 }
 
 function Draw-Label($g, [float]$size, [string]$ext) {
@@ -385,9 +469,11 @@ function Get-IconFrameBytes([System.Drawing.Bitmap]$bmp) {
 
 # ---------- 主流程 ----------
 
-# 输出布局：.rc 用裸文件名引用同目录 ico，故图标必须与 .rc 同处 assoc/
+# 输出布局：.rc 用裸文件名引用同目录 ico，故图标必须与 .rc 同处 assoc/；
+# macOS 的矢量源落 macos/，栅格由 scripts/macos_icons.sh 出
 $assocDir = Join-Path $OutDir 'assoc'
-foreach ($dir in @($OutDir, $assocDir)) {
+$macosDir = Join-Path $OutDir 'macos'
+foreach ($dir in @($OutDir, $assocDir, $macosDir)) {
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
 }
 
@@ -419,6 +505,15 @@ Write-Host "生成 $programIcoPath"
 $svgPath = Join-Path $OutDir 'oxbow.svg'
 Write-MarkSvg $svgPath
 Write-Host "生成 $svgPath"
+
+# macOS 的两份矢量源：应用图标（底板 + 标记）与文稿图标（纸 + 标记，同 assoc/default.ico）
+$macAppSvg = Join-Path $macosDir 'oxbow.svg'
+Write-MacAppSvg $macAppSvg
+Write-Host "生成 $macAppSvg"
+
+$macDocSvg = Join-Path $macosDir 'document.svg'
+Write-MacDocumentSvg $macDocSvg
+Write-Host "生成 $macDocSvg"
 
 $pngBmp = Render-ProgramIcon 1024
 $pngPath = Join-Path $OutDir 'oxbow.png'

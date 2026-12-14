@@ -168,8 +168,79 @@ jobs:
           path: appimage-work/oxbow-linux-x64.AppImage
           if-no-files-found: error
 
+  build-macos-26:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install deps
+        run: brew install --force-bottle cmake ninja qt mpv libmediainfo libsodium openssl@3
+
+      - name: Configure and build
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$(brew --prefix qt);$(brew --prefix libsodium);$(brew --prefix openssl@3)"
+          cmake --build build
+
+      - name: Package
+        run: |
+          python3 scripts/macos_bundle.py --app build/oxbow.app --prefix "$(brew --prefix)"
+          brew list --versions > oxbow-macos-arm64-deps.txt
+          (cd build && zip -qry -X ../oxbow-macos-arm64.zip "Oxbow Player.app")
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-arm64
+          path: |
+            oxbow-macos-arm64.zip
+            oxbow-macos-arm64-deps.txt
+          if-no-files-found: error
+
+  build-macos-26-intel:
+    runs-on: macos-26-intel
+    env:
+      MACPORTS_PKG: https://distfiles.macports.org/MacPorts/MacPorts-2.12.7-26-Tahoe.pkg
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install MacPorts
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/macports.pkg" "$MACPORTS_PKG"
+          sudo installer -pkg "$RUNNER_TEMP/macports.pkg" -target /
+          echo "/opt/local/bin" >> "$GITHUB_PATH"
+
+      - name: Install deps
+        # 用 sync 而非 selfupdate：后者在 base 有新版本时会顺带从源码重建 base
+        run: |
+          sudo port -v sync
+          sudo sed -i '' 's/^#*buildfromsource[[:space:]].*/buildfromsource never/' \
+            /opt/local/etc/macports/macports.conf
+          grep -q '^buildfromsource[[:space:]]*never' /opt/local/etc/macports/macports.conf
+          sudo port -v install cmake ninja qt6-qtbase qt6-qttools qt6-qttranslations qt6-qtsvg \
+            mpv libmediainfo libsodium openssl3
+
+      - name: Configure and build
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH=/opt/local
+          cmake --build build
+
+      - name: Package
+        run: |
+          python3 scripts/macos_bundle.py --app build/oxbow.app --prefix /opt/local
+          port installed > oxbow-macos-x86_64-deps.txt
+          (cd build && zip -qry -X ../oxbow-macos-x86_64.zip "Oxbow Player.app")
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-x86_64
+          path: |
+            oxbow-macos-x86_64.zip
+            oxbow-macos-x86_64-deps.txt
+          if-no-files-found: error
+
   release:
-    needs: [build-windows, build-linux]
+    needs: [build-windows, build-linux, build-macos-26, build-macos-26-intel]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
@@ -199,10 +270,11 @@ jobs:
             dist/oxbow-windows-x64-plugin.7z dist/oxbow-windows-x64-portable.7z dist/oxbow-windows-x64-setup.exe \
             dist/oxbow-linux-x64-plugin.tar.gz dist/oxbow-linux-x64-plugin-no-rclone-crypt.tar.gz \
             dist/oxbow-linux-x64.AppImage \
+            dist/oxbow-macos-arm64.zip dist/oxbow-macos-x86_64.zip \
             --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes-file release-notes.md
 
   nightly:
-    needs: [build-windows, build-linux]
+    needs: [build-windows, build-linux, build-macos-26, build-macos-26-intel]
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
@@ -229,5 +301,6 @@ jobs:
             dist/oxbow-windows-x64-plugin.7z dist/oxbow-windows-x64-portable.7z dist/oxbow-windows-x64-setup.exe \
             dist/oxbow-linux-x64-plugin.tar.gz dist/oxbow-linux-x64-plugin-no-rclone-crypt.tar.gz \
             dist/oxbow-linux-x64.AppImage \
+            dist/oxbow-macos-arm64.zip dist/oxbow-macos-x86_64.zip \
             --repo "$GITHUB_REPOSITORY" --title nightly \
             --notes "Automated nightly build from the latest main." --prerelease

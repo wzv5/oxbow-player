@@ -181,22 +181,19 @@ elseif(OXBOW_PLATFORM STREQUAL "mac")
     # 宿主 rpath 解析同位核心与 libmpv 前缀；-export_dynamic 只在 LTO 下保活探针符号
     set_target_properties(oxbow PROPERTIES
         BUILD_RPATH "@executable_path;/opt/local/lib;/opt/homebrew/lib;/usr/local/lib"
-        INSTALL_RPATH "@executable_path;/opt/local/lib;/opt/homebrew/lib;/usr/local/lib"
         MACOSX_BUNDLE TRUE
         MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/cmake/OxbowInfo.plist.in"
-        MACOSX_BUNDLE_BUNDLE_NAME "Oxbow"
+        MACOSX_BUNDLE_BUNDLE_NAME "Oxbow Player"
         MACOSX_BUNDLE_GUI_IDENTIFIER "io.github.wzv5.oxbow-player"
         # 信息清单里 CFBundleVersion / CFBundleGetInfoString 取这两个属性，不给值即展开成
         # 空串（Launch Services 对空版本号会挑刺），版本一律跟 project()
         MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
-        MACOSX_BUNDLE_INFO_STRING "Oxbow ${PROJECT_VERSION}"
+        MACOSX_BUNDLE_INFO_STRING "Oxbow Player ${PROJECT_VERSION}"
         MACOSX_BUNDLE_EXECUTABLE_NAME "oxbow")
-    target_link_options(oxbow PRIVATE "-Wl,-export_dynamic")
+    target_link_options(oxbow PRIVATE "-Wl,-export_dynamic,-headerpad_max_install_names")
 elseif(OXBOW_PLATFORM STREQUAL "linux")
     # 宿主与核心同位即可运行；探针符号单点导出，不用 -rdynamic
-    set_target_properties(oxbow PROPERTIES
-        BUILD_RPATH "\$ORIGIN"
-        INSTALL_RPATH "\$ORIGIN")
+    set_target_properties(oxbow PROPERTIES BUILD_RPATH "\$ORIGIN")
     target_link_options(oxbow PRIVATE "-Wl,--export-dynamic-symbol=oxbow_shim_version")
 endif()
 
@@ -545,7 +542,7 @@ if(OXBOW_PLATFORM STREQUAL "mac")
     target_link_libraries(oxbowcore PRIVATE "${OXBOW_APPKIT_FRAMEWORK}"
                                             "${OXBOW_FOUNDATION_FRAMEWORK}")
     # macOS 的 MODULE 默认 -undefined error，核心仍按未定义符号引用 mpv_*，故保留此例外
-    target_link_options(oxbowcore PRIVATE "-Wl,-undefined,dynamic_lookup")
+    target_link_options(oxbowcore PRIVATE "-Wl,-undefined,dynamic_lookup,-headerpad_max_install_names")
     # macOS SDK 把 OpenGL 整族标为 deprecated；一次性压掉，不散写 #pragma
     target_compile_definitions(oxbowcore PRIVATE GL_SILENCE_DEPRECATION)
     # ARC 落在语言级编译选项上：PCH 按目标选项生成，按文件给会让
@@ -583,10 +580,16 @@ qt_add_resources(oxbowcore "fonts"
     FILES fonts/MaterialSymbolsRounded_Filled-Regular.ttf
 )
 
+# macOS 图标带底板
+if(OXBOW_PLATFORM STREQUAL "mac")
+    set(OXBOW_APP_ICON_SVG icon/macos/oxbow.svg)
+else()
+    set(OXBOW_APP_ICON_SVG icon/oxbow.svg)
+endif()
+set_source_files_properties(${OXBOW_APP_ICON_SVG} PROPERTIES QT_RESOURCE_ALIAS oxbow.svg)
 qt_add_resources(oxbowcore "icon"
     PREFIX "/icon"
-    BASE "icon"
-    FILES icon/oxbow.svg
+    FILES ${OXBOW_APP_ICON_SVG}
 )
 
 qt_add_translations(oxbowcore MERGE_QT_TRANSLATIONS

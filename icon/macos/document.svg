@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>oxbow document</title>
+  <defs>
+    <linearGradient id="bend" x1="140" y1="140" x2="900" y2="900" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#37D3C0"/>
+      <stop offset="1" stop-color="#4F6BFF"/>
+    </linearGradient>
+  </defs>
+  <path d="M 154 41 H 666 L 871 246 V 983 H 154 Z"
+        fill="#FFFFFF" stroke="#8C8C8C" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M 666 41 L 871 246 L 666 246 Z"
+        fill="#E8EBF0" stroke="#8C8C8C" stroke-width="8" stroke-linejoin="round"/>
+  <g transform="translate(512.5 512) scale(0.7) translate(-512 -512)">
+    <path d="M 713.5 713.5 A 285 285 0 1 1 713.5 310.5"
+          fill="none" stroke="url(#bend)" stroke-width="150" stroke-linecap="round"/>
+    <path d="M 512 357 L 790 512 L 512 667 Z"
+          fill="#FF6B4A" stroke="#FF6B4A" stroke-width="30" stroke-linejoin="round"/>
+  </g>
+</svg>

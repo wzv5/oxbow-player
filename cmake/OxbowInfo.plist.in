@@ -8,6 +8,14 @@
     <string>${MACOSX_BUNDLE_EXECUTABLE_NAME}</string>
     <key>CFBundleGetInfoString</key>
     <string>${MACOSX_BUNDLE_INFO_STRING}</string>
+    <key>CFBundleIconFile</key>
+    <string>oxbow</string>
+    <!-- 优先于 CFBundleIconFile；须与 Assets.car 内的 asset 名一致 -->
+    <key>CFBundleIconName</key>
+    <string>oxbow</string>
+    <!-- Finder 显示名；与 CFBundleName 同源（构建属性 MACOSX_BUNDLE_BUNDLE_NAME） -->
+    <key>CFBundleDisplayName</key>
+    <string>${MACOSX_BUNDLE_BUNDLE_NAME}</string>
     <key>CFBundleIdentifier</key>
     <string>${MACOSX_BUNDLE_GUI_IDENTIFIER}</string>
     <key>CFBundleInfoDictionaryVersion</key>
@@ -20,19 +28,50 @@
     <string>${MACOSX_BUNDLE_BUNDLE_VERSION}</string>
     <key>CFBundleVersion</key>
     <string>${MACOSX_BUNDLE_BUNDLE_VERSION}</string>
-    <!-- N139：声明文档类型供 Finder「打开方式」与 QFileOpenEvent 验证；只声明能力，
-         不抢默认程序 -->
+    <!-- N207：Default 档，用户没设过偏好时可能被选成默认；设过的偏好仍优先 -->
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>
             <key>CFBundleTypeName</key>
-            <string>Media File</string>
+            <string>Video</string>
             <key>CFBundleTypeRole</key>
             <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Default</string>
+            <key>CFBundleTypeIconFile</key>
+            <string>document.icns</string>
             <key>LSItemContentTypes</key>
             <array>
                 <string>public.movie</string>
+                <string>public.video</string>
+                <string>public.mpeg-4</string>
+                <string>public.mpeg</string>
+                <string>public.avi</string>
+                <string>public.mpeg-2-video</string>
+                <string>public.3gpp</string>
+                <string>public.3gpp2</string>
+                <string>org.matroska.mkv</string>
+                <string>org.webmproject.webm</string>
+            </array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Audio</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Default</string>
+            <key>CFBundleTypeIconFile</key>
+            <string>document.icns</string>
+            <key>LSItemContentTypes</key>
+            <array>
                 <string>public.audio</string>
+                <string>public.mp3</string>
+                <string>public.mpeg-4-audio</string>
+                <string>com.microsoft.waveform-audio</string>
+                <string>org.xiph.flac</string>
+                <string>org.xiph.ogg-audio</string>
+                <string>org.matroska.mka</string>
             </array>
         </dict>
     </array>
