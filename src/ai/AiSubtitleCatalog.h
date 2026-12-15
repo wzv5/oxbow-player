@@ -24,10 +24,10 @@ inline constexpr const char *kTranslationTargetLangKey = "translationTargetLang"
 inline constexpr const char *kTranslationPromptKey = "translationPrompt";
 
 // —— 常量 ——
-inline constexpr int kMergeIntervalMs = 500;        // 临时 srt 落地 + reload 的合并节流窗口
-inline constexpr int kRequestTimeoutMs = 60000;     // 每条翻译请求的总时限
-inline constexpr int kServerReadyTimeoutMs = 90000; // 内置服务端认端口的上限
-inline constexpr int kRateLimitMaxRetries = 5;      // 429 自动重试上限（每句）
+inline constexpr int kMergeIntervalMs = 500;         // 临时 srt 落地 + reload 的合并节流窗口
+inline constexpr int kRequestTimeoutMs = 60000;      // 每条翻译请求的总时限
+inline constexpr int kServerReadyTimeoutMs = 120000; // 内置服务端认端口的上限
+inline constexpr int kRateLimitMaxRetries = 5;       // 429 自动重试上限（每句）
 inline constexpr int kRateLimitBackoffInitialMs = 2000;
 inline constexpr int kRateLimitBackoffMaxMs = 30000;
 inline constexpr int kRateLimitHeaderCapMs = 60000; // retry-after 整数秒的封顶
