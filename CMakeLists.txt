@@ -159,7 +159,8 @@ add_executable(oxbow
     src/shim/ShimOptions.cpp
     src/shim/ShimOptions.h)
 target_link_libraries(oxbow PRIVATE Threads::Threads)
-target_include_directories(oxbow PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(oxbow PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
+                                         ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
 if(OXBOW_PLATFORM STREQUAL "win")
     set_target_properties(oxbow PROPERTIES WIN32_EXECUTABLE TRUE)
@@ -250,6 +251,7 @@ add_library(oxbowcore MODULE
     src/Version.h
     src/VideoBackend.h
     src/WindowStateHost.h
+    src/core_shim_common.h
     src/plugin.cpp
 
     src/platform/FrameBackend.h
@@ -691,6 +693,8 @@ if(OXBOW_BUILD_TESTS)
         src/Version.h
         src/WindowStateHost.h
 
+        src/core_shim_common.h
+
         src/mpvbridge/InputConf.cpp
         src/mpvbridge/InputConf.h
         src/mpvbridge/MpvApiPort.h
@@ -812,6 +816,10 @@ if(OXBOW_BUILD_TESTS)
     # 宏 PUBLIC：测试 exe 以 REUSE_FROM 复用本库 PCH，宏状态必须一致，PRIVATE 时宏不传播、
     # gch 因 _UNICODE 未定义被弃用
     target_compile_definitions(oxbow_testlib PUBLIC UNICODE _UNICODE)
+
+    if(OXBOW_PLATFORM STREQUAL "win")
+        target_link_libraries(oxbow_testlib PRIVATE ole32 shell32)
+    endif()
 
     # 静态库资源不被引用不入链接，测试侧由 Q_INIT_RESOURCE 兜底
     qt_add_resources(oxbow_testlib "fonts"

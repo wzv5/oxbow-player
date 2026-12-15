@@ -34,6 +34,7 @@
 #endif
 
 #include "ShimOptions.h"
+#include "core_shim_common.h"
 
 #include <mpv/client.h>
 
@@ -187,18 +188,14 @@ static std::string utf8(const std::filesystem::path &p) {
 }
 #endif
 
-// —— 身份 ——
-
-// 外部应用名：配置目录落点与错误框标题。与核心 Constants.h 的 App::nameExternal 同值，两处同改
-constexpr char kAppName[] = "oxbow-player";
-
 // —— 错误出口 ——
 
 static int fail(const std::string &message) {
     // 前缀是内部名：与核心 Constants.h 的 App::nameInternal 同值，两处同改
     std::fprintf(stderr, "[oxbow] error: %s\n", message.c_str());
 #if defined(_WIN32)
-    MessageBoxW(nullptr, wide(message).c_str(), wide(kAppName).c_str(), MB_OK | MB_ICONERROR);
+    MessageBoxW(nullptr, wide(message).c_str(), wide(App::Common::kExternalName).c_str(),
+                MB_OK | MB_ICONERROR);
 #endif
     return 1;
 }
@@ -213,23 +210,8 @@ static std::filesystem::path defaultConfigDir() {
         if (std::filesystem::is_directory(portable))
             return portable;
     }
-#if defined(_WIN32)
-    // Local 而非 Roaming：该目录还承载可选依赖与字幕缓存，属机器绑定数据
-    PWSTR local = nullptr;
-    if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local)))
-        return {};
-    std::filesystem::path dir = std::filesystem::path(local) / kAppName;
-    CoTaskMemFree(local);
-    return dir;
-#else
-    const char *xdg = std::getenv("XDG_CONFIG_HOME");
-    if (xdg && *xdg)
-        return std::filesystem::path(xdg) / kAppName;
-    const char *home = std::getenv("HOME");
-    if (home && *home)
-        return std::filesystem::path(home) / ".config" / kAppName;
-    return {};
-#endif
+    // 与核心末档取根同一实现（N218）
+    return App::Common::userConfigDir();
 }
 
 // —— 主流程 ——
@@ -330,6 +312,10 @@ static int runHost(const std::vector<std::string> &rawArgs) {
     }
     std::error_code fsEc;
     std::filesystem::create_directories(configDir, fsEc); // 已存在时静默成功
+    if (fsEc) {
+        mpvTerminate(handle);
+        return fail("cannot create config directory " + utf8(configDir) + ": " + fsEc.message());
+    }
     mpvSetOption(handle, "config", "yes");
     mpvSetOption(handle, "config-dir", utf8(configDir).c_str());
     // 运行档不在 init 前设：pseudo-gui 会带入 builtin-pseudo-gui 钉上 force-window=yes，
@@ -409,6 +395,8 @@ static int runHost(const std::vector<std::string> &rawArgs) {
     // 返回后无论结果都收尾，退出码照抄
     const int rc = entry(handle, static_cast<int>(filePtrs.size()), filePtrs.data());
     mpvTerminate(handle);
+    if (rc == App::Common::kErrorConfigUnavailable)
+        return fail("no usable configuration directory available");
     return rc;
 }
 

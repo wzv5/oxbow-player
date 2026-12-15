@@ -1,6 +1,7 @@
 #include "pch.h"
 
 #include "AppPaths.h"
+#include "core_shim_common.h"
 
 #ifndef Q_OS_WIN
 #include <dlfcn.h> // dladdr：定位核心插件自身模块（Linux .so / macOS Mach-O）
@@ -21,15 +22,14 @@ bool writableDir(const QString &dir) {
     return probe.open();
 }
 
-// 以本函数地址反查核心插件自身模块目录（动态形态 oxbowcore.dll、静态形态部署为
-// main.dll 的核心本身、Linux / macOS 的 .so 与 .dylib，同一份代码全覆盖；两平台共用
-// dladdr，返回的都是模块绝对路径）
-QString coreModuleDir() {
+// 以本函数地址反查核心插件自身模块文件：动态形态的 oxbowcore.dll 与静态形态的
+// main.dll 靠同一处覆盖，两平台共用 dladdr，拿到的都是模块绝对路径；失败返回空串
+QString coreModulePath() {
 #ifdef Q_OS_WIN
     HMODULE hModule = nullptr;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
                                 GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                            reinterpret_cast<LPCWSTR>(&coreModuleDir), &hModule))
+                            reinterpret_cast<LPCWSTR>(&coreModulePath), &hModule))
         return {};
     // 缓冲按需倍增（B4）
     std::wstring buf(MAX_PATH, L'\0');
@@ -40,16 +40,30 @@ QString coreModuleDir() {
     const QString modulePath = QString::fromWCharArray(buf.data(), static_cast<int>(n));
 #else
     Dl_info info{};
-    if (!dladdr(reinterpret_cast<void *>(&coreModuleDir), &info) || !info.dli_fname)
+    if (!dladdr(reinterpret_cast<void *>(&coreModulePath), &info) || !info.dli_fname)
         return {};
     const QString modulePath = QString::fromUtf8(info.dli_fname);
 #endif
-    if (modulePath.isEmpty())
-        return {};
-    return QFileInfo(modulePath).absolutePath();
+    return modulePath;
 }
 
 } // namespace
+
+bool isPluginLayout(const QString &modulePath) {
+#ifdef Q_OS_MACOS
+    return false;
+#endif
+    if (modulePath.isEmpty())
+        return false;
+    const QDir dir = QFileInfo(modulePath).dir();
+    if (dir.dirName() != QStringLiteral("oxbow"))
+        return false;
+#ifdef Q_OS_WIN
+    return QFileInfo(dir.filePath(QStringLiteral("main.dll"))).exists();
+#else
+    return QFileInfo(dir.filePath(QStringLiteral("main.so"))).exists();
+#endif
+}
 
 AppPaths &AppPaths::instance() {
     static AppPaths self;
@@ -73,13 +87,14 @@ const QString &AppPaths::iniDir() const {
 
 const AppPaths &paths() { return AppPaths::instance(); }
 
-void initializePaths(const QString &hostIniDir) {
+bool initializePaths(const QString &hostIniDir) {
     AppPaths &self = AppPaths::instance();
     if (self.m_initialized)
-        return;
+        return !self.m_iniFile.isEmpty();
     self.m_initialized = true;
 
-    self.m_pluginDir = coreModuleDir();
+    const QString modulePath = coreModulePath();
+    self.m_pluginDir = modulePath.isEmpty() ? QString() : QFileInfo(modulePath).absolutePath();
 
     QString iniFile;
     // N202：目录已由 resolveConfigDir 复核存在，这里只判可写，不建目录，去尾分隔符
@@ -91,19 +106,23 @@ void initializePaths(const QString &hostIniDir) {
             iniFile = QDir(dir).filePath(kIniFileName);
     }
     if (iniFile.isEmpty()) {
-        // 只读目录下 QSettings 静默失败，故先做写探针；回落 Qt 标准位置必须在
-        // applicationName 设定之后，否则目录名缺 applicationName 那一层
-        if (writableDir(self.m_pluginDir))
+        // 只读目录下 QSettings 静默失败，故先做写探针。插件目录档只认目录形状（N218）：
+        // 宿主安装目录、构建目录、--script= 散装模块均不落
+        if (isPluginLayout(modulePath) && writableDir(self.m_pluginDir))
             iniFile = QDir(self.m_pluginDir).filePath(kIniFileName);
         if (iniFile.isEmpty()) {
+            // 末档与 shim 缺省同源（N218）：Qt 标准位置在 macOS 落 Preferences，与 shim
+            // 分叉，空返回值还会拼出 CWD 相对路径
             const QString fallback =
-                QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
-            QDir().mkpath(fallback);
-            iniFile = QDir(fallback).filePath(kIniFileName);
+                QString::fromStdU16String(App::Common::userConfigDir().u16string());
+            if (!fallback.isEmpty() && QDir().mkpath(fallback) && writableDir(fallback))
+                iniFile = QDir(fallback).filePath(kIniFileName);
         }
     }
     self.m_iniFile = iniFile;
-    self.m_iniDir = QFileInfo(iniFile).absolutePath();
+    // 失败不填落点（N218）：空 iniFile 的 absolutePath 会归一成 CWD，留空才是「未填」
+    self.m_iniDir = iniFile.isEmpty() ? QString() : QFileInfo(iniFile).absolutePath();
+    return !iniFile.isEmpty();
 }
 
 } // namespace App

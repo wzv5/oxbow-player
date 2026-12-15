@@ -305,9 +305,13 @@ def main(argv):
     parser.add_argument("--judge", action="store_true")
     args = parser.parse_args(argv[1:])
 
-    scripts = os.path.join(args.config_dir, "scripts")
-    os.makedirs(scripts, exist_ok=True)
-    link = os.path.join(scripts, "main.so")
+    # 软链目标缺席时判据认不出插件目录，ini 会静默改落用户配置目录，先指名失败
+    if not os.path.exists(args.plugin):
+        print(f"drive: plugin not found: {args.plugin}", file=sys.stderr)
+        return 2
+    plugin_dir = os.path.join(args.config_dir, "scripts", "oxbow")
+    os.makedirs(plugin_dir, exist_ok=True)
+    link = os.path.join(plugin_dir, "main.so")
     if os.path.lexists(link):
         os.remove(link)
     os.symlink(args.plugin, link)

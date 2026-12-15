@@ -20,6 +20,7 @@
 #include "Util.h" // N164：安全模式环境变量解析复用公共字符串布尔出口
 #include "Version.h"
 #include "VideoBackend.h"
+#include "core_shim_common.h"
 #include "mpvbridge/MpvController.h"
 #include "platform/PlatformUtil.h"
 #ifdef Q_OS_MACOS
@@ -53,15 +54,18 @@ static bool clientApiTooOld() {
     return true;
 }
 
-// 判据要读 ini、让位行要进日志，故应用名 → 路径 → 日志须先就位（N139）
-static void ensureEarlySetup(mpv_handle *handle) {
+// 判据要读 ini、让位行要进日志，故应用名 → 路径 → 日志须先就位（N139）；配置目录
+// 三档全不可用返回 false
+static bool ensureEarlySetup(mpv_handle *handle) {
     if (!qApp)
         QCoreApplication::setApplicationName(QString::fromLatin1(App::nameExternal));
     QString hostIniDir;
     if (App::shimVersion() != 0)
         hostIniDir = MpvController::resolveConfigDir(handle);
-    App::initializePaths(hostIniDir);
+    if (!App::initializePaths(hostIniDir))
+        return false;
     Logging::install(App::paths().iniFile());
+    return true;
 }
 
 // launchFiles：独立宿主交来的启动文件，等视频面接上再开流
@@ -306,9 +310,14 @@ extern "C" MPV_EXPORT int mpv_open_cplugin(mpv_handle *handle) {
         Q_UNUSED(svgAnchor);
     }
 
+    // 配置目录三档全不可用即加载失败（N218）
+    if (!ensureEarlySetup(handle)) {
+        logBeforeLogging(QStringLiteral("no writable configuration directory available"));
+        return -1;
+    }
+
     // 安全模式（N164）：命中即让位（return 0 不算失败），不建窗口、不下发定值、
     // 不注册协议、不起事件线程。判据读 ini、让位行进日志，故前面先装配
-    ensureEarlySetup(handle);
     if (const QString yieldReason = safeModeShouldYield(handle, App::paths().iniFile());
         !yieldReason.isEmpty()) {
         OXBOW_LOG_INFO().noquote()
@@ -323,7 +332,9 @@ extern "C" MPV_EXPORT int oxbow_entry(mpv_handle *handle, int fileCount, const c
     // 独立宿主入口（N139）：主线程调用，没有插件形态的让位判据
     if (clientApiTooOld())
         return 0;
-    ensureEarlySetup(handle);
+    // 配置目录三档全不可用（N218）：交错误码由 shim 收口，核心不构造 QApplication
+    if (!ensureEarlySetup(handle))
+        return App::Common::kErrorConfigUnavailable;
     QStringList launchFiles;
     if (files) {
         for (int i = 0; i < fileCount; ++i)

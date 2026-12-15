@@ -3,6 +3,7 @@
 #include "pch.h"
 
 #include "VideoBackend.h"
+#include "core_shim_common.h"
 
 // 跨模块共享常量唯一出处（N156 起）：改名只动这里。仅单模块消费的数值落所在
 // .cpp 的文件内常量（不因"改名只动一处"的便利污染全局头）；主题派生色函数仍按
@@ -10,8 +11,8 @@
 // 覆盖：窗口基名（初始/停止态）、关于对话框、applicationName、注册表显示名与类型名。
 namespace App {
 
-// 外部 ASCII 身份：applicationName 与 GitHub 出站 UA；宿主 shim 与安装包各有同值副本
-inline char nameExternal[] = "oxbow-player";
+// 外部 ASCII 身份：applicationName 与 GitHub 出站 UA
+inline constexpr auto &nameExternal = Common::kExternalName;
 
 // 内部身份：日志前缀与文件名、qWarning 前缀、合成 argv（argv 签名要求可写 char*，故非 const）。
 // 消息总线前缀、oxbow://、user-data 属性、oxbow.ini、client 名与 scripts/oxbow/
