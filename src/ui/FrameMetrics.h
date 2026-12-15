@@ -4,7 +4,8 @@
 
 #include "Constants.h"
 
-// 迷你几何换算与手势判定（逻辑坐标域；物理取整由调用点完成）
+// 窗框几何换算与手势判定（逻辑坐标域；物理取整由调用点完成）：迷你窗几何、自由缩放、
+// 普通态外框锚定与最小移动、热区判定
 namespace FrameMetrics {
 
 // 迷你窗框尺寸 = 视频区四周的可见边框（windowBorderWidth）+ 顶部迷你标题栏：
@@ -143,6 +144,26 @@ inline Qt::Edges hotZoneEdges(const QSize &windowSize, const QPoint &windowPos) 
             edges |= Qt::BottomEdge;
     }
     return edges;
+}
+
+// 最小移动钳回：把外框矩形 frame 按最小移动原则收进 area——两轴独立钳制，能不动
+// 就不动、越界多少移多少；返回外框左上角，未越界时原样返回（调用方据此决定是否 move）。
+// +1：QRect::right() == left + width - 1，合法左上角上限为区域右边界 − 外框宽度 + 1；
+// qMax 兜住"框比区还大"时钳制区间颠倒的退化
+inline QPoint minimalMoveTopLeft(const QRect &frame, const QRect &area) {
+    const int maxX = qMax(area.left(), area.right() - frame.width() + 1);
+    const int maxY = qMax(area.top(), area.bottom() - frame.height() + 1);
+    return {qBound(area.left(), frame.left(), maxX), qBound(area.top(), frame.top(), maxY)};
+}
+
+// N219：普通态改尺寸保外框中心。center 是外框左上 + 尺寸/2 的整数坐标（各维整数
+// 除法，不能用 QRect::center()——偶数边长会偏左上 1px 并逐次累积）；newFrameSize 是
+// 收敛后的实际外框尺寸。先按中心落位，再按最小移动钳回工作区，返回外框左上角
+inline QPoint centeredFrameTopLeft(const QPoint &center, const QSize &newFrameSize,
+                                   const QRect &workArea) {
+    const QPoint topLeft(center.x() - newFrameSize.width() / 2,
+                         center.y() - newFrameSize.height() / 2);
+    return minimalMoveTopLeft(QRect(topLeft, newFrameSize), workArea);
 }
 
 } // namespace FrameMetrics

@@ -36,6 +36,12 @@ class TestFrameMetrics : public QObject {
     void hotZones();
     // 视频宽 + 比 → 客户区单点换算（互逆、非 16:9、1px 取整、下限钳宽后两轴自洽）
     void clientSizeForVideoWidth();
+    // N219：外框中心锚定——整数中心严格不变、连续往返零漂移
+    void centeredAnchorKeepsCenter();
+    // N219：中心锚定与最小移动钳回组合（不越界 / 四向越界 / 两轴独立 / 窗口大于工作区）
+    void centeredAnchorClampsIntoWorkArea();
+    // N219：工作区非零原点（副屏）——钳回贴该屏边界，退化落点不是 (0,0)
+    void centeredAnchorOnOffsetWorkArea();
 
   private:
     static const QRect &workArea(); // 逻辑工作区 (0,0,1920,1040)
@@ -170,6 +176,87 @@ void TestFrameMetrics::clientSizeForVideoWidth() {
     // 两轴自洽：换算结果按同比再换算不变（钳制语义由调用方先行，本函数无钳）
     const QSize again = miniClientSizeForVideoWidth(miniVideoSize(client).width(), ratio());
     QCOMPARE(again, client);
+}
+
+void TestFrameMetrics::centeredAnchorKeepsCenter() {
+    const QRect spacious(-10000, -10000, 20000, 20000); // 不触发钳回
+
+    // 偶数边长：中心 = 左上 + 尺寸/2（整数除法），放大/缩小/同尺寸都严格保中心
+    const QRect even(100, 100, 800, 450);
+    const QPoint evenCenter(even.x() + even.width() / 2, even.y() + even.height() / 2);
+    QCOMPARE(evenCenter, QPoint(500, 325));
+    QCOMPARE(centeredFrameTopLeft(evenCenter, QSize(1600, 900), spacious), QPoint(-300, -125));
+    QCOMPARE(centeredFrameTopLeft(evenCenter, QSize(400, 300), spacious), QPoint(300, 175));
+    QCOMPARE(centeredFrameTopLeft(evenCenter, even.size(), spacious), even.topLeft());
+
+    // 奇数边长：同尺寸往返不偏 1px，换算后的整数中心严格回到原值
+    const QRect odd(101, 51, 803, 601);
+    const QPoint oddCenter(odd.x() + odd.width() / 2, odd.y() + odd.height() / 2);
+    QCOMPARE(oddCenter, QPoint(502, 351));
+    QCOMPARE(centeredFrameTopLeft(oddCenter, odd.size(), spacious), odd.topLeft());
+    const QPoint oddResized = centeredFrameTopLeft(oddCenter, QSize(253, 450), spacious);
+    QCOMPARE(oddResized, QPoint(376, 126));
+    QCOMPARE(QPoint(oddResized.x() + 253 / 2, oddResized.y() + 450 / 2), oddCenter);
+
+    // 连续往返（16:9 ↔ 竖屏，均偶数边长）：每步重算中心恒等、无累积漂移
+    const QSize sizes[] = {QSize(1920, 1080), QSize(608, 1080), QSize(1920, 1080), QSize(800, 600),
+                           QSize(1920, 1080)};
+    QPoint tl = even.topLeft();
+    QSize cur = even.size();
+    for (const QSize &next : sizes) {
+        const QPoint c(tl.x() + cur.width() / 2, tl.y() + cur.height() / 2);
+        QCOMPARE(c, evenCenter);
+        tl = centeredFrameTopLeft(c, next, spacious);
+        QCOMPARE(QPoint(tl.x() + next.width() / 2, tl.y() + next.height() / 2), evenCenter);
+        cur = next;
+    }
+}
+
+void TestFrameMetrics::centeredAnchorClampsIntoWorkArea() {
+    const QRect work = workArea(); // (0,0,1920,1040)
+
+    // 不越界：按中心落位原样返回
+    QCOMPARE(centeredFrameTopLeft(QPoint(960, 520), QSize(400, 300), work), QPoint(760, 370));
+
+    // 四向越界：越界多少移多少（只改越界轴）
+    QCOMPARE(centeredFrameTopLeft(QPoint(100, 500), QSize(400, 300), work), QPoint(0, 350));
+    QCOMPARE(centeredFrameTopLeft(QPoint(1880, 500), QSize(400, 300), work), QPoint(1520, 350));
+    QCOMPARE(centeredFrameTopLeft(QPoint(960, 50), QSize(400, 300), work), QPoint(760, 0));
+    QCOMPARE(centeredFrameTopLeft(QPoint(960, 1000), QSize(400, 300), work), QPoint(760, 740));
+
+    // 两轴独立：x 越右界、y 越下界，各自按最小量钳回
+    QCOMPARE(centeredFrameTopLeft(QPoint(1900, 1000), QSize(400, 300), work), QPoint(1520, 740));
+
+    // 最小移动的 +1 口径：外框恰好贴满时原位，超出 1px 才移 1px
+    QCOMPARE(minimalMoveTopLeft(QRect(1520, 740, 400, 300), work), QPoint(1520, 740));
+    QCOMPARE(minimalMoveTopLeft(QRect(1521, 741, 400, 300), work), QPoint(1520, 740));
+
+    // 窗口比工作区还大：退化到工作区左上角
+    QCOMPARE(centeredFrameTopLeft(QPoint(960, 520), QSize(2200, 1200), work), QPoint(0, 0));
+}
+
+void TestFrameMetrics::centeredAnchorOnOffsetWorkArea() {
+    // 副屏右置、顶部有栏：合法左上角 x∈[1920,3440]、y∈[40,740]
+    const QRect off(1920, 40, 1920, 1000);
+
+    // 不越界：中心照原样保住
+    QCOMPARE(centeredFrameTopLeft(QPoint(2880, 540), QSize(400, 300), off), QPoint(2680, 390));
+
+    // 左边界生效：贴工作区左缘而非 0，此时中心不再守恒（钳回优先于保中心）
+    QCOMPARE(centeredFrameTopLeft(QPoint(2050, 540), QSize(400, 300), off), QPoint(1920, 390));
+
+    // 右边界 +1 口径在偏移原点下同样成立：恰好贴满不动，越 1px 才移 1px
+    QCOMPARE(centeredFrameTopLeft(QPoint(3640, 540), QSize(400, 300), off), QPoint(3440, 390));
+    QCOMPARE(centeredFrameTopLeft(QPoint(3641, 540), QSize(400, 300), off), QPoint(3440, 390));
+
+    // 上边界生效：贴工作区上缘而非 0
+    QCOMPARE(centeredFrameTopLeft(QPoint(2880, 100), QSize(400, 300), off), QPoint(2680, 40));
+
+    // 两轴同时越界仍各自独立钳回
+    QCOMPARE(centeredFrameTopLeft(QPoint(2000, 80), QSize(400, 300), off), QPoint(1920, 40));
+
+    // 窗口比工作区还大：退化落点是该屏左上角，不是屏幕原点
+    QCOMPARE(centeredFrameTopLeft(QPoint(2880, 540), QSize(2200, 1200), off), QPoint(1920, 40));
 }
 
 QTEST_GUILESS_MAIN(TestFrameMetrics)

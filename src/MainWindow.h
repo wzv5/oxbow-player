@@ -404,9 +404,6 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     void applyStartupGeometry();
     // A20：主窗口居中到所在屏工作区（外框口径，居中后钳回兜底）
     void centerOnScreen();
-    // A20：最小移动钳回——外框矩形按两轴独立、越界多少移多少收进区域，
-    // 返回外框左上角（未越界原样返回）；MainWindow 内多处复用
-    QPoint minimalMoveTopLeft(const QRect &frame, const QRect &area) const;
     void onVideoClickTimeout();
     // N5：统一音量调节入口——钳制到 [0, 上限] 后下发 mpv，UI 经观察回流刷新
     void changeVolume(int delta);

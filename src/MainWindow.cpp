@@ -55,7 +55,7 @@
 #include "ui/ChapterSlider.h"
 #include "ui/CustomToolListDialog.h"
 #include "ui/FilterListWidget.h"
-#include "ui/FrameMetrics.h"     // N156：迷你几何换算与手势判定（纯函数单源）
+#include "ui/FrameMetrics.h"     // N156 / N219：窗框几何换算与手势判定（纯函数单源）
 #include "ui/MpvBindingDialog.h" // N89：mpv 键位编辑（input.conf）
 #include "ui/NavigatorPanel.h"
 #include "ui/OpenUrlDialog.h" // N131
@@ -2479,16 +2479,6 @@ void MainWindow::setPlaylistVisible(bool visible) {
 
 // ---- A20：播放列表显隐几何联动 ----
 
-// 把外框矩形 frame 按最小移动原则收进 area：两轴独立钳制，能不动就不动，
-// 越界多少移多少；返回外框左上角，未越界时原样返回（调用方据此决定是否 move）。
-// +1：QRect::right() == left + width - 1，合法左上角上限为区域右边界 − 外框宽度 + 1；
-// qMax 兜住"框比区还大"时钳制区间颠倒的退化
-QPoint MainWindow::minimalMoveTopLeft(const QRect &frame, const QRect &area) const {
-    const int maxX = qMax(area.left(), area.right() - frame.width() + 1);
-    const int maxY = qMax(area.top(), area.bottom() - frame.height() + 1);
-    return {qBound(area.left(), frame.left(), maxX), qBound(area.top(), frame.top(), maxY)};
-}
-
 // 播放列表显隐的几何联动：左 pane（视频区）宽度保持不变，展开所需宽度全部由
 // 主窗口向右扩展承担；工作区不足时先压视频区至下限，触底后再压播放列表宽度并
 // 按实测值改写记忆。全屏/最大化/窗口未显示时不动几何
@@ -2555,7 +2545,7 @@ void MainWindow::applyPlaylistGeometry(bool expanding, int leftAnchor) {
 
     // 最小移动收回：宽度变化只可能产生右向越界，仅水平轴实际生效；垂直轴不动
     const QRect fr = frameGeometry();
-    const QPoint tl = minimalMoveTopLeft(fr, avail);
+    const QPoint tl = FrameMetrics::minimalMoveTopLeft(fr, avail);
     if (tl != fr.topLeft())
         move(tl); // move() 对外框坐标（N1⑥），resize() 对客户区坐标（N10）
 }
@@ -2641,7 +2631,7 @@ void MainWindow::centerOnScreen() {
         move(avail.left() + (avail.width() - fr.width()) / 2,
              avail.top() + (avail.height() - fr.height()) / 2);
         const QRect after = frameGeometry();
-        const QPoint clamped = minimalMoveTopLeft(after, avail);
+        const QPoint clamped = FrameMetrics::minimalMoveTopLeft(after, avail);
         if (clamped != after.topLeft())
             move(clamped);
     }
@@ -2867,8 +2857,8 @@ void MainWindow::repositionNavigator() {
         QPoint pos(corner.x() - frame.width() - 12, corner.y() - frame.height() - 12);
         // 可用区来源是导航器所在屏而非主窗屏，替换最小移动实现时保留口径（A20 3.8）
         const QRect avail = m_navigator->screen()->availableGeometry();
-        pos = minimalMoveTopLeft(QRect(pos, frame.size()),
-                                 avail); // 顺带修正旧实现缺失 +1 的 1px 过移
+        pos = FrameMetrics::minimalMoveTopLeft(QRect(pos, frame.size()),
+                                               avail); // 顺带修正旧实现缺失 +1 的 1px 过移
         m_navigator->move(pos);
     }
     m_navigator->refresh(); // 渲染区域尺寸可能已变，视口矩形需重算
@@ -3369,9 +3359,13 @@ void MainWindow::applyVideoSize(int videoW, int videoH) {
 // 调用方须保证普通态且各维 > 0。低于 kVideoDefaultSize 按两维覆盖系数的较大者等比放大
 // 到恰好覆盖（N114，保比无黑边），超出工作区视频域整窗等比缩回——上限须同时扣外框
 // 装饰与客户区非视频域，只扣外框会撑破工作区；B16 迭代收敛与最小移动钳回沿用 N10。
+// N219：进入时记外框整数中心，收敛后按中心落位再最小移动钳回（位置不在迭代期动）；
 // 收敛读数取占位符（布局真值），视频区镜像已延后到合并落位（N162）
 void MainWindow::resizeVideoAreaTo(const QSize &wantLogical) {
     const QRect work = screen()->availableGeometry();
+    const QRect frameBefore = frameGeometry();
+    const QPoint center(frameBefore.x() + frameBefore.width() / 2,
+                        frameBefore.y() + frameBefore.height() / 2);
     QSize want = wantLogical;
     const QSize videoMin = kVideoDefaultSize;
     if (want.width() < videoMin.width() || want.height() < videoMin.height()) {
@@ -3398,7 +3392,7 @@ void MainWindow::resizeVideoAreaTo(const QSize &wantLogical) {
         target = size() + want - achieved;
     }
     const QRect fr = frameGeometry();
-    const QPoint tl = minimalMoveTopLeft(fr, work);
+    const QPoint tl = FrameMetrics::centeredFrameTopLeft(center, fr.size(), work);
     if (tl != fr.topLeft())
         move(tl);
 }
@@ -3484,7 +3478,7 @@ void MainWindow::clampMiniIntoWorkArea() {
     if (!m_frameBackend->positionAuthoritative())
         return; // 原生 Wayland：move 只改 Qt 假记账，钳回不生效
     const QRect gr = geometry();
-    const QPoint tl = minimalMoveTopLeft(gr, screen()->availableGeometry());
+    const QPoint tl = FrameMetrics::minimalMoveTopLeft(gr, screen()->availableGeometry());
     if (tl != gr.topLeft())
         move(tl); // 无框下 move 的客户区口径即外框口径
 }
