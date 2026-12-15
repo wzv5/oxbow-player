@@ -145,7 +145,7 @@ scripts/oxbow/
 └── model/
     ├── ggml-large-v3-turbo.bin
     ├── ggml-silero-v6.2.0.bin
-    └── Hy-MT2-1.8B-Q6_K.gguf
+    └── Hy-MT3-1.8B-Q8_0.gguf
 ```
 
 | Component | Location | Source |
@@ -154,9 +154,9 @@ scripts/oxbow/
 | whisper.cpp | `whisper.cpp/` | [releases](https://github.com/ggerganov/whisper.cpp/releases) |
 | Whisper models | `model/ggml-large-v3-turbo.bin`, `model/ggml-silero-v6.2.0.bin` | [Hugging Face](https://huggingface.co/ggerganov/whisper.cpp) (main model), [Hugging Face](https://huggingface.co/ggml-org/whisper-vad) (VAD) |
 | llama.cpp | `llama.cpp/` | [releases](https://github.com/ggml-org/llama.cpp/releases) |
-| Hy-MT2 model | `model/Hy-MT2-1.8B-Q6_K.gguf` | [ModelScope](https://www.modelscope.cn/models/Tencent-Hunyuan/Hy-MT2-1.8B-GGUF), [Hugging Face](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF) |
+| Hy-MT3 model | `model/Hy-MT3-1.8B-Q8_0.gguf` | [ModelScope](https://www.modelscope.cn/models/Tencent-Hunyuan/Hy-MT3-1.8B-GGUF), [Hugging Face](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF) |
 
-- When translation is disabled or uses a custom endpoint, `llama.cpp/` and the Hy-MT2 model are not needed.
+- When translation is disabled or uses a custom endpoint, `llama.cpp/` and the Hy-MT3 model are not needed.
 - With speech recognition switched to a custom command, whisper.cpp and the recognition models are not needed.
 - FFmpeg can also be set explicitly under Settings → External Tools.
 - Once everything is in place, open Play → Subtitle → Generate Subtitle from Audio…; the dialog self-checks and lists anything missing.

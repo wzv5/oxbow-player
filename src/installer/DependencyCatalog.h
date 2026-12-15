@@ -16,9 +16,10 @@ enum class Id {
     WhisperTurbo,
     WhisperVad,
     LlamaCpp,
+    HyMt3,
     HyMt2,
 };
-inline constexpr int kComponentCount = 7;
+inline constexpr int kComponentCount = 8;
 
 Id idAt(int uiOrder);
 
@@ -35,6 +36,7 @@ enum class Category {
     Basic,
     SpeechRecognition,
     Translation,
+    Outdated,
 };
 
 // —— 模型 host 链（查询与下载共用同一顺序）——
@@ -96,6 +98,9 @@ const Component &component(Id id);
 // "模型"这一族只有一个判据：来源形态
 inline bool isModelComponent(const Component &comp) { return comp.sourceKind == SourceKind::Model; }
 
+// 仅卸载分类的单点判据：不提供安装 / 重装，也不参与来源查询与探测
+inline bool isUninstallOnly(const Component &comp) { return comp.category == Category::Outdated; }
+
 // 文件型的"已安装"判据就是目标本身
 inline const char *installedMarkerOf(const Component &comp) {
     return comp.installedMarker ? comp.installedMarker : comp.installTarget;
@@ -112,8 +117,9 @@ const CategoryGroup *categoryGroups(int &count);
 // GitHub 资产挑选正则（表内空串返回无效正则，即永不命中）
 QRegularExpression githubAssetPattern(const Component &comp);
 
-// —— 三态勾选循环（可用与否不改变循环，进签名只为与计划矩阵同参）——
-Qt::CheckState nextCheckState(Qt::CheckState current, bool installed, bool available);
+// —— 勾选循环：普通项三态，仅卸载项半勾（保持）↔ 空（卸载）两态；可用与否不改变循环 ——
+Qt::CheckState nextCheckState(Qt::CheckState current, bool installed, bool available,
+                              bool uninstallOnly);
 
 // —— 计划矩阵（与执行共用）——
 enum class Action { None, Install, Reinstall, Skip, Keep, Remove };

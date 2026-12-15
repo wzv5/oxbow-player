@@ -93,21 +93,29 @@ class TestDependencyCatalog : public QObject {
 };
 
 void TestDependencyCatalog::componentTableShape() {
-    QCOMPARE(kComponentCount, 7);
-    // 顺序即 UI 顺序：mediainfo, ffmpeg, whisper-cpp, turbo, vad, llama-cpp, hy-mt2
+    QCOMPARE(kComponentCount, 8);
+    // 顺序即 UI 顺序：mediainfo, ffmpeg, whisper-cpp, turbo, vad, llama-cpp, hy-mt3, hy-mt2
     QCOMPARE(component(idAt(0)).installId, "mediainfo");
     QCOMPARE(component(idAt(1)).installId, "ffmpeg");
     QCOMPARE(component(idAt(2)).installId, "whisper-cpp");
     QCOMPARE(component(idAt(3)).installId, "whisper-large-v3-turbo");
     QCOMPARE(component(idAt(4)).installId, "whisper-silero-vad");
     QCOMPARE(component(idAt(5)).installId, "llama-cpp");
-    QCOMPARE(component(idAt(6)).installId, "hy-mt2-1.8b");
+    QCOMPARE(component(idAt(6)).installId, "hy-mt3-1.8b");
+    QCOMPARE(component(idAt(7)).installId, "hy-mt2-1.8b");
     QCOMPARE(QLatin1String(component(Id::WhisperCpp).installedMarker),
              "whisper.cpp/whisper-cli.exe");
     QCOMPARE(QLatin1String(component(Id::LlamaCpp).installedMarker), "llama.cpp/llama-server.exe");
     QCOMPARE(QLatin1String(component(Id::Ffmpeg).installTarget), "ffmpeg.exe");
     QCOMPARE(QLatin1String(component(Id::MediaInfo).installTarget), "MediaInfo.dll");
+    QCOMPARE(QLatin1String(component(Id::HyMt3).name), "Hy-MT3 1.8B");
+    QCOMPARE(QLatin1String(component(Id::HyMt3).descriptionText), "Translation model (Q8_0)");
+    QCOMPARE(QLatin1String(component(Id::HyMt3).installTarget), "model/Hy-MT3-1.8B-Q8_0.gguf");
     QCOMPARE(QLatin1String(component(Id::HyMt2).installTarget), "model/Hy-MT2-1.8B-Q6_K.gguf");
+    QCOMPARE(int(component(Id::HyMt3).category), int(Category::Translation));
+    QCOMPARE(int(component(Id::HyMt2).category), int(Category::Outdated));
+    QVERIFY(!isUninstallOnly(component(Id::HyMt3)));
+    QVERIFY(isUninstallOnly(component(Id::HyMt2)));
     QVERIFY(component(Id::WhisperCpp).isDirectory);
     QVERIFY(component(Id::LlamaCpp).isDirectory);
 
@@ -118,6 +126,7 @@ void TestDependencyCatalog::componentTableShape() {
     QCOMPARE(int(component(Id::LlamaCpp).sourceKind), int(SourceKind::GitHubNightlyRelease));
     QVERIFY(isModelComponent(component(Id::WhisperTurbo)));
     QVERIFY(isModelComponent(component(Id::WhisperVad)));
+    QVERIFY(isModelComponent(component(Id::HyMt3)));
     QVERIFY(isModelComponent(component(Id::HyMt2)));
     QVERIFY(!isModelComponent(component(Id::Ffmpeg)));
     QCOMPARE(int(component(Id::WhisperTurbo).extract.kind), int(ExtractKind::None));
@@ -135,6 +144,7 @@ void TestDependencyCatalog::componentTableShape() {
     QCOMPARE(int(component(Id::WhisperCpp).probe.kind), int(ProbeKind::Process));
     QCOMPARE(QLatin1String(component(Id::WhisperCpp).probe.arg), "--version");
     QCOMPARE(int(component(Id::MediaInfo).probe.kind), int(ProbeKind::DllVersion));
+    QCOMPARE(int(component(Id::HyMt3).probe.kind), int(ProbeKind::None));
     QCOMPARE(int(component(Id::HyMt2).probe.kind), int(ProbeKind::None));
 
     // GitHub 仓库与资产名模式（非 GitHub 来源留默认值）
@@ -148,26 +158,35 @@ void TestDependencyCatalog::componentTableShape() {
 
     // "已安装"判据：文件型与模型一律省写（由目标现算），只有目录型写可执行文件
     QVERIFY(component(Id::MediaInfo).installedMarker == nullptr);
+    QVERIFY(component(Id::HyMt3).installedMarker == nullptr);
     QVERIFY(component(Id::HyMt2).installedMarker == nullptr);
     QCOMPARE(QLatin1String(installedMarkerOf(component(Id::MediaInfo))), "MediaInfo.dll");
+    QCOMPARE(QLatin1String(installedMarkerOf(component(Id::HyMt3))), "model/Hy-MT3-1.8B-Q8_0.gguf");
     QCOMPARE(QLatin1String(installedMarkerOf(component(Id::HyMt2))), "model/Hy-MT2-1.8B-Q6_K.gguf");
     QCOMPARE(QLatin1String(installedMarkerOf(component(Id::WhisperCpp))),
              "whisper.cpp/whisper-cli.exe");
 
-    // 分类分组：三个根、标题一处落地、成员归属正确
+    // 分类分组：四个根、标题一处落地、成员归属正确
     int count = 0;
     const CategoryGroup *groups = categoryGroups(count);
-    QCOMPARE(count, 3);
+    QCOMPARE(count, 4);
     QCOMPARE(QLatin1String(groups[0].title), "Basic");
     QCOMPARE(QLatin1String(groups[1].title), "ASR");
     QCOMPARE(QLatin1String(groups[2].title), "Translation");
+    QCOMPARE(QLatin1String(groups[3].title), "Outdated (uninstall recommended)");
     QCOMPARE(int(groups[0].items.size()), 2);
     QCOMPARE(int(groups[1].items.size()), 3);
     QCOMPARE(int(groups[2].items.size()), 2);
+    QCOMPARE(int(groups[3].items.size()), 1);
     QVERIFY(std::find(groups[1].items.begin(), groups[1].items.end(), Id::WhisperTurbo) !=
             groups[1].items.end());
-    QVERIFY(std::find(groups[2].items.begin(), groups[2].items.end(), Id::HyMt2) !=
+    QVERIFY(std::find(groups[2].items.begin(), groups[2].items.end(), Id::LlamaCpp) !=
             groups[2].items.end());
+    QVERIFY(std::find(groups[2].items.begin(), groups[2].items.end(), Id::HyMt3) !=
+            groups[2].items.end());
+    QVERIFY(std::find(groups[2].items.begin(), groups[2].items.end(), Id::HyMt2) ==
+            groups[2].items.end());
+    QCOMPARE(*groups[3].items.begin(), Id::HyMt2);
 }
 
 void TestDependencyCatalog::githubUrls() {
@@ -298,8 +317,12 @@ void TestDependencyCatalog::modelSourcesAndUrls() {
     QCOMPARE(QLatin1String(component(Id::WhisperVad).modelPath), "ggml-silero-v6.2.0.bin");
     QCOMPARE(QLatin1String(component(Id::HyMt2).modelRepo), "tencent/Hy-MT2-1.8B-GGUF");
     QCOMPARE(QLatin1String(component(Id::HyMt2).modelPath), "Hy-MT2-1.8B-Q6_K.gguf");
+    QCOMPARE(QLatin1String(component(Id::HyMt3).modelRepo), "tencent/Hy-MT3-1.8B-GGUF");
+    QCOMPARE(QLatin1String(component(Id::HyMt3).modelScopeRepo),
+             "Tencent-Hunyuan/Hy-MT3-1.8B-GGUF");
+    QCOMPARE(QLatin1String(component(Id::HyMt3).modelPath), "Hy-MT3-1.8B-Q8_0.gguf");
 
-    // host 链：两个 Whisper = HF → hf-mirror；Hy-MT2 = HF → ModelScope → hf-mirror；
+    // host 链：两个 Whisper = HF → hf-mirror；Hy-MT3 / Hy-MT2 = HF → ModelScope → hf-mirror；
     // 非模型无链
     const QVector<ModelHost> whisperChain = modelHostChain(component(Id::WhisperTurbo));
     QCOMPARE(whisperChain.size(), 2);
@@ -308,6 +331,11 @@ void TestDependencyCatalog::modelSourcesAndUrls() {
     const QVector<ModelHost> hymt2Chain = modelHostChain(component(Id::HyMt2));
     QCOMPARE(hymt2Chain.size(), 3);
     QCOMPARE(hymt2Chain.at(1), ModelHost::ModelScope);
+    const QVector<ModelHost> hymt3Chain = modelHostChain(component(Id::HyMt3));
+    QCOMPARE(hymt3Chain.size(), 3);
+    QCOMPARE(hymt3Chain.at(0), ModelHost::HuggingFace);
+    QCOMPARE(hymt3Chain.at(1), ModelHost::ModelScope);
+    QCOMPARE(hymt3Chain.at(2), ModelHost::HfMirror);
     QVERIFY(modelHostChain(component(Id::Ffmpeg)).isEmpty());
     QCOMPARE(modelHostName(ModelHost::ModelScope), QStringLiteral("www.modelscope.cn"));
     QCOMPARE(modelHostName(ModelHost::HfMirror), QStringLiteral("hf-mirror.com"));
@@ -322,6 +350,9 @@ void TestDependencyCatalog::modelSourcesAndUrls() {
     QCOMPARE(modelQueryUrl(ModelHost::ModelScope, component(Id::HyMt2)).toString(),
              QStringLiteral("https://www.modelscope.cn/api/v1/models/Tencent-Hunyuan/"
                             "Hy-MT2-1.8B-GGUF/repo/files?Revision=master&Root="));
+    QCOMPARE(modelQueryUrl(ModelHost::ModelScope, component(Id::HyMt3)).toString(),
+             QStringLiteral("https://www.modelscope.cn/api/v1/models/Tencent-Hunyuan/"
+                            "Hy-MT3-1.8B-GGUF/repo/files?Revision=master&Root="));
     QCOMPARE(modelDownloadUrl(ModelHost::HuggingFace, component(Id::WhisperTurbo)).toString(),
              QStringLiteral("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/"
                             "ggml-large-v3-turbo.bin"));
@@ -331,6 +362,15 @@ void TestDependencyCatalog::modelSourcesAndUrls() {
     QCOMPARE(modelDownloadUrl(ModelHost::ModelScope, component(Id::HyMt2)).toString(),
              QStringLiteral("https://www.modelscope.cn/models/Tencent-Hunyuan/Hy-MT2-1.8B-GGUF/"
                             "resolve/master/Hy-MT2-1.8B-Q6_K.gguf"));
+    QCOMPARE(modelDownloadUrl(ModelHost::HuggingFace, component(Id::HyMt3)).toString(),
+             QStringLiteral("https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/resolve/main/"
+                            "Hy-MT3-1.8B-Q8_0.gguf"));
+    QCOMPARE(modelDownloadUrl(ModelHost::HfMirror, component(Id::HyMt3)).toString(),
+             QStringLiteral("https://hf-mirror.com/tencent/Hy-MT3-1.8B-GGUF/resolve/main/"
+                            "Hy-MT3-1.8B-Q8_0.gguf"));
+    QCOMPARE(modelDownloadUrl(ModelHost::ModelScope, component(Id::HyMt3)).toString(),
+             QStringLiteral("https://www.modelscope.cn/models/Tencent-Hunyuan/Hy-MT3-1.8B-GGUF/"
+                            "resolve/master/Hy-MT3-1.8B-Q8_0.gguf"));
 }
 
 void TestDependencyCatalog::hfTreeFixture() {
@@ -411,6 +451,7 @@ void TestDependencyCatalog::probeParsing() {
     QVERIFY(parseProbeVersion(Id::Ffmpeg, QStringLiteral("garbage")).isEmpty());
     QVERIFY(parseProbeVersion(Id::WhisperCpp, QStringLiteral("version: 1.2.3")).isEmpty());
     // 不探测的两族恒空
+    QVERIFY(parseProbeVersion(Id::HyMt3, QStringLiteral("whatever")).isEmpty());
     QVERIFY(parseProbeVersion(Id::HyMt2, QStringLiteral("whatever")).isEmpty());
     QVERIFY(parseProbeVersion(Id::MediaInfo, QStringLiteral("26.10.0.0")).isEmpty());
     // DLL 四段版本取前两段
@@ -533,15 +574,21 @@ void TestDependencyCatalog::planGeneration() {
 
 void TestDependencyCatalog::checkStateCycle() {
     // 已装项：方块 → 对钩 → 空 → 方块
-    QCOMPARE(nextCheckState(Qt::PartiallyChecked, true, true), Qt::Checked);
-    QCOMPARE(nextCheckState(Qt::Checked, true, true), Qt::Unchecked);
-    QCOMPARE(nextCheckState(Qt::Unchecked, true, true), Qt::PartiallyChecked);
+    QCOMPARE(nextCheckState(Qt::PartiallyChecked, true, true, false), Qt::Checked);
+    QCOMPARE(nextCheckState(Qt::Checked, true, true, false), Qt::Unchecked);
+    QCOMPARE(nextCheckState(Qt::Unchecked, true, true, false), Qt::PartiallyChecked);
     // 未装项跳过方块：空 → 对钩 → 空
-    QCOMPARE(nextCheckState(Qt::Unchecked, false, true), Qt::Checked);
-    QCOMPARE(nextCheckState(Qt::Checked, false, true), Qt::Unchecked);
+    QCOMPARE(nextCheckState(Qt::Unchecked, false, true, false), Qt::Checked);
+    QCOMPARE(nextCheckState(Qt::Checked, false, true, false), Qt::Unchecked);
     // 可用与否不改变循环（不可用项仍可打对钩，意图制）
-    QCOMPARE(nextCheckState(Qt::PartiallyChecked, true, false), Qt::Checked);
-    QCOMPARE(nextCheckState(Qt::Checked, false, false), Qt::Unchecked);
+    QCOMPARE(nextCheckState(Qt::PartiallyChecked, true, false, false), Qt::Checked);
+    QCOMPARE(nextCheckState(Qt::Checked, false, false, false), Qt::Unchecked);
+    // 仅卸载项：已装项只在半勾（保持）与空（卸载）之间循环，不落对钩态；未装项恒空
+    QCOMPARE(nextCheckState(Qt::PartiallyChecked, true, true, true), Qt::Unchecked);
+    QCOMPARE(nextCheckState(Qt::Unchecked, true, true, true), Qt::PartiallyChecked);
+    QCOMPARE(nextCheckState(Qt::Checked, true, true, true), Qt::Unchecked);
+    QCOMPARE(nextCheckState(Qt::Unchecked, false, true, true), Qt::Unchecked);
+    QCOMPARE(nextCheckState(Qt::PartiallyChecked, false, true, true), Qt::Unchecked);
 }
 
 void TestDependencyCatalog::planMatrix() {
@@ -558,6 +605,19 @@ void TestDependencyCatalog::planMatrix() {
     QCOMPARE(act(Qt::Unchecked, true, true), Action::Remove);
     QCOMPARE(act(Qt::Unchecked, true, false), Action::Remove);
     QCOMPARE(act(Qt::Unchecked, false, true), Action::None);
+
+    // 仅卸载项（Outdated）：任何勾选态都不产出安装 / 重装 / 跳过；只有未勾且已装产出删除
+    const auto outdated = [](Qt::CheckState state, bool installed, bool available) {
+        return planAction(Id::HyMt2, state, installed, available).action;
+    };
+    QCOMPARE(outdated(Qt::Checked, true, true), Action::Keep);
+    QCOMPARE(outdated(Qt::Checked, false, true), Action::None);
+    QCOMPARE(outdated(Qt::PartiallyChecked, true, true), Action::Keep);
+    QCOMPARE(outdated(Qt::PartiallyChecked, false, true), Action::None);
+    QCOMPARE(outdated(Qt::Unchecked, true, true), Action::Remove);
+    QCOMPARE(outdated(Qt::Unchecked, true, false), Action::Remove);
+    QCOMPARE(outdated(Qt::Unchecked, false, true), Action::None);
+    QCOMPARE(outdated(Qt::Checked, false, false), Action::None);
 }
 
 void TestDependencyCatalog::availability() {
@@ -567,10 +627,13 @@ void TestDependencyCatalog::availability() {
     QVERIFY(!isAvailable(makeQuery(true, QString(), 35430500), ffmpeg));
     QVERIFY(!isAvailable(makeQuery(false, QStringLiteral("9.0.2"), 35430500), ffmpeg));
     // 模型只要求 size 成功；lfs.oid / Sha256 缺失（空哈希）不判不可用
-    const Component &hy = component(Id::HyMt2);
+    const Component &hy = component(Id::HyMt3);
     QVERIFY(isAvailable(makeQuery(true, QString(), 1474785120), hy));
     QVERIFY(!isAvailable(makeQuery(true, QString(), -1), hy));
     QVERIFY(!isAvailable(makeQuery(false, QString(), 1474785120), hy));
+    // 仅卸载的过时项没有可用性：永不参与安装 / 重装
+    QVERIFY(!isAvailable(makeQuery(true, QString(), 1474785120), component(Id::HyMt2)));
+    QVERIFY(!isAvailable(makeQuery(true, QStringLiteral("9.0.2"), 35430500), component(Id::HyMt2)));
     // RowFacts 入口与 SourceQuery 入口同一判据
     RowFacts row = settledRow(QStringLiteral("9.0.2"), 35430500, QString(), false);
     QVERIFY(isAvailable(ffmpeg, row));
@@ -657,7 +720,7 @@ void TestDependencyCatalog::progressWeights() {
         {Id::WhisperTurbo, Action::Install}, // P + 1 步
         {Id::WhisperCpp, Action::Reinstall}, // P + 2 步
         {Id::LlamaCpp, Action::Remove},      // 1 步
-        {Id::Ffmpeg, Action::Keep},          {Id::HyMt2, Action::Skip},
+        {Id::Ffmpeg, Action::Keep},          {Id::WhisperVad, Action::Skip},
     };
     const auto bytes = [](Id id) { return id == Id::WhisperTurbo ? qint64(1000) : qint64(2000); };
     QCOMPARE(itemProgressWeight(plan.at(0), 1000), 1000 + mb);
@@ -672,13 +735,13 @@ void TestDependencyCatalog::progressWeights() {
 void TestDependencyCatalog::diskEstimate() {
     // 模型 Install = P、Reinstall = 2P；压缩包 Install = 3P、Reinstall = 5P
     const QVector<PlanEntry> plan = {
-        {Id::HyMt2, Action::Install},   {Id::WhisperTurbo, Action::Reinstall},
+        {Id::HyMt3, Action::Install},   {Id::WhisperTurbo, Action::Reinstall},
         {Id::Ffmpeg, Action::Install},  {Id::WhisperCpp, Action::Reinstall},
         {Id::LlamaCpp, Action::Remove}, {Id::MediaInfo, Action::Skip},
         {Id::WhisperVad, Action::Keep},
     };
     const qint64 peak = planPeakDiskBytes(plan, [](Id id) {
-        return id == Id::HyMt2 || id == Id::WhisperTurbo ? qint64(100) : qint64(10);
+        return id == Id::HyMt3 || id == Id::WhisperTurbo ? qint64(100) : qint64(10);
     });
     QCOMPARE(peak, qint64(100 + 200 + 30 + 50));
     // 未知大小（不可用项）不参与求和
@@ -734,19 +797,19 @@ void TestDependencyCatalog::confirmationBothGroups() {
 }
 
 void TestDependencyCatalog::confirmationOnlySkips() {
-    const QVector<PlanEntry> plan = {{Id::HyMt2, Action::Skip}};
+    const QVector<PlanEntry> plan = {{Id::WhisperVad, Action::Skip}};
     const auto name = [](Id id) { return QString::fromLatin1(component(id).name); };
     const auto size = [](Id) { return QString(); };
     const QString text = confirmationText(plan, name, size);
     const QString expected = QStringLiteral("Unavailable items that will be skipped:\n"
-                                            "Hy-MT2 1.8B\n"
+                                            "Silero VAD\n"
                                             "\n"
                                             "Continue?");
     QCOMPARE(text, expected);
 }
 
 void TestDependencyCatalog::confirmationSkipAndInstallMixed() {
-    const QVector<PlanEntry> plan = {{Id::Ffmpeg, Action::Install}, {Id::HyMt2, Action::Skip}};
+    const QVector<PlanEntry> plan = {{Id::Ffmpeg, Action::Install}, {Id::WhisperVad, Action::Skip}};
     const auto name = [](Id id) { return QString::fromLatin1(component(id).name); };
     const auto size = [](Id) { return QStringLiteral("1.37 GB"); };
     const QString text = confirmationText(plan, name, size);
@@ -755,7 +818,7 @@ void TestDependencyCatalog::confirmationSkipAndInstallMixed() {
                                             "FFmpeg 1.37 GB\n"
                                             "\n"
                                             "Unavailable items that will be skipped:\n"
-                                            "Hy-MT2 1.8B\n"
+                                            "Silero VAD\n"
                                             "\n"
                                             "Continue?");
     QCOMPARE(text, expected);

@@ -145,7 +145,7 @@ scripts/oxbow/
 └── model/
     ├── ggml-large-v3-turbo.bin
     ├── ggml-silero-v6.2.0.bin
-    └── Hy-MT2-1.8B-Q6_K.gguf
+    └── Hy-MT3-1.8B-Q8_0.gguf
 ```
 
 | 组件 | 放置位置 | 来源 |
@@ -154,9 +154,9 @@ scripts/oxbow/
 | whisper.cpp | `whisper.cpp/` | [发布页](https://github.com/ggerganov/whisper.cpp/releases) |
 | Whisper 模型 | `model/ggml-large-v3-turbo.bin`、`model/ggml-silero-v6.2.0.bin` | [hf-mirror](https://hf-mirror.com/ggerganov/whisper.cpp)（主模型）、[hf-mirror](https://hf-mirror.com/ggml-org/whisper-vad)（VAD） |
 | llama.cpp | `llama.cpp/` | [发布页](https://github.com/ggml-org/llama.cpp/releases) |
-| Hy-MT2 模型 | `model/Hy-MT2-1.8B-Q6_K.gguf` | [ModelScope](https://www.modelscope.cn/models/Tencent-Hunyuan/Hy-MT2-1.8B-GGUF)、[hf-mirror](https://hf-mirror.com/tencent/Hy-MT2-1.8B-GGUF) |
+| Hy-MT3 模型 | `model/Hy-MT3-1.8B-Q8_0.gguf` | [ModelScope](https://www.modelscope.cn/models/Tencent-Hunyuan/Hy-MT3-1.8B-GGUF)、[hf-mirror](https://hf-mirror.com/tencent/Hy-MT3-1.8B-GGUF) |
 
-- 不启用翻译，或翻译走自定义端点时，`llama.cpp/` 与 Hy-MT2 模型可以不装。
+- 不启用翻译，或翻译走自定义端点时，`llama.cpp/` 与 Hy-MT3 模型可以不装。
 - 语音识别改用自定义命令时，whisper.cpp 与识别模型可以不装。
 - FFmpeg 也可在 设置 → 外部工具 里显式指定。
 - 放好后，打开 播放 → 字幕 → 声音生成字幕…，对话框会自检并列出缺什么。

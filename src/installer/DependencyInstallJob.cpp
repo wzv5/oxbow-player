@@ -231,6 +231,8 @@ void DependencyInstallJob::runQueries(const QString &installRoot) {
     for (int order = 0; order < kComponentCount && !m_cancel.load(); ++order) {
         const Id id = idAt(order);
         const Component &comp = component(id);
+        if (isUninstallOnly(comp))
+            continue; // 仅卸载项不查来源
         const SourceQuery query = queryComponent(id);
         emit queryReady(order, query.ok, query.version, query.downloadBytes, query.error);
         if (isAvailable(query, comp)) {
@@ -251,8 +253,9 @@ void DependencyInstallJob::runQueries(const QString &installRoot) {
 void DependencyInstallJob::probeAll(const QString &installRoot) {
     for (int order = 0; order < kComponentCount && !m_cancel.load(); ++order) {
         const Component &comp = component(idAt(order));
-        if (comp.probe.kind == ProbeKind::None)
-            continue; // 模型没有版本可探：已安装列由本地事实现算
+        // 仅卸载项不探测；模型也没有版本可探：已安装列由本地事实现算
+        if (isUninstallOnly(comp) || comp.probe.kind == ProbeKind::None)
+            continue;
         if (comp.probe.kind == ProbeKind::DllVersion) {
             const QString marker = DependencySwap::markerPath(installRoot, comp);
             const QString raw = QFileInfo::exists(marker) ? readDllFileVersion(marker) : QString();

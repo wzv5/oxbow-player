@@ -188,15 +188,40 @@ void DependencyInstallerWizard::buildExecutePage() {
 }
 
 void DependencyInstallerWizard::populateTree() {
+    // 已安装事实按文件一次算清：分类显隐与行初态共用这一份，不在本次向导内重建
+    for (int order = 0; order < kComponentCount; ++order) {
+        const Id id = idAt(order);
+        const Component &comp = component(id);
+        Row &row = m_rows[static_cast<size_t>(id)];
+        row.facts.installed = QFileInfo::exists(DependencySwap::markerPath(m_installRoot, comp));
+        if (isUninstallOnly(comp)) {
+            // 仅卸载项不查来源也不探测：出生即落定，避免阻塞"全部落定"
+            row.facts.querySettled = true;
+            row.facts.probeSettled = true;
+        } else {
+            // 模型不探测：已安装列由本地事实现算，该行探测侧出生即落定
+            row.facts.probeSettled = isModelComponent(comp);
+        }
+    }
+
     int groupCount = 0;
     const CategoryGroup *groups = categoryGroups(groupCount);
     for (int g = 0; g < groupCount; ++g) {
+        // 仅卸载项只列已安装的；筛空则整类连同标题都不建
+        QVector<Id> visible;
+        for (Id id : groups[g].items) {
+            if (!isUninstallOnly(component(id)) || m_rows[static_cast<size_t>(id)].facts.installed)
+                visible.append(id);
+        }
+        if (visible.isEmpty())
+            continue;
         auto *categoryRow = new QTreeWidgetItem(m_tree);
         categoryRow->setText(kNameColumn, catalogText(groups[g].title));
         for (int column = 1; column < kColumnCount; ++column)
             categoryRow->setText(column, {});
         categoryRow->setFlags(Qt::ItemIsEnabled); // 分类只承担展开与分组，不带勾选框
-        for (Id id : groups[g].items) {
+        for (Id id : visible) {
+            Row &row = m_rows[static_cast<size_t>(id)];
             const Component &comp = component(id);
             const int index = static_cast<int>(id);
             auto *item = new QTreeWidgetItem(categoryRow);
@@ -207,12 +232,7 @@ void DependencyInstallerWizard::populateTree() {
             item->setToolTip(kDescriptionColumn, description);
             item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
             item->setTextAlignment(kSizeColumn, Qt::AlignRight | Qt::AlignVCenter);
-            Row &row = m_rows[static_cast<size_t>(index)];
             row.item = item;
-            row.facts.installed =
-                QFileInfo::exists(DependencySwap::markerPath(m_installRoot, comp));
-            // 模型不探测：已安装列由本地事实现算，该行探测侧出生即落定
-            row.facts.probeSettled = isModelComponent(comp);
             setCheckState(row, row.facts.installed ? Qt::PartiallyChecked : Qt::Unchecked);
             renderRow(id);
         }
@@ -226,15 +246,22 @@ void DependencyInstallerWizard::renderRow(Id id) {
     const Component &comp = component(id);
     if (!row.item)
         return;
+    const bool uninstallOnly = isUninstallOnly(comp);
     row.item->setText(kLatestColumn, latestVersionText(comp, row.facts));
     if (row.facts.querySettled && !isModelComponent(comp) && row.facts.query.version.isEmpty())
         row.item->setToolTip(kLatestColumn, versionFailureTip(row.facts.query.error));
     row.item->setText(kInstalledColumn, installedVersionText(comp, row.facts));
     // 探测原始输出进 tooltip：判不出版本时那是唯一线索
     row.item->setToolTip(kInstalledColumn, row.facts.probeRaw);
-    row.item->setText(kSizeColumn, downloadSizeText(row.facts));
-    if (row.facts.querySettled && row.facts.query.downloadBytes < 0)
-        row.item->setToolTip(kSizeColumn, sizeFailureTip(row.facts.query.error));
+    if (uninstallOnly) {
+        // 仅卸载项没有来源查询：大小列恒空占位，也不挂查询失败 tooltip
+        row.item->setText(kSizeColumn, emptyCellText());
+        row.item->setToolTip(kSizeColumn, {});
+    } else {
+        row.item->setText(kSizeColumn, downloadSizeText(row.facts));
+        if (row.facts.querySettled && row.facts.query.downloadBytes < 0)
+            row.item->setToolTip(kSizeColumn, sizeFailureTip(row.facts.query.error));
+    }
 
     // 有新版本只高亮最新版本列；模型没有版本，永不参与
     if (hasNewerVersion(comp, row.facts))
@@ -262,8 +289,9 @@ void DependencyInstallerWizard::applyCheckCycle(Row &row) {
         return;
     const Qt::CheckState logical =
         static_cast<Qt::CheckState>(row.item->data(kNameColumn, kLogicalCheckRole).toInt());
-    setCheckState(
-        row, nextCheckState(logical, row.facts.installed, isAvailable(component(id), row.facts)));
+    const Component &comp = component(id);
+    setCheckState(row, nextCheckState(logical, row.facts.installed, isAvailable(comp, row.facts),
+                                      isUninstallOnly(comp)));
     m_selectPage->refreshComplete();
 }
 
@@ -296,8 +324,11 @@ QVector<RowFacts> DependencyInstallerWizard::facts() const {
 QVector<PlanEntry> DependencyInstallerWizard::currentPlan() const {
     return executablePlan(
         [this](Id id) {
+            const Row &row = m_rows[static_cast<size_t>(id)];
+            if (!row.item)
+                return Qt::Unchecked; // 隐藏的未安装过时项：不产生动作
             return static_cast<Qt::CheckState>(
-                m_rows[static_cast<size_t>(id)].item->data(kNameColumn, kLogicalCheckRole).toInt());
+                row.item->data(kNameColumn, kLogicalCheckRole).toInt());
         },
         facts());
 }

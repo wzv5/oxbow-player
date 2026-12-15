@@ -92,7 +92,8 @@ void TestAiSubtitleCatalog::builtinArraysShapeAndJoin() {
     // 首段与模型实参同为 ./ 开头：UI 上"随包相对插件目录"一眼可辨
     QVERIFY(builtinAsrCommand().first().startsWith(QStringLiteral("./")));
     QVERIFY(builtinAsrCommand().contains(QStringLiteral("./model/ggml-large-v3-turbo.bin")));
-    QVERIFY(builtinServerCommand().contains(QStringLiteral("./model/Hy-MT2-1.8B-Q6_K.gguf")));
+    QVERIFY(builtinServerCommand().contains(QStringLiteral("./model/Hy-MT3-1.8B-Q8_0.gguf")));
+    QVERIFY(!builtinServerCommand().contains(QStringLiteral("./model/Hy-MT2-1.8B-Q6_K.gguf")));
     QVERIFY(builtinAsrCommand().last() == QStringLiteral("${wav_file}"));
     QCOMPARE(builtinAsrCommandLine(), builtinAsrCommand().join(u' '));
     // 拼接串回拆等于原数组（QProcess::splitCommand 对这批实参无歧义）
@@ -432,18 +433,31 @@ void TestAiSubtitleCatalog::cacheBaseNameTransitKeepsTailVerbatim() {
 
 void TestAiSubtitleCatalog::languageMappingCoversList() {
     const QStringList languages = targetLanguages();
-    QCOMPARE(languages.size(), 38);
+    QCOMPARE(languages.size(), 102);
     QCOMPARE(languages.first(), defaultTargetLanguage()); // 首项亦即缺省
-    QCOMPARE(languages.last(), QStringLiteral("Cantonese"));
+    QCOMPARE(languages.last(), QStringLiteral("Cyrillic Mongolian"));
+    const QRegularExpression segmentSyntax(QStringLiteral("^[A-Za-z]{2,3}(?:-[A-Za-z0-9]+)*$"));
     for (const QString &language : languages) {
         const QString shortName = shortLanguageName(language);
         QVERIFY(!shortName.isEmpty());
-        QVERIFY(shortName != language); // 38 项全部有映射值（本轮无"显式留空"项）
+        QVERIFY(shortName != language); // 102 项全部有映射值（本轮无"显式留空"项）
+        QVERIFY2(segmentSyntax.match(shortName).hasMatch(), qPrintable(shortName));
     }
-    // 三个非 639-1 写法按 mp_guess_lang_from_filename 的语法判据成立
-    QCOMPARE(shortLanguageName(QStringLiteral("Filipino")), QStringLiteral("fil"));
+    // 与模型卡统一的四个既有项 + 两个西里尔变体，按 mp_guess_lang_from_filename 的语法成立
+    QCOMPARE(shortLanguageName(QStringLiteral("Filipino")), QStringLiteral("tl"));
     QCOMPARE(shortLanguageName(QStringLiteral("Cantonese")), QStringLiteral("yue"));
-    QCOMPARE(shortLanguageName(QStringLiteral("TraditionalChinese")), QStringLiteral("zh-Hant"));
+    QCOMPARE(shortLanguageName(QStringLiteral("Traditional Chinese")), QStringLiteral("zh-TR"));
+    QCOMPARE(shortLanguageName(QStringLiteral("Arabic Kazakh")), QStringLiteral("kk"));
+    QCOMPARE(shortLanguageName(QStringLiteral("Traditional Mongolian")), QStringLiteral("mn"));
+    QCOMPARE(shortLanguageName(QStringLiteral("Cyrillic Kazakh")), QStringLiteral("kk-Cyrl"));
+    QCOMPARE(shortLanguageName(QStringLiteral("Cyrillic Mongolian")), QStringLiteral("mn-Cyrl"));
+    // 新增项落到候选清单；旧的未统一长名不再出现
+    QVERIFY(languages.contains(QStringLiteral("Greek")));
+    QVERIFY(languages.contains(QStringLiteral("Welsh")));
+    QVERIFY(languages.contains(QStringLiteral("Sinhala")));
+    QVERIFY(!languages.contains(QStringLiteral("TraditionalChinese")));
+    QVERIFY(!languages.contains(QStringLiteral("Kazakh")));
+    QVERIFY(!languages.contains(QStringLiteral("Mongolian")));
     // 清单外退长名原文
     QCOMPARE(shortLanguageName(QStringLiteral("NotInList")), QStringLiteral("NotInList"));
 }

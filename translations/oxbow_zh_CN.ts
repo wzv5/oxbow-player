@@ -9,32 +9,32 @@
         <translation>关于 %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/AboutDialog.cpp" line="26"/>
+        <location filename="../src/ui/AboutDialog.cpp" line="21"/>
         <source>Copyright © 2026 wzv5</source>
         <translation></translation>
     </message>
     <message>
-        <location filename="../src/ui/AboutDialog.cpp" line="63"/>
+        <location filename="../src/ui/AboutDialog.cpp" line="58"/>
         <source>Version</source>
         <translation>版本</translation>
     </message>
     <message>
-        <location filename="../src/ui/AboutDialog.cpp" line="64"/>
+        <location filename="../src/ui/AboutDialog.cpp" line="59"/>
         <source>Build time</source>
         <translation>构建时间</translation>
     </message>
     <message>
-        <location filename="../src/ui/AboutDialog.cpp" line="67"/>
+        <location filename="../src/ui/AboutDialog.cpp" line="62"/>
         <source>shim version</source>
         <translation>shim 版本</translation>
     </message>
     <message>
-        <location filename="../src/ui/AboutDialog.cpp" line="68"/>
+        <location filename="../src/ui/AboutDialog.cpp" line="63"/>
         <source>mpv version</source>
         <translation>mpv 版本</translation>
     </message>
     <message>
-        <location filename="../src/ui/AboutDialog.cpp" line="69"/>
+        <location filename="../src/ui/AboutDialog.cpp" line="64"/>
         <source>Qt version</source>
         <translation>Qt 版本</translation>
     </message>
@@ -700,22 +700,32 @@
         <translation>本地翻译服务器（CPU 版本）</translation>
     </message>
     <message>
-        <location filename="../src/installer/DependencyCatalog.cpp" line="114"/>
+        <location filename="../src/installer/DependencyCatalog.cpp" line="127"/>
         <source>Translation model (Q6_K)</source>
         <translation>翻译模型（Q6_K）</translation>
     </message>
     <message>
-        <location filename="../src/installer/DependencyCatalog.cpp" line="138"/>
+        <location filename="../src/installer/DependencyCatalog.cpp" line="114"/>
+        <source>Translation model (Q8_0)</source>
+        <translation>翻译模型（Q8_0）</translation>
+    </message>
+    <message>
+        <location filename="../src/installer/DependencyCatalog.cpp" line="160"/>
+        <source>Outdated (uninstall recommended)</source>
+        <translation>过时（建议卸载）</translation>
+    </message>
+    <message>
+        <location filename="../src/installer/DependencyCatalog.cpp" line="151"/>
         <source>Basic</source>
         <translation>基础</translation>
     </message>
     <message>
-        <location filename="../src/installer/DependencyCatalog.cpp" line="141"/>
+        <location filename="../src/installer/DependencyCatalog.cpp" line="154"/>
         <source>ASR</source>
         <translation>语音识别</translation>
     </message>
     <message>
-        <location filename="../src/installer/DependencyCatalog.cpp" line="144"/>
+        <location filename="../src/installer/DependencyCatalog.cpp" line="157"/>
         <source>Translation</source>
         <translation>翻译</translation>
     </message>
@@ -1593,20 +1603,20 @@
         <translation>播放(&amp;P)</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5104"/>
-        <location filename="../src/MainWindow.cpp" line="5226"/>
+        <location filename="../src/MainWindow.cpp" line="5098"/>
+        <location filename="../src/MainWindow.cpp" line="5220"/>
         <source>Video</source>
         <translation>视频</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5111"/>
-        <location filename="../src/MainWindow.cpp" line="5234"/>
+        <location filename="../src/MainWindow.cpp" line="5105"/>
+        <location filename="../src/MainWindow.cpp" line="5228"/>
         <source>Audio</source>
         <translation>音频</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5116"/>
-        <location filename="../src/MainWindow.cpp" line="5242"/>
+        <location filename="../src/MainWindow.cpp" line="5110"/>
+        <location filename="../src/MainWindow.cpp" line="5236"/>
         <source>Subtitle</source>
         <translation>字幕</translation>
     </message>
@@ -1646,7 +1656,7 @@
         <translation>播放</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="4322"/>
+        <location filename="../src/MainWindow.cpp" line="4316"/>
         <source>Unknown File</source>
         <translation>未知文件</translation>
     </message>
@@ -1671,23 +1681,23 @@
         <translation>静音: 关闭</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5659"/>
+        <location filename="../src/MainWindow.cpp" line="5653"/>
         <source>Video Filters</source>
         <translation>视频滤镜</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5660"/>
+        <location filename="../src/MainWindow.cpp" line="5654"/>
         <source>Audio Filters</source>
         <translation>音频滤镜</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5131"/>
-        <location filename="../src/MainWindow.cpp" line="5247"/>
+        <location filename="../src/MainWindow.cpp" line="5125"/>
+        <location filename="../src/MainWindow.cpp" line="5241"/>
         <source>Secondary Subtitle</source>
         <translation>第二字幕</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="3252"/>
+        <location filename="../src/MainWindow.cpp" line="3242"/>
         <source>Aspect Ratio</source>
         <translation>画面比例</translation>
     </message>
@@ -1753,194 +1763,194 @@
     </message>
     <message>
         <location filename="../src/MainWindow.cpp" line="2418"/>
-        <location filename="../src/MainWindow.cpp" line="4343"/>
+        <location filename="../src/MainWindow.cpp" line="4337"/>
         <source>Seek: %1</source>
         <translation>进度跳转: %1</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="3305"/>
+        <location filename="../src/MainWindow.cpp" line="3295"/>
         <source>Custom Aspect Ratio</source>
         <translation>自定义画面比例</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="3306"/>
+        <location filename="../src/MainWindow.cpp" line="3296"/>
         <source>Aspect ratio (e.g. 16:9, 2.35:1 or 1.85):</source>
         <translation>画面比例（如 16:9、2.35:1 或 1.85）：</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="3335"/>
+        <location filename="../src/MainWindow.cpp" line="3325"/>
         <source>Invalid aspect ratio</source>
         <translation>无效的画面比例</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="3336"/>
+        <location filename="../src/MainWindow.cpp" line="3326"/>
         <source>Enter a positive ratio up to 10, as w:h or a decimal (e.g. 16:9 or 2.35).</source>
         <translation>请输入不超过 10 的正数比例，格式为 w:h 或小数（例如 16:9 或 2.35）。</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="4233"/>
+        <location filename="../src/MainWindow.cpp" line="4227"/>
         <source>Volume: %1%</source>
         <translation>音量: %1%</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="4337"/>
-        <location filename="../src/MainWindow.cpp" line="4342"/>
+        <location filename="../src/MainWindow.cpp" line="4331"/>
+        <location filename="../src/MainWindow.cpp" line="4336"/>
         <source>+%1s</source>
         <translation>+%1秒</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="4337"/>
-        <location filename="../src/MainWindow.cpp" line="4342"/>
+        <location filename="../src/MainWindow.cpp" line="4331"/>
+        <location filename="../src/MainWindow.cpp" line="4336"/>
         <source>%1s</source>
         <translation>%1秒</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="4339"/>
+        <location filename="../src/MainWindow.cpp" line="4333"/>
         <source>Seek: %1 / %2</source>
         <translation>进度跳转: %1 / %2</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="4360"/>
+        <location filename="../src/MainWindow.cpp" line="4354"/>
         <source>Speed: %1x</source>
         <translation>播放速度: %1倍</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="4365"/>
+        <location filename="../src/MainWindow.cpp" line="4359"/>
         <source>Speed: 1x</source>
         <translation>播放速度: 1倍</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5144"/>
+        <location filename="../src/MainWindow.cpp" line="5138"/>
         <source>Add Subtitle…</source>
         <translation>添加字幕…</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5144"/>
+        <location filename="../src/MainWindow.cpp" line="5138"/>
         <source>Add Audio…</source>
         <translation>添加音频…</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5177"/>
+        <location filename="../src/MainWindow.cpp" line="5171"/>
         <source>None</source>
         <translation>无</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5264"/>
+        <location filename="../src/MainWindow.cpp" line="5258"/>
         <source>Video: </source>
         <translation>视频: </translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5267"/>
-        <location filename="../src/MainWindow.cpp" line="5341"/>
+        <location filename="../src/MainWindow.cpp" line="5261"/>
+        <location filename="../src/MainWindow.cpp" line="5335"/>
         <source>Audio: </source>
         <translation>音频: </translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5270"/>
-        <location filename="../src/MainWindow.cpp" line="5368"/>
+        <location filename="../src/MainWindow.cpp" line="5264"/>
+        <location filename="../src/MainWindow.cpp" line="5362"/>
         <source>Subtitle: </source>
         <translation>字幕: </translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5284"/>
+        <location filename="../src/MainWindow.cpp" line="5278"/>
         <source>Subtitle: None</source>
         <translation>字幕: 无</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5293"/>
+        <location filename="../src/MainWindow.cpp" line="5287"/>
         <source>Secondary Subtitle: </source>
         <translation>第二字幕: </translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5298"/>
+        <location filename="../src/MainWindow.cpp" line="5292"/>
         <source>Secondary Subtitle: None</source>
         <translation>第二字幕: 无</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5321"/>
+        <location filename="../src/MainWindow.cpp" line="5315"/>
         <source>Subtitle files (%1);;All files (*)</source>
         <translation>字幕文件 (%1);;所有文件 (*)</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5322"/>
+        <location filename="../src/MainWindow.cpp" line="5316"/>
         <source>Audio files (%1);;All files (*)</source>
         <translation>音频文件 (%1);;所有文件 (*)</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5330"/>
+        <location filename="../src/MainWindow.cpp" line="5324"/>
         <source>Add Audio</source>
         <translation>添加音频</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5338"/>
+        <location filename="../src/MainWindow.cpp" line="5332"/>
         <source>Failed to add audio: %1</source>
         <translation>添加音频失败：%1</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5346"/>
+        <location filename="../src/MainWindow.cpp" line="5340"/>
         <source>Add Subtitle</source>
         <translation>添加字幕</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5363"/>
+        <location filename="../src/MainWindow.cpp" line="5357"/>
         <source>Failed to add subtitle: %1</source>
         <translation>添加字幕失败：%1</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5523"/>
+        <location filename="../src/MainWindow.cpp" line="5517"/>
         <source>Failed to run tool &quot;%1&quot;: %2</source>
         <translation>运行工具 &quot;%1&quot; 失败：%2</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5858"/>
+        <location filename="../src/MainWindow.cpp" line="5852"/>
         <source>The bookmarked file no longer exists on disk.</source>
         <translation>已加书签的文件在磁盘上已不存在。</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5890"/>
-        <location filename="../src/MainWindow.cpp" line="5940"/>
+        <location filename="../src/MainWindow.cpp" line="5884"/>
+        <location filename="../src/MainWindow.cpp" line="5934"/>
         <source>The playlist this bookmark belongs to no longer exists.</source>
         <translation>此书签所属的播放列表已不存在。</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5945"/>
+        <location filename="../src/MainWindow.cpp" line="5939"/>
         <source>Failed to load the playlist.</source>
         <translation>加载播放列表失败。</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5948"/>
+        <location filename="../src/MainWindow.cpp" line="5942"/>
         <source>The bookmarked item could not be found in its playlist.</source>
         <translation>已加书签的项目在其播放列表中无法找到。</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5973"/>
+        <location filename="../src/MainWindow.cpp" line="5967"/>
         <source>Bookmark Jump</source>
         <translation>书签跳转</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="6054"/>
-        <location filename="../src/MainWindow.cpp" line="6062"/>
-        <location filename="../src/MainWindow.cpp" line="6067"/>
+        <location filename="../src/MainWindow.cpp" line="6048"/>
+        <location filename="../src/MainWindow.cpp" line="6056"/>
+        <location filename="../src/MainWindow.cpp" line="6061"/>
         <source>This item does not support bookmarks.</source>
         <translation>该项目不支持书签。</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="6083"/>
+        <location filename="../src/MainWindow.cpp" line="6077"/>
         <source>Bookmark %1</source>
         <translation>书签 %1</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="6083"/>
+        <location filename="../src/MainWindow.cpp" line="6077"/>
         <source>Bookmark </source>
         <translation>书签 </translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="6096"/>
+        <location filename="../src/MainWindow.cpp" line="6090"/>
         <source>Bookmark added: [%1] %2</source>
         <translation>已添加书签: [%1] %2</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="6107"/>
+        <location filename="../src/MainWindow.cpp" line="6101"/>
         <source>Closing…</source>
         <translation>正在关闭…</translation>
     </message>
@@ -2183,22 +2193,22 @@ The file will be written anyway.</source>
 <context>
     <name>Oxbow</name>
     <message>
-        <location filename="../src/plugin.cpp" line="77"/>
+        <location filename="../src/plugin.cpp" line="84"/>
         <source>Script Interface Unavailable</source>
         <translation>脚本接口不可用</translation>
     </message>
     <message>
-        <location filename="../src/plugin.cpp" line="78"/>
+        <location filename="../src/plugin.cpp" line="85"/>
         <source>Another script named &quot;oxbow&quot; is loaded, so this instance is registered as &quot;%1&quot; and messages addressed to &quot;oxbow&quot; do not reach it. Remove the conflicting script from the scripts directory.</source>
         <translation>另一个名为“oxbow”的脚本已加载，因此此实例注册为“%1”，发往“oxbow”的消息无法到达它。请从脚本目录中移除冲突的脚本。</translation>
     </message>
     <message>
-        <location filename="../src/plugin.cpp" line="531"/>
+        <location filename="../src/plugin.cpp" line="558"/>
         <source>Video Renderer unavailable</source>
         <translation>视频渲染器不可用</translation>
     </message>
     <message>
-        <location filename="../src/plugin.cpp" line="532"/>
+        <location filename="../src/plugin.cpp" line="559"/>
         <source>Failed to initialize the selected Video Renderer &quot;%1&quot;.</source>
         <translation>初始化所选视频渲染器“%1”失败。</translation>
     </message>
@@ -3244,8 +3254,8 @@ The file will be written anyway.</source>
     </message>
     <message>
         <location filename="../src/ui/SettingsDialog.cpp" line="790"/>
-        <source>Built-in mode uses llama.cpp with the Hy-MT2 model</source>
-        <translation>内置模式使用 llama.cpp 和 Hy-MT2 模型</translation>
+        <source>Built-in mode uses llama.cpp with the Hy-MT3 model</source>
+        <translation>内置模式使用 llama.cpp 和 Hy-MT3 模型</translation>
     </message>
     <message>
         <location filename="../src/ui/SettingsDialog.cpp" line="794"/>
@@ -3842,33 +3852,33 @@ These values were not written to mpv.conf.</source>
 <context>
     <name>WindowTitleBar</name>
     <message>
-        <location filename="../src/ui/WindowTitleBar.cpp" line="245"/>
+        <location filename="../src/ui/WindowTitleBar.cpp" line="243"/>
         <source>Menu</source>
         <translation>菜单</translation>
     </message>
     <message>
-        <location filename="../src/ui/WindowTitleBar.cpp" line="247"/>
+        <location filename="../src/ui/WindowTitleBar.cpp" line="245"/>
         <source>Minimize</source>
         <translation>最小化</translation>
     </message>
     <message>
-        <location filename="../src/ui/WindowTitleBar.cpp" line="249"/>
-        <location filename="../src/ui/WindowTitleBar.cpp" line="354"/>
+        <location filename="../src/ui/WindowTitleBar.cpp" line="247"/>
+        <location filename="../src/ui/WindowTitleBar.cpp" line="352"/>
         <source>Maximize</source>
         <translation>最大化</translation>
     </message>
     <message>
-        <location filename="../src/ui/WindowTitleBar.cpp" line="251"/>
+        <location filename="../src/ui/WindowTitleBar.cpp" line="249"/>
         <source>Exit Full Screen</source>
         <translation>退出全屏</translation>
     </message>
     <message>
-        <location filename="../src/ui/WindowTitleBar.cpp" line="253"/>
+        <location filename="../src/ui/WindowTitleBar.cpp" line="251"/>
         <source>Close</source>
         <translation>关闭</translation>
     </message>
     <message>
-        <location filename="../src/ui/WindowTitleBar.cpp" line="354"/>
+        <location filename="../src/ui/WindowTitleBar.cpp" line="352"/>
         <source>Restore</source>
         <translation>还原</translation>
     </message>

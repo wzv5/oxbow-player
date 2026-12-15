@@ -789,7 +789,7 @@ const QList<SettingCategory> &settingCatalog() {
                               .fallback = QString::fromLatin1(AiSubtitleCatalog::kModeBuiltin),
                               .note = QT_TRANSLATE_NOOP("SettingsDialog",
                                                         "Built-in mode uses llama.cpp with the "
-                                                        "Hy-MT2 model")},
+                                                        "Hy-MT3 model")},
                              {.label =
                                   QT_TRANSLATE_NOOP("SettingsDialog", "Translation API Endpoint"),
                               .widget = WidgetKind::LineEdit,

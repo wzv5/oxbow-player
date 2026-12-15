@@ -107,10 +107,23 @@ const Component kComponents[] = {
                   .versionPattern = R"(^version: (\S+?)(?:[- ].*)?$)"},
     },
     {
+        .id = Id::HyMt3,
+        .installId = "hy-mt3-1.8b",
+        .name = "Hy-MT3 1.8B",
+        .category = Category::Translation,
+        .descriptionText = QT_TRANSLATE_NOOP("DependencyCatalog", "Translation model (Q8_0)"),
+        .installTarget = "model/Hy-MT3-1.8B-Q8_0.gguf",
+        .sourceKind = SourceKind::Model,
+        .modelRepo = "tencent/Hy-MT3-1.8B-GGUF",
+        .modelScopeRepo = "Tencent-Hunyuan/Hy-MT3-1.8B-GGUF",
+        .modelPath = "Hy-MT3-1.8B-Q8_0.gguf",
+        .hosts = {ModelHost::HuggingFace, ModelHost::ModelScope, ModelHost::HfMirror},
+    },
+    {
         .id = Id::HyMt2,
         .installId = "hy-mt2-1.8b",
         .name = "Hy-MT2 1.8B",
-        .category = Category::Translation,
+        .category = Category::Outdated,
         .descriptionText = QT_TRANSLATE_NOOP("DependencyCatalog", "Translation model (Q6_K)"),
         .installTarget = "model/Hy-MT2-1.8B-Q6_K.gguf",
         .sourceKind = SourceKind::Model,
@@ -142,9 +155,12 @@ const CategoryGroup *categoryGroups(int &count) {
          .items = {Id::WhisperCpp, Id::WhisperTurbo, Id::WhisperVad}},
         {.category = Category::Translation,
          .title = QT_TRANSLATE_NOOP("DependencyCatalog", "Translation"),
-         .items = {Id::LlamaCpp, Id::HyMt2}},
+         .items = {Id::LlamaCpp, Id::HyMt3}},
+        {.category = Category::Outdated,
+         .title = QT_TRANSLATE_NOOP("DependencyCatalog", "Outdated (uninstall recommended)"),
+         .items = {Id::HyMt2}},
     };
-    count = 3;
+    count = 4;
     return kGroups;
 }
 
@@ -154,7 +170,12 @@ QRegularExpression githubAssetPattern(const Component &comp) {
     return QRegularExpression(QString::fromLatin1(comp.assetPattern));
 }
 
-Qt::CheckState nextCheckState(Qt::CheckState current, bool installed, bool) {
+Qt::CheckState nextCheckState(Qt::CheckState current, bool installed, bool, bool uninstallOnly) {
+    if (uninstallOnly) {
+        if (!installed)
+            return Qt::Unchecked; // 未安装的过时项不提供任何动作
+        return current == Qt::Unchecked ? Qt::PartiallyChecked : Qt::Unchecked;
+    }
     if (installed) {
         switch (current) {
         case Qt::PartiallyChecked:
@@ -171,6 +192,11 @@ Qt::CheckState nextCheckState(Qt::CheckState current, bool installed, bool) {
 }
 
 PlanEntry planAction(Id id, Qt::CheckState state, bool installed, bool available) {
+    if (isUninstallOnly(component(id))) {
+        if (state == Qt::Unchecked)
+            return {id, installed ? Action::Remove : Action::None};
+        return {id, installed ? Action::Keep : Action::None};
+    }
     if (state == Qt::Checked)
         return {id, available ? (installed ? Action::Reinstall : Action::Install) : Action::Skip};
     if (state == Qt::Unchecked)
@@ -179,6 +205,8 @@ PlanEntry planAction(Id id, Qt::CheckState state, bool installed, bool available
 }
 
 bool isAvailable(const SourceQuery &query, const Component &comp) {
+    if (isUninstallOnly(comp))
+        return false;
     if (isModelComponent(comp))
         return query.ok && query.downloadBytes >= 0;
     return query.ok && !query.version.isEmpty() && query.downloadBytes >= 0;
