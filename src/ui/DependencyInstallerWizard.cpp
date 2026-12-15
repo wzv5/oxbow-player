@@ -26,29 +26,6 @@ constexpr int kSizeColumnWidth = 90;
 constexpr int kRowIndexRole = Qt::UserRole;         // 行在 m_rows 里的下标
 constexpr int kLogicalCheckRole = Qt::UserRole + 1; // 我们裁定的勾选态（物理态可能被旁路翻走）
 
-// 点击是否落在条目的勾选指示器内
-bool inCheckIndicator(QTreeWidget *tree, QTreeWidgetItem *row, const QPoint &globalPos) {
-    const QModelIndex index = tree->indexFromItem(row, kNameColumn);
-    QStyleOptionViewItem opt;
-    opt.initFrom(tree);
-    opt.rect = tree->visualRect(index);
-    opt.features |= QStyleOptionViewItem::HasCheckIndicator;
-    switch (row->checkState(kNameColumn)) {
-    case Qt::Checked:
-        opt.state |= QStyle::State_On;
-        break;
-    case Qt::PartiallyChecked:
-        opt.state |= QStyle::State_NoChange;
-        break;
-    case Qt::Unchecked:
-        opt.state |= QStyle::State_Off;
-        break;
-    }
-    const QRect indicator =
-        tree->style()->subElementRect(QStyle::SE_ItemViewItemCheckIndicator, &opt, tree);
-    return indicator.isValid() && indicator.contains(tree->viewport()->mapFromGlobal(globalPos));
-}
-
 // 说明列超宽省略（全文另挂在条目 tooltip 上）。不设 Q_OBJECT：只覆 paint，无信号与槽
 class DescriptionDelegate : public QStyledItemDelegate {
   public:
@@ -146,7 +123,6 @@ void DependencyInstallerWizard::buildSelectPage() {
     m_tree->setColumnWidth(kInstalledColumn, kInstalledColumnWidth);
     m_tree->setColumnWidth(kSizeColumn, kSizeColumnWidth);
     m_tree->setItemDelegateForColumn(kDescriptionColumn, new DescriptionDelegate(m_tree));
-    m_tree->viewport()->installEventFilter(this);
     layout->addWidget(m_tree, 1);
 
     m_statusLabel = new QLabel(page);
@@ -283,12 +259,15 @@ void DependencyInstallerWizard::setCheckState(Row &row, Qt::CheckState state) {
 }
 
 void DependencyInstallerWizard::applyCheckCycle(Row &row) {
-    const Id id = idAt(row.item->data(kNameColumn, kRowIndexRole).toInt());
-    // 查询未落定前未装项锁定为空（该项结果未知）；已装项照常可循环
-    if (!isSettled() && !row.facts.installed)
-        return;
     const Qt::CheckState logical =
         static_cast<Qt::CheckState>(row.item->data(kNameColumn, kLogicalCheckRole).toInt());
+    // 查询未落定前未装项锁定为空（该项结果未知）；已装项照常可循环
+    // 默认翻转先改了物理态才进这里，锁定时须把物理态还原回逻辑态，不能停在已勾外观
+    if (!isSettled() && !row.facts.installed) {
+        setCheckState(row, logical);
+        return;
+    }
+    const Id id = idAt(row.item->data(kNameColumn, kRowIndexRole).toInt());
     const Component &comp = component(id);
     setCheckState(row, nextCheckState(logical, row.facts.installed, isAvailable(comp, row.facts),
                                       isUninstallOnly(comp)));
@@ -331,18 +310,6 @@ QVector<PlanEntry> DependencyInstallerWizard::currentPlan() const {
                 row.item->data(kNameColumn, kLogicalCheckRole).toInt());
         },
         facts());
-}
-
-bool DependencyInstallerWizard::eventFilter(QObject *watched, QEvent *event) {
-    if (watched == m_tree->viewport() && event->type() == QEvent::MouseButtonPress) {
-        const auto *mouse = static_cast<QMouseEvent *>(event);
-        Row *row = rowOfItem(m_tree->itemAt(mouse->pos()));
-        if (row && inCheckIndicator(m_tree, row->item, mouse->globalPosition().toPoint())) {
-            applyCheckCycle(*row);
-            return true; // 指示器上的默认翻转一律不算数
-        }
-    }
-    return QWizard::eventFilter(watched, event);
 }
 
 void DependencyInstallerWizard::connectJob() {

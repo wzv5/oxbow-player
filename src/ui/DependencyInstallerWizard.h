@@ -30,7 +30,6 @@ class DependencyInstallerWizard : public QWizard {
   protected:
     void reject() override; // Cancel / Esc / 关窗同一入口
     void initializePage(int id) override;
-    bool eventFilter(QObject *watched, QEvent *event) override;
 
   private:
     struct Row {
@@ -46,7 +45,7 @@ class DependencyInstallerWizard : public QWizard {
     void renderRow(DependencyCatalog::Id id);
     void renderStatus();
     void setCheckState(Row &row, Qt::CheckState state);
-    // 三态循环的唯一入口：点击与旁路翻转（键盘一类）都按循环表裁定，默认翻转不算数
+    // 三态循环的唯一入口：默认翻转只作触发，落点仍由循环表裁定，鼠标与键盘同路径
     void applyCheckCycle(Row &row);
     Row *rowOfItem(QTreeWidgetItem *item);
     Row *rowOfIndex(int id);
