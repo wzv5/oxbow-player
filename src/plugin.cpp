@@ -413,8 +413,11 @@ static int run(mpv_handle *handle, const QStringList &launchFiles) {
                                        DependencyCatalog::component(id));
 #endif
 
-    // N84：启动诊断行，自报版本身份，与 About 对话框同源
-    OXBOW_LOG_INFO().noquote() << App::versionInfo();
+    // N84：启动诊断行，自报版本身份，与 About 对话框同源；有 shim 才补它（N217）
+    const int shim = App::shimVersion();
+    OXBOW_LOG_INFO().noquote() << (shim != 0
+                                       ? App::versionInfo() + QStringLiteral(" shim %1").arg(shim)
+                                       : App::versionInfo());
 
     installTranslator(configFile);
 

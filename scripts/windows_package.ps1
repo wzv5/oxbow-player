@@ -36,7 +36,7 @@ if (-not (Test-Path $versionFile)) {
 $version = (Get-Content $versionFile -TotalCount 1 | Out-String).Trim()
 if (-not $version) { throw "oxbow-version.txt at $versionFile is empty" }
 
-foreach ($artifact in 'oxbow.exe', 'oxbowcore.dll', 'oxbowiconlib.dll') {
+foreach ($artifact in 'oxbow.exe', 'oxbow_console.com', 'oxbowcore.dll', 'oxbowiconlib.dll') {
     if (-not (Test-Path (Join-Path $buildRoot $artifact))) {
         throw "build artifact missing: $(Join-Path $buildRoot $artifact)"
     }
@@ -85,6 +85,10 @@ foreach ($src in $common) {
     Copy-Item $src $portableStaging
     Copy-Item $src $setupStaging
 }
+# 控制台宿主的构建名跟目标名，发布名回到 oxbow.com（N217）
+$consoleCom = Join-Path $buildRoot 'oxbow_console.com'
+Copy-Item $consoleCom (Join-Path $portableStaging 'oxbow.com')
+Copy-Item $consoleCom (Join-Path $setupStaging 'oxbow.com')
 # 空目录随 7z 条目保存；shim 的缺省配置目录即它（N139 / N202）
 New-Item (Join-Path $portableStaging 'portable_config') -ItemType Directory -Force | Out-Null
 

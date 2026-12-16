@@ -151,33 +151,48 @@ if(OXBOW_PLATFORM STREQUAL "win")
 endif()
 
 # ---------------------------------------------------------------------------
-# 独立宿主 oxbow：三平台都编，不链 Qt 与 libmpv（mpv 调用走动态查址）。
-# Windows 为 GUI 子系统 + wWinMain；选项策略与平台侧入口分两个单元
+# 独立宿主：同一份 shim 源码按子系统出两个镜像（N217），三平台都编，不链 Qt 与
+# libmpv（mpv 调用走动态查址）。公共部分由 oxbow_add_host 一次装齐，形态项由
+# 调用方追加；Windows 出 GUI oxbow.exe 与控制台 oxbow.com，POSIX 只出 oxbow
 # ---------------------------------------------------------------------------
-add_executable(oxbow
-    src/shim/host_main.cpp
-    src/shim/ShimOptions.cpp
-    src/shim/ShimOptions.h)
-target_link_libraries(oxbow PRIVATE Threads::Threads)
-target_include_directories(oxbow PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
-                                         ${CMAKE_CURRENT_SOURCE_DIR}/src)
+function(oxbow_add_host target)
+    add_executable(${target}
+        src/shim/host_main.cpp
+        src/shim/ShimOptions.cpp
+        src/shim/ShimOptions.h)
+    target_link_libraries(${target} PRIVATE Threads::Threads)
+    target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
+                                                 ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    if(OXBOW_PLATFORM STREQUAL "win")
+        # 程序图标资源（N212）：rc 按 .rc 所在目录解析相对引用，../../ 落到仓根 icon/
+        target_sources(${target} PRIVATE src/shim/oxbow.rc)
+        target_include_directories(${target} PRIVATE "${OXBOW_GENERATED_DIR}")
+        add_dependencies(${target} oxbow_mpv_syms)
+        # 清单声明 DPI、UTF-8 代码页、longPathAware 等进程级设置；LINK_DEPENDS 让清单改动也触发重链
+        set(_oxbow_manifest "${CMAKE_CURRENT_SOURCE_DIR}/src/shim/oxbow.exe.manifest")
+        set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${_oxbow_manifest}")
+        if(MSVC)
+            target_link_options(${target} PRIVATE /manifest:embed
+                "/manifestinput:${_oxbow_manifest}")
+        else()
+            target_link_options(${target} PRIVATE "-Wl,/manifest:embed"
+                "-Wl,/manifestinput:${_oxbow_manifest}")
+        endif()
+    endif()
+    if(OXBOW_STATIC)
+        target_compile_definitions(${target} PRIVATE OXBOW_STATIC)
+    endif()
+endfunction()
+
+oxbow_add_host(oxbow)
 
 if(OXBOW_PLATFORM STREQUAL "win")
     set_target_properties(oxbow PROPERTIES WIN32_EXECUTABLE TRUE)
-    # 程序图标资源（N212）：rc 按 .rc 所在目录解析相对引用，../../ 落到仓根 icon/
-    target_sources(oxbow PRIVATE src/shim/oxbow.rc)
-    target_include_directories(oxbow PRIVATE "${OXBOW_GENERATED_DIR}")
-    add_dependencies(oxbow oxbow_mpv_syms)
-    # 清单声明 DPI、UTF-8 代码页、longPathAware 等进程级设置；LINK_DEPENDS 让清单改动也触发重链
-    set(_oxbow_manifest "${CMAKE_CURRENT_SOURCE_DIR}/src/shim/oxbow.exe.manifest")
-    set_property(TARGET oxbow APPEND PROPERTY LINK_DEPENDS "${_oxbow_manifest}")
-    if(MSVC)
-        target_link_options(oxbow PRIVATE /manifest:embed
-            "/manifestinput:${_oxbow_manifest}")
-    else()
-        target_link_options(oxbow PRIVATE "-Wl,/manifest:embed"
-            "-Wl,/manifestinput:${_oxbow_manifest}")
-    endif()
+    oxbow_add_host(oxbow_console)
+    # 构建名 oxbow_console.com 跟目标名：导入库与 PDB 都按产物基名推导，与 GUI 镜像同基名
+    # 会抢写同一份文件；发布名 oxbow.com 由出包脚本改名（N217）
+    set_target_properties(oxbow_console PROPERTIES SUFFIX ".com")
+    target_compile_definitions(oxbow_console PRIVATE OXBOW_CONSOLE_HOST)
 elseif(OXBOW_PLATFORM STREQUAL "mac")
     # 宿主 rpath 解析同位核心与 libmpv 前缀；-export_dynamic 只在 LTO 下保活探针符号
     set_target_properties(oxbow PROPERTIES
@@ -196,10 +211,6 @@ elseif(OXBOW_PLATFORM STREQUAL "linux")
     # 宿主与核心同位即可运行；探针符号单点导出，不用 -rdynamic
     set_target_properties(oxbow PROPERTIES BUILD_RPATH "\$ORIGIN")
     target_link_options(oxbow PRIVATE "-Wl,--export-dynamic-symbol=oxbow_shim_version")
-endif()
-
-if(OXBOW_STATIC)
-    target_compile_definitions(oxbow PRIVATE OXBOW_STATIC)
 endif()
 
 # ---------------------------------------------------------------------------

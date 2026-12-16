@@ -45,6 +45,7 @@ Name: "assoc"; Description: "{cm:AssocTask}"
 
 [Files]
 Source: "{#StageDir}\oxbow.exe"; DestDir: "{app}"
+Source: "{#StageDir}\oxbow.com"; DestDir: "{app}"
 Source: "{#StageDir}\oxbowcore.dll"; DestDir: "{app}"
 Source: "{#StageDir}\MediaInfo.dll"; DestDir: "{app}"
 Source: "{#StageDir}\libmpv-2.dll"; DestDir: "{app}"

@@ -192,6 +192,7 @@ static std::string utf8(const std::filesystem::path &p) {
 
 static int fail(const std::string &message) {
     // 前缀是内部名：与核心 Constants.h 的 App::nameInternal 同值，两处同改
+    // UTF-8 字节直写 stderr，控制台输出码页不是 UTF-8 时非 ASCII 路径会乱码；弹框才是可靠出口
     std::fprintf(stderr, "[oxbow] error: %s\n", message.c_str());
 #if defined(_WIN32)
     MessageBoxW(nullptr, wide(message).c_str(), wide(App::Common::kExternalName).c_str(),
@@ -215,6 +216,15 @@ static std::filesystem::path defaultConfigDir() {
 }
 
 // —— 主流程 ——
+
+// 形态判据单点（N217）：控制台镜像与 POSIX 宿主有终端通路，Windows GUI 镜像没有
+constexpr bool consoleHost() {
+#if defined(OXBOW_CONSOLE_HOST) || !defined(_WIN32)
+    return true;
+#else
+    return false;
+#endif
+}
 
 static int runHost(const std::vector<std::string> &rawArgs) {
     // 分流上移到最前（N212）：注册开关从选项表认领，命中即只加载核心调注册入口退出，
@@ -326,6 +336,11 @@ static int runHost(const std::vector<std::string> &rawArgs) {
     mpvSetOption(handle, "osc", "yes");
     mpvSetOption(handle, "load-console", "yes");
     mpvSetOption(handle, "load-context-menu", "yes");
+    // [libmpv] 档关了 terminal 与 input-terminal，控制台形态按缺省归回；用户值仍由下面的遍历覆盖
+    if (consoleHost()) {
+        mpvSetOption(handle, "terminal", "yes");
+        mpvSetOption(handle, "input-terminal", "yes");
+    }
 
     // 前段尽力下发，结果不看——属性型的名字留给后段；配置在 init 内最晚读入
     bool opModeFromArgv = false; // 用户显式给了运行档就不再声明缺省，别盖掉他的选择
@@ -401,7 +416,8 @@ static int runHost(const std::vector<std::string> &rawArgs) {
 }
 
 #if defined(_WIN32)
-int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+// 入口只做子系统相关的壳；两个 Windows 镜像都按宽命令行取 argv，再共用 runHost
+static std::vector<std::string> commandLineArgs() {
     int argc = 0;
     LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     std::vector<std::string> args;
@@ -410,8 +426,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             args.emplace_back(utf8(argv[i]));
         LocalFree(argv);
     }
-    return runHost(args);
+    return args;
 }
+
+#if defined(OXBOW_CONSOLE_HOST)
+int main() { return runHost(commandLineArgs()); }
+#else
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) { return runHost(commandLineArgs()); }
+#endif
 #else
 int main(int argc, char **argv) {
     std::vector<std::string> args;
