@@ -228,15 +228,15 @@ jobs:
       - name: Package
         run: |
           python3 scripts/macos_bundle.py --app build/oxbow.app --prefix /opt/local
-          port installed > oxbow-macos-x86_64-deps.txt
-          (cd build && zip -qry -X ../oxbow-macos-x86_64.zip "Oxbow Player.app")
+          port installed > oxbow-macos-x64-deps.txt
+          (cd build && zip -qry -X ../oxbow-macos-x64.zip "Oxbow Player.app")
 
       - uses: actions/upload-artifact@v7
         with:
-          name: macos-x86_64
+          name: macos-x64
           path: |
-            oxbow-macos-x86_64.zip
-            oxbow-macos-x86_64-deps.txt
+            oxbow-macos-x64.zip
+            oxbow-macos-x64-deps.txt
           if-no-files-found: error
 
   release:
@@ -270,7 +270,7 @@ jobs:
             dist/oxbow-windows-x64-plugin.7z dist/oxbow-windows-x64-portable.7z dist/oxbow-windows-x64-setup.exe \
             dist/oxbow-linux-x64-plugin.tar.gz dist/oxbow-linux-x64-plugin-no-rclone-crypt.tar.gz \
             dist/oxbow-linux-x64.AppImage \
-            dist/oxbow-macos-arm64.zip dist/oxbow-macos-x86_64.zip \
+            dist/oxbow-macos-arm64.zip dist/oxbow-macos-x64.zip \
             --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes-file release-notes.md
 
   nightly:
@@ -301,6 +301,6 @@ jobs:
             dist/oxbow-windows-x64-plugin.7z dist/oxbow-windows-x64-portable.7z dist/oxbow-windows-x64-setup.exe \
             dist/oxbow-linux-x64-plugin.tar.gz dist/oxbow-linux-x64-plugin-no-rclone-crypt.tar.gz \
             dist/oxbow-linux-x64.AppImage \
-            dist/oxbow-macos-arm64.zip dist/oxbow-macos-x86_64.zip \
+            dist/oxbow-macos-arm64.zip dist/oxbow-macos-x64.zip \
             --repo "$GITHUB_REPOSITORY" --title nightly \
             --notes "Automated nightly build from the latest main." --prerelease
