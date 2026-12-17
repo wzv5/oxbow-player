@@ -41,6 +41,8 @@ constexpr ScenarioRow kScenarios[] = {
     // 互切组合：小窗与全屏反复互切，每次退出都回 base
     {"none-mini-fs-mini-fs-none", "mini fs mini fs normal", 10, false, 0},
     {"none-fs-mini-fs-none", "fs mini fs normal", 10, false, 0},
+    // 普通态直进全屏、经小窗退普通：覆盖 Windows 退小窗回普通的补宽路径
+    {"none-fs-mini-none", "fs mini normal", 10, false, 0},
     // 普通 ↔ 小窗直返环（无最大化中转）：量必写尺寸那条路径上的合成器锚定形态
     {"none-mini-none", "mini normal", 10, false, 0},
     // 快速替换：上一计划尚未落定即发反向请求，一轮 = 一次连发，末态以末发为准

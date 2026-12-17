@@ -2496,6 +2496,8 @@ void MainWindow::applyPlaylistGeometry(bool expanding, int leftAnchor) {
     const int frameW = frameGeometry().width() - width(); // 外框水平装饰
     const int maxClientW = avail.width() - frameW;        // 客户区宽度上限（桌面宽度）
     const int handle = m_splitter->handleWidth();
+    const int nonSplit = qMax(0, width() - m_splitter->width()); // 水平非分栏占位
+    const int overhead = handle + nonSplit;
     const int videoMinW = kVideoDefaultSize.width(); // 480，视频区最小宽度
     const int pMin = m_playlist->minimumWidth();     // 220
 
@@ -2503,22 +2505,24 @@ void MainWindow::applyPlaylistGeometry(bool expanding, int leftAnchor) {
     int videoW = leftAnchor; // 左 pane（视频区）目标宽度
     int clientW;
     if (expanding) {
-        clientW = qMin(leftAnchor + p + handle, maxClientW); // ① 工作区宽度封顶
-        videoW = qMin(leftAnchor, clientW - p - handle);     // ② 先压视频区
-        if (videoW < videoMinW) {                            // 视频区触底 → 再压播放列表
+        clientW = qMin(leftAnchor + p + overhead, maxClientW);      // ① 工作区宽度封顶
+        videoW = qMax(1, qMin(leftAnchor, clientW - p - overhead)); // ② 先压视频区
+        if (videoW < videoMinW) {                                   // 视频区触底 → 再压播放列表
             videoW = videoMinW;
-            p = qMax(pMin, qMin(p, maxClientW - videoW - handle)); // ③ 压缩播放列表宽度
-            clientW = qMin(videoW + p + handle, maxClientW);
+            p = qMax(pMin, qMin(p, maxClientW - videoW - overhead)); // ③ 压缩播放列表宽度
+            clientW = qMin(videoW + p + overhead, maxClientW);
         }
     } else {
-        // 隐藏后左 pane 独占客户区（把手随隐藏项隐去），窗口宽度收回
-        clientW = qMin(leftAnchor, maxClientW);
-        videoW = clientW;
+        // 隐藏后左 pane 独占分栏区（把手随隐藏项隐去），窗口宽度收回
+        clientW = qMin(leftAnchor + nonSplit, maxClientW);
+        videoW = qMax(1, clientW - nonSplit);
     }
 
     // 迭代收敛（B16 同款）：不写死"把手宽度 / splitter 边距 / 非视频域恒定"等假设，
-    // 每步读左 pane 实测宽度补残差，最多 3 步；无进展即停，避免受最小尺寸钳制时空转
-    int lastAchieved = -1;
+    // 每步读两 pane 实测宽度补残差（只看视频区会在其触底时把缺口漏给列表），最多 3 步；
+    // 无进展即停，避免受最小尺寸钳制时空转
+    int lastAchievedVideo = -1;
+    int lastAchievedPlaylist = -1;
     for (int i = 0; i < 3; ++i) {
         resize(qMax(minimumWidth(), clientW), height());
         if (layout())
@@ -2527,11 +2531,17 @@ void MainWindow::applyPlaylistGeometry(bool expanding, int leftAnchor) {
             m_splitter->setSizes({videoW, p}); // 增量必须显式交给播放列表（A20 事实 2）
         if (layout())
             layout()->activate();
-        const int achieved = m_splitter->widget(0)->width();
-        if (achieved == videoW || achieved == lastAchieved)
+        const int achievedVideo = m_splitter->widget(0)->width();
+        const int achievedPlaylist = expanding ? m_playlist->width() : 0;
+        if (achievedVideo == videoW && (!expanding || achievedPlaylist == p))
             break;
-        lastAchieved = achieved;
-        clientW = qMin(clientW + (videoW - achieved), maxClientW);
+        if (achievedVideo == lastAchievedVideo && achievedPlaylist == lastAchievedPlaylist)
+            break;
+        lastAchievedVideo = achievedVideo;
+        lastAchievedPlaylist = achievedPlaylist;
+        const int residual =
+            expanding ? (videoW + p) - (achievedVideo + achievedPlaylist) : videoW - achievedVideo;
+        clientW = qMin(clientW + residual, maxClientW);
     }
 
     // 记忆按收敛后的实测宽度写回：窗口被最小宽度钳制时目标与实际分叉，
