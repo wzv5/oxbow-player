@@ -389,8 +389,10 @@ static int run(mpv_handle *handle, const QStringList &launchFiles) {
 
     // 必须在任何窗口创建之前落地
     qApp->setWindowIcon(QIcon(App::appIconPath()));
-    // Wayland 的 app_id 取 desktopFileName，为空则落成可执行文件名
-    QGuiApplication::setDesktopFileName(QString::fromLatin1(App::nameExternal));
+    // 仅独立宿主形态声明桌面身份；插件形态刻意留空，身份随宿主 mpv——钉成
+    // oxbow-player 会让桌面按缺失的 oxbow 主题图标短路掉任务栏图标（N223）
+    if (App::shimVersion() != 0)
+        QGuiApplication::setDesktopFileName(QString::fromLatin1(App::nameExternal));
 
     // QApplication 之后定案：auto 按平台选可用后端（wid 优先）；wid 没有可用面的会话落 OpenGL
     const Backend requestedBackend = resolveBackend(requestedChoice);
