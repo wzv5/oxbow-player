@@ -265,6 +265,7 @@ add_library(oxbowcore MODULE
     src/core_shim_common.h
     src/plugin.cpp
 
+    src/platform/FrameBackend.cpp
     src/platform/FrameBackend.h
     src/platform/FrameBackendFactory.h
     src/platform/PlatformUtil.h

@@ -2,10 +2,7 @@
 
 #include "platform/X11FrameBackend.h"
 
-#include "Constants.h"
-#include "WindowStateHost.h"
 #include "platform/X11Util.h"
-#include "ui/FrameMetrics.h"
 
 #include <xcb/xcb.h>
 
@@ -76,13 +73,10 @@ void dischargePressForWm(xcb_connection_t *conn, xcb_window_t window) {
     free(pointer);
 }
 
-// 计划推进的私有阶段号（请求已发出 / 回灌落定后收口）
-enum X11Stage { kRequest = 0, kSettle = 1 };
-
 } // namespace
 
 X11FrameBackend::X11FrameBackend(QWidget *window, WindowStateHost *host)
-    : m_window(window), m_host(host) {}
+    : FrameBackend(window, host) {}
 
 void X11FrameBackend::applyTopmost(bool topmost) { setWindowAboveEwmh(m_window->winId(), topmost); }
 
@@ -128,96 +122,28 @@ bool X11FrameBackend::beginSystemResize(Qt::Edges edges, const QPoint &globalPos
     return true;
 }
 
-bool X11FrameBackend::placementReadyToAdvance(const PlacementPlan &plan, bool spontaneous) const {
-    // 两拍平台的兑现必须由自发 configure 回灌驱动：同帧写几何会被中间帧钉歪
-    if (plan.stage != kSettle || !spontaneous)
-        return false;
-    const Qt::WindowStates state = m_window->windowState();
-    if (state & Qt::WindowMinimized)
-        return false; // 最小化期间计划原地等
-    if (plan.to == WindowPlacement::Maximized) {
-        // 直发全屏期 Qt 恒记最大化：撤全屏回最大化的落定即“已是最大化”
-        return state.testFlag(Qt::WindowMaximized);
-    }
-    return !(state & (Qt::WindowMaximized | Qt::WindowFullScreen));
+// ---- 动词覆写 ----
+
+// 最大化来源走 EWMH 直发，免掉 Qt 分条发状态差的中间帧（不碰 flags，Qt 侧恒记最大化）；
+// 其余来源走 Qt 状态机
+void X11FrameBackend::applyFullscreenOn(const PlacementPlan &plan) {
+    if (plan.from == WindowPlacement::Maximized)
+        m_fsStateDirect = true;
+    ensureFullscreen(true);
 }
 
-// 两拍结构：请求拍只发状态请求，落定拍才写几何（同帧写会被 WM 的中间帧钉歪）
-PlanStep X11FrameBackend::advancePlacement(PlacementPlan &plan) {
-    return plan.stage == kRequest ? requestPlacement(plan) : settlePlacement(plan);
+void X11FrameBackend::applyFullscreenOff(const PlacementPlan &) { ensureFullscreen(false); }
+
+// 小窗壳走 skip-taskbar 直发
+void X11FrameBackend::applyMiniShellOn(const PlacementPlan &) {
+    setWindowSkipTaskbarEwmh(m_window->winId(), true);
 }
 
-PlanStep X11FrameBackend::requestPlacement(PlacementPlan &plan) {
-    if (plan.to == WindowPlacement::Fullscreen) {
-        // 最大化来源改走 EWMH 直发，免掉 Qt 分条发状态差的中间帧（全程不碰 flags、
-        // Qt 侧恒记最大化）；其余来源走 Qt 状态机。小窗来源先撇壳
-        if (plan.from == WindowPlacement::Mini)
-            ensureMiniShell(false);
-        if (plan.from == WindowPlacement::Maximized)
-            m_fsStateDirect = true;
-        ensureFullscreen(true);
-        return PlanStep::Done;
-    }
-    if (plan.to == WindowPlacement::Mini) {
-        // 普通来源无状态可撤，一拍到位
-        if (plan.from == WindowPlacement::Normal) {
-            ensureMiniShell(true);
-            ensureMiniRect();
-            return PlanStep::Done;
-        }
-        // 全屏来源先撤全屏（直发期一并退役缓存）；直发期 Qt 恒记最大化而目标是小窗，
-        // 不真撤掉最大化就等不到落定、小窗矩形也会被 WM 的还原盖回最大化尺寸
-        const bool needUnmax = plan.from != WindowPlacement::Fullscreen || m_fsStateDirect;
-        ensureFullscreen(false);
-        if (needUnmax)
-            ensureMaximized(false);
-        ensureMiniShell(true);
-        plan.stage = kSettle;
-        return PlanStep::AwaitSettle;
-    }
-    if (plan.from == WindowPlacement::Fullscreen) {
-        const bool wasDirect = m_fsStateDirect;
-        ensureFullscreen(false); // 一行几何不发：WM 记得进全屏前的几何并分两拍恢复
-        if (wasDirect) {
-            // 撤直发全屏本身不动 MAXIMIZED，只在目标就是最大化时成立；否则必须真撤掉
-            // Qt 记的"最大化"，不然窗口停在最大化态、几何又被还原盖回最大化尺寸
-            if (plan.to == WindowPlacement::Maximized)
-                return PlanStep::Done;
-            ensureMaximized(false);
-        }
-        plan.stage = kSettle;
-        return PlanStep::AwaitSettle;
-    }
-    if (plan.from == WindowPlacement::Mini) {
-        ensureMiniShell(false);
-        // 位置分量有效：先几何后状态请求
-        ensurePlacementRect(plan.normalRect);
-        ensureMaximized(plan.to == WindowPlacement::Maximized);
-        return PlanStep::Done;
-    }
-    // 普通域（最大化 ↔ 还原）：几何交 WM 精确恢复，能交给 WM 的不自己种
-    ensureMaximized(plan.to == WindowPlacement::Maximized);
-    return PlanStep::Done;
+void X11FrameBackend::applyMiniShellOff(const PlacementPlan &) {
+    setWindowSkipTaskbarEwmh(m_window->winId(), false);
 }
 
-PlanStep X11FrameBackend::settlePlacement(PlacementPlan &plan) {
-    if (plan.to == WindowPlacement::Mini) {
-        ensureMiniRect();
-        return PlanStep::Done;
-    }
-    if (plan.from == WindowPlacement::Fullscreen) {
-        if (plan.to == WindowPlacement::Maximized)
-            ensureMaximized(true);
-        else
-            // WM 还原的是"进入全屏前"的矩形，那可能已是小窗矩形（互切进来的全屏）：
-            // 普通态尺寸真相取 base 快照，落定后按它写回
-            ensurePlacementRect(plan.normalRect);
-        return PlanStep::Done;
-    }
-    return PlanStep::Done;
-}
-
-// 直发期由 EWMH 承载（Qt 侧恒记最大化），撤直发全屏时一并退役缓存；非直发走 Qt 状态机
+// 直发期由 EWMH 承载（Qt 侧恒记最大化），撤直发全屏时清位；非直发走 Qt 状态机
 void X11FrameBackend::ensureFullscreen(bool fullscreen) {
     if (!m_fsStateDirect) {
         m_window->setWindowState(fullscreen ? Qt::WindowFullScreen : Qt::WindowNoState);
@@ -226,27 +152,4 @@ void X11FrameBackend::ensureFullscreen(bool fullscreen) {
     setWindowFullscreenEwmh(m_window->winId(), fullscreen);
     if (!fullscreen)
         m_fsStateDirect = false;
-}
-
-void X11FrameBackend::ensureMaximized(bool maximized) {
-    m_window->setWindowState(maximized ? Qt::WindowMaximized : Qt::WindowNoState);
-}
-
-void X11FrameBackend::ensureMiniShell(bool mini) {
-    // skip-taskbar 直发；进出小窗对称
-    setWindowSkipTaskbarEwmh(m_window->winId(), mini);
-}
-
-void X11FrameBackend::ensurePlacementRect(const QRect &rect) {
-    // 位置分量有效：整矩形下发
-    m_window->setGeometry(rect);
-}
-
-void X11FrameBackend::ensureMiniRect() {
-    // 贴工作区右下角；视频宽取默认值，高按视频比例
-    const QSize client =
-        FrameMetrics::miniClientSizeForVideoWidth(App::miniDefaultWidth(), m_host->videoRatio());
-    const QRect work = m_window->screen()->availableGeometry();
-    ensurePlacementRect(QRect(
-        QPoint(work.right() + 1 - client.width(), work.bottom() + 1 - client.height()), client));
 }

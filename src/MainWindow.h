@@ -315,8 +315,12 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     bool pumpPlacementPlan(bool spontaneous);
     // 进入替代形态时的快照采集（已有快照时复用，不重采）
     BaseSnapshot collectBaseSnapshot() const;
-    // 普通态尺寸真相的更新点（仅普通态、未最小化、无计划悬置时更新）
-    void updateNormalSizeTruth();
+    // 普通态布局真相的两个采集函数（唯一写点）；守卫只有 normalLayoutCapturable 一处
+    bool normalLayoutCapturable() const;
+    void noteNormalResize();
+    void notePlaylistSplit();
+    // 由 base 客户区宽与列表宽派生左 pane 宽
+    int derivedLeftPaneWidth(int baseClientWidth, int playlistWidth) const;
     void syncVideoGeometry();
     void requestVideoGeometrySync(); // N162：合并落位请求，同一轮事件循环只落一次位
     // N188：视频面归口的指针流接线（两支都在构造期连好，非活动支隐藏不出流）
@@ -587,7 +591,7 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     QWidget *m_fsResizeStrip = nullptr;   // 列表浮窗左缘拖宽热区（宿主内手动几何透明子条）
     int m_bottomBarHeight = 0;            // 重挂时记录的 sizeHint 高度（Hidden 态读不到实测高度）
     int m_titleBarHeight = 0;             // N156：标题栏浮窗高度（同法重挂时记录）
-    int m_fsPlaylistWidth = 0; // 全屏期浮窗宽度（进程内记忆，与窗口态 m_playlistWidth 互不写入）
+    int m_fsPlaylistWidth = 0;            // 全屏期浮窗宽度（进程内记忆，与普通态布局真相互不写入）
     // 窗口态面板可见性真相：唯一写点 setPlaylistVisible；saveSettings 读此而非活体
     // isVisible()——全屏期面板被重挂隐藏、A11 二次保存在窗口隐藏后触发，活体不可信。
     // N119 §3.1：全屏期同一开关也写此真相，右缘门控同读
@@ -595,7 +599,6 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     // N119：菜单栏偏好真相——写点只有 Menu Bar 动作与 restoreSettings；saveSettings
     // 读此而非 m_menuBar->isVisible()（覆盖态活体恒假，A11 同坑）
     bool m_menuBarVisibleTruth = true;
-    // 全屏期浮窗宽度（进程内记忆，与窗口态 m_playlistWidth 互不写入）
     bool m_fsResizing = false;    // 列表浮窗左缘拖宽进行中（挂起条件之一）
     int m_fsResizeStartX = 0;     // 拖宽起点光标全局 x
     int m_fsResizeStartWidth = 0; // 拖宽起点浮窗宽度
@@ -646,7 +649,6 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     QAction *m_playlistAction = nullptr;
     PlaylistWidget *m_playlist = nullptr;
     // ---- A20：播放列表显隐几何联动 ----
-    int m_playlistWidth = 0; // 进程内记忆的播放列表宽度（客户区像素）；0 = 未定，用默认值
     bool m_playlistGeometryPending = false; // 构造期展开，几何调整延后到首次 show
     bool m_firstShowDone = false;           // showEvent 一次性守卫（最小化恢复/全屏退出也会触发）
     QAction *m_navigatorAction = nullptr;   // 视图菜单"导航器"勾选项（N1）
@@ -746,16 +748,22 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     // 镜像回灌冷却：被接受的形态切换起 100ms 内，两个镜像属性的回灌按真相吸收
     // （自写回灌与外部快输入在事件面同形，只能按时间窗截断）
     QElapsedTimer m_placementCooldown;
-    // 普通态尺寸真相（不查被污染的 normalGeometry；仅普通态落定帧更新）
-    QSize m_normalSizeTruth;
+    // 普通态布局真相（唯一一份）。左 pane 宽不存：用户拖窗时增量归左 pane，它随客户
+    // 尺寸连续变化，按需由 derivedLeftPaneWidth 派生。只在 normalLayoutCapturable 成立时
+    // 更新，替代形态期间冻结
+    struct NormalLayoutTruth {
+        QSize clientSize;      // 最近一个已落定普通帧的客户区尺寸
+        int playlistWidth = 0; // 最近一次显式写定分栏的列表实测宽；0 = 未定，隐藏期保留上一可见值
+    };
+    NormalLayoutTruth m_normalLayout;
     // 最大化倍率待办：presence 即 pending（撤最大化的 configure 踩几何，目标视频尺寸
     // 等落定再定尺；不与替代形态计划共用）
     std::optional<QSize> m_pendingScaleWant;
-    // 分栏待重排：退全屏 / 小窗后窗口还没回 base 宽度，先挂着；宽度到位那一拍再落
+    // 分栏待重排：退替代形态后窗口还没回 base 宽度，先挂着；宽度到位那一拍再落
     struct PaneRestore {
-        int videoWidth = 0;
         int playlistWidth = 0;
-        int clientWidth = 0; // base 客户区宽度（最大化去向按原生最大化态判，不用此值）
+        int clientWidth = 0;      // base 客户区宽度
+        bool sawGeometry = false; // 排队以来是否见过 resize / move：最大化位请求拍即置位
     };
     std::optional<PaneRestore> m_paneRestore;
 

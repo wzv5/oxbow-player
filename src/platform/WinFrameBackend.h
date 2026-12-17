@@ -43,8 +43,6 @@ class WinFrameBackend final : public FrameBackend {
     // 全屏期去框的还原（样式写后原地刷 NC）
     void restoreFullscreenFrame();
 
-    QWidget *m_window;
-    WindowStateHost *m_host;
     // DWM 圆角是否生效
     bool m_rounded = false;
     // 全屏期是否临时去掉窗口框

@@ -35,6 +35,8 @@ constexpr ScenarioRow kScenarios[] = {
     {"max-fs-mini", "max fs mini max normal", 10, false, 0},
     // 经小窗进全屏、再从全屏直接退最大化：全屏期窗口从未最大化，退出侧必须真下发最大化
     {"max-mini-fs-max", "max mini fs max normal", 10, false, 0},
+    // 最大化来源直发进全屏、再直接退最大化：直发期 Qt 恒记最大化，退出侧须等撤全屏回灌后收口
+    {"max-fs-max", "max fs max normal", 10, false, 0},
     {"none-mini-fs", "mini fs normal", 10, false, 0},
     // 互切组合：小窗与全屏反复互切，每次退出都回 base
     {"none-mini-fs-mini-fs-none", "mini fs mini fs normal", 10, false, 0},

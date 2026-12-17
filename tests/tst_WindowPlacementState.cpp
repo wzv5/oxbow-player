@@ -15,7 +15,6 @@ BaseSnapshot makeSnapshot(WindowPlacement base, int x) {
     BaseSnapshot snap;
     snap.base = base;
     snap.baseRect = QRect(x, x, 482, 456);
-    snap.leftPaneWidth = x;
     snap.zoom = 0.25 * x;
     snap.panX = 0.5 * x;
     snap.panY = -0.5 * x;

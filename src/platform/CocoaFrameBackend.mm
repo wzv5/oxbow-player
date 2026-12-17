@@ -101,7 +101,7 @@ constexpr int kPendingSettleTimeoutMs = 1500;
 @end
 
 CocoaFrameBackend::CocoaFrameBackend(QWidget *window, WindowStateHost *host)
-    : m_window(window), m_host(host) {}
+    : FrameBackend(window, host) {}
 
 CocoaFrameBackend::~CocoaFrameBackend() { detach(); }
 

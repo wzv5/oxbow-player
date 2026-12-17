@@ -470,7 +470,7 @@ bool WinFrameBackendMessages::handleMessage(void *message, qintptr *result) {
 }
 
 WinFrameBackend::WinFrameBackend(QWidget *window, WindowTitleBar *titleBar, WindowStateHost *host)
-    : m_window(window), m_host(host),
+    : FrameBackend(window, host),
       m_messages(std::make_unique<WinFrameBackendMessages>(window, titleBar, host)) {}
 
 // 消息层类型只有前向声明，析构必须落此

@@ -62,7 +62,5 @@ class CocoaFrameBackend final : public FrameBackend {
     int m_exitTimeouts = 0;
 #endif
     bool m_miniShell = false;
-    QWidget *m_window;
-    WindowStateHost *m_host;
     void *m_observer = nullptr; // ObjC 观察者的不透明持有
 };

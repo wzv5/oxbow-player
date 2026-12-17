@@ -7,11 +7,10 @@
 // 进入替代形态时采集的一份事实（唯一 base 快照，主窗持有）。
 // base 是退出目的地；baseRect 最大化来源取平台还原位、普通来源取 geometry()。
 // 退出与未落定重进都复用本快照，不重采、不查被污染的 normalGeometry()。
+// 只记退路与 mpv 状态；布局宽度归主窗的普通态布局真相，不在此拷贝。
 struct BaseSnapshot {
     WindowPlacement base = WindowPlacement::Normal;
     QRect baseRect;
-    int leftPaneWidth = 0;
-    int playlistWidth = 0;
     double zoom = 0.0;
     double panX = 0.0;
     double panY = 0.0;

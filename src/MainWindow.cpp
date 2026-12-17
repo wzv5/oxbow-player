@@ -744,11 +744,11 @@ MainWindow::MainWindow(MpvController *controller, AppearanceManager *appearance,
     // "窗口增量归左 pane"的既有语义不变
     m_splitter->setCollapsible(1, false);
     m_playlist->setVisible(false); // 播放列表默认隐藏
-    // A20：拖动把手即时刷新记忆宽度，使"拖动后直接收缩"也记住正确宽度；
-    // 已禁止拖到 0，无需零宽过滤
+    // 拖动把手即时刷新列表宽记忆（拖动后直接收缩也记住正确宽度）；有待办即作废：用户分栏
+    // 意图优先于上一次退场的恢复
     connect(m_splitter, &QSplitter::splitterMoved, this, [this] {
-        if (m_playlist->isVisible())
-            m_playlistWidth = m_playlist->width();
+        notePlaylistSplit();
+        m_paneRestore.reset();
     });
     m_playlist->loadPlaylists();
 
@@ -2459,9 +2459,7 @@ void MainWindow::setPlaylistVisible(bool visible) {
         m_playlist->setVisible(true);
         applyPlaylistGeometry(true, leftW);
     } else {
-        // 宽度必须在隐藏前读：隐藏后 splitter 不再排布它，读到的是失效值（A20 坑 1）
-        if (const int p = m_playlist->width(); p > 0)
-            m_playlistWidth = p;
+        // 隐藏路径不采集：普通态下隐藏前实测宽即真相，替代形态下不该采
         const int leftW = m_splitter->widget(0)->width();
         m_playlist->setVisible(false);
         applyPlaylistGeometry(false, leftW);
@@ -2501,7 +2499,7 @@ void MainWindow::applyPlaylistGeometry(bool expanding, int leftAnchor) {
     const int videoMinW = kVideoDefaultSize.width(); // 480，视频区最小宽度
     const int pMin = m_playlist->minimumWidth();     // 220
 
-    int p = m_playlistWidth > 0 ? m_playlistWidth : kPlaylistDefaultWidth;
+    int p = m_normalLayout.playlistWidth > 0 ? m_normalLayout.playlistWidth : kPlaylistDefaultWidth;
     int videoW = leftAnchor; // 左 pane（视频区）目标宽度
     int clientW;
     if (expanding) {
@@ -2538,10 +2536,8 @@ void MainWindow::applyPlaylistGeometry(bool expanding, int leftAnchor) {
 
     // 记忆按收敛后的实测宽度写回：窗口被最小宽度钳制时目标与实际分叉，
     // 按目标写回会让下次展开/收缩口径错位（评审修订）
-    if (expanding) {
-        if (const int actual = m_playlist->width(); actual > 0)
-            m_playlistWidth = actual;
-    }
+    if (expanding)
+        notePlaylistSplit();
 
     // 最小移动收回：宽度变化只可能产生右向越界，仅水平轴实际生效；垂直轴不动
     const QRect fr = frameGeometry();
@@ -2550,8 +2546,8 @@ void MainWindow::applyPlaylistGeometry(bool expanding, int leftAnchor) {
         move(tl); // move() 对外框坐标（N1⑥），resize() 对客户区坐标（N10）
 }
 
-// 退场后的分栏回归：窗口回到 base 宽度（或已最大化）那一拍，按进场前的左右 pane
-// 宽度重排。中间帧不动——那时可用宽度还没到位，setSizes 会被按比例折算成别的分栏
+// 退场后的分栏回归：目的地几何到位那一拍按普通态布局真相重排；中间帧写会被 setSizes
+// 按比例折算成别的分栏。由 resize / move 事件与计划完成拍排队驱动
 void MainWindow::applyPendingPaneRestore() {
     if (!m_paneRestore)
         return;
@@ -2559,17 +2555,29 @@ void MainWindow::applyPendingPaneRestore() {
         m_paneRestore.reset();
         return;
     }
-    const bool atBase = placement() == WindowPlacement::Maximized
-                            ? bool(windowState() & Qt::WindowMaximized)
-                            : width() == m_paneRestore->clientWidth;
+    // 最大化位在请求拍即置位，不说明目的地配置已到，须另见几何事件
+    const bool atBase =
+        placement() == WindowPlacement::Maximized
+            ? windowState().testFlag(Qt::WindowMaximized) && m_paneRestore->sawGeometry
+            : width() == m_paneRestore->clientWidth;
     if (!atBase)
         return;
-    m_splitter->setSizes({m_paneRestore->videoWidth, m_paneRestore->playlistWidth});
+    // 最大化去向下 setSizes 之和小于当前宽度：余量按 stretch 全归左 pane，列表保持绝对宽
+    const int videoW =
+        derivedLeftPaneWidth(m_paneRestore->clientWidth, m_paneRestore->playlistWidth);
+    m_splitter->setSizes({videoW, m_paneRestore->playlistWidth});
     m_paneRestore.reset();
+    notePlaylistSplit();
     // 分栏落定后视频区随之换宽，补一次几何对位（本拍不在窗口 resize 上，不会自动触发）
     requestVideoGeometrySync();
     if (isVisible())
         QCoreApplication::sendPostedEvents(this, kVideoGeometrySyncEvent);
+}
+
+// 左 pane 宽由 base 客户区宽与列表宽派生；水平非分栏部分按现布局现算（与客户区宽同步缩放）
+int MainWindow::derivedLeftPaneWidth(int baseClientWidth, int playlistWidth) const {
+    const int nonSplit = width() - m_splitter->width();
+    return qMax(1, baseClientWidth - nonSplit - playlistWidth - m_splitter->handleWidth());
 }
 
 // N162：程序性几何变更前的布局收口。主窗最小尺寸缓存在 widget item 里，顶层 activate()
@@ -2869,8 +2877,13 @@ void MainWindow::moveEvent(QMoveEvent *event) {
     // 迁移途中提前发几何会被系统吞掉，同步落定形态只由 scheduleRestoreRefit 兑现
     if (m_restoreRefitRect && m_frameBackend->geometrySettlesAsynchronously())
         tryRestoreRefit();
+    // 先标已见几何事件再泵计划：泵若执行最大化请求，会把此前抵达的配置排除出"已见"
+    if (m_paneRestore)
+        m_paneRestore->sawGeometry = true;
     // 计划落定推进（xcb 还原矩形分拍抵达，move 拍参与判据）
     pumpPlacementPlan(event->spontaneous());
+    if (m_paneRestore) // 分栏重排压在几何落定之后
+        QMetaObject::invokeMethod(this, &MainWindow::applyPendingPaneRestore, Qt::QueuedConnection);
     repositionNavigator();
     if (m_thumbs)
         m_thumbs->notifyLeft(); // N107 §2：主窗挪位使热区挪位，无事件按"已离开"起复核
@@ -2892,7 +2905,10 @@ bool MainWindow::normalStateSettled(const QResizeEvent *event) const {
 
 void MainWindow::resizeEvent(QResizeEvent *event) {
     QMainWindow::resizeEvent(event);
-    // 计划先行：落定推进与兑现写都在计划里（两拍兑现即后端收口段的 ensureMiniRect）。
+    // 先标已见几何事件再泵计划：泵若执行最大化请求，会把此前抵达的配置排除出"已见"
+    if (m_paneRestore)
+        m_paneRestore->sawGeometry = true;
+    // 计划先行：落定推进与兑现写都在计划里（两拍兑现即执行器末段的 MiniRect 步骤）。
     // 兑现的拍不进改比；计划悬置期间同样不介入（转换途中的提案不是手势序列）
     const bool redeemed = pumpPlacementPlan(event->spontaneous());
     if (!redeemed && !m_plan) {
@@ -2917,7 +2933,7 @@ void MainWindow::resizeEvent(QResizeEvent *event) {
     // 重适配与真相更新照常逐拍评估：落定拍若被计划消费，本拍几何即落定值
     if (m_restoreRefitRect && m_frameBackend->geometrySettlesAsynchronously())
         tryRestoreRefit();
-    updateNormalSizeTruth(); // 普通态落定帧更新尺寸真相（内部自判条件）
+    noteNormalResize();
     // 分栏重排压在几何落定之后：过渡中间帧还没到 base 宽度，那里落不进去
     if (m_paneRestore)
         QMetaObject::invokeMethod(this, &MainWindow::applyPendingPaneRestore, Qt::QueuedConnection);
@@ -2929,16 +2945,25 @@ void MainWindow::resizeEvent(QResizeEvent *event) {
         QCoreApplication::sendPostedEvents(this, kVideoGeometrySyncEvent);
 }
 
-// 普通态尺寸真相：只在普通形态、未最小化、无计划悬置时更新；初值取首个满足条件的
-// 落定帧，不取构造期几何
-void MainWindow::updateNormalSizeTruth() {
-    if (placement() != WindowPlacement::Normal)
+// 计划悬置期间几何未落定，不采信；初值取首个满足条件的落定帧，不取构造期几何
+bool MainWindow::normalLayoutCapturable() const {
+    return placement() == WindowPlacement::Normal && isVisible() &&
+           !(windowState() & Qt::WindowMinimized) && !m_plan;
+}
+
+// 只采客户尺寸：有待处理的 LayoutRequest 时 splitter 子件宽一遍激活未必收敛，分栏宽只在
+// 显式写定点采
+void MainWindow::noteNormalResize() {
+    if (!normalLayoutCapturable())
         return;
-    if (windowState() & Qt::WindowMinimized)
+    m_normalLayout.clientSize = size();
+}
+
+// 列表隐藏期间保留上一可见值（展开记忆语义）
+void MainWindow::notePlaylistSplit() {
+    if (!normalLayoutCapturable() || !m_playlist->isVisible())
         return;
-    if (m_plan)
-        return; // 计划悬置期间几何未落定，不采信
-    m_normalSizeTruth = size();
+    m_normalLayout.playlistWidth = m_playlist->width();
 }
 
 // 最大化期间的尺寸推送被 isMaximized 守卫拦下，此处捕获还原瞬间补触发
@@ -2954,9 +2979,6 @@ void MainWindow::changeEvent(QEvent *event) {
     if (event->type() == QEvent::WindowStateChange) {
         applyFrame();
         m_frameBackend->refreshPlacementShell();
-        // 计划推进的第三触发点：状态回灌不带 spontaneous 位，只喂后端"等目标态已到达"
-        // 的阶段——等几何落定的阶段仍只由自发 resize / move 驱动，换取不同帧写几何
-        pumpPlacementPlan(false);
     }
     // N116：外观事件走重染，不走下面的窗口态分支（以最后到达的 PaletteChange 收口）
     if (event->type() == QEvent::PaletteChange || event->type() == QEvent::StyleChange)
@@ -3411,12 +3433,11 @@ void MainWindow::adaptWindowSizeToVideo(int videoW, int videoH) {
 }
 
 // 最大化来源的普通尺寸快照：平台还原位优先（Windows 原生 rcNormal、xcb EWMH 回灌），
-// 摆位无效时回落普通态尺寸真相（Wayland：不查被污染的 normalGeometry，位置分量在
-// 假空间本就无效）
+// 摆位无效时回落普通态布局真相（Wayland 不查被污染的 normalGeometry，位置在假空间无效）
 QRect MainWindow::restoredNormalRect() const {
     if (!m_frameBackend->positionAuthoritative()) {
-        if (m_normalSizeTruth.isValid())
-            return QRect(QPoint(), m_normalSizeTruth);
+        if (m_normalLayout.clientSize.isValid())
+            return QRect(QPoint(), m_normalLayout.clientSize);
         return QRect(QPoint(), size()); // 真相未就绪（首个落定帧前）的兜底
     }
     const QRect normal = m_frameBackend->normalPlacementRect();
@@ -3638,13 +3659,12 @@ void MainWindow::requestAlternatePlacement(WindowPlacement target) {
     startPlacementPlan(from, placement());
 }
 
-// 进入替代形态时的唯一快照采集点（复用规则在 WindowPlacementState）
+// 进入替代形态时的唯一快照采集点（复用规则在 WindowPlacementState）。只记退路与 mpv
+// 状态：分栏归普通态布局真相，替代形态期间它被守卫冻结
 BaseSnapshot MainWindow::collectBaseSnapshot() const {
     BaseSnapshot snap;
     snap.base = placement(); // Enter 前的 Normal / Maximized
     snap.baseRect = snap.base == WindowPlacement::Maximized ? restoredNormalRect() : geometry();
-    snap.leftPaneWidth = m_splitter->widget(0)->width(); // 顶端快照点（普通几何下采集）
-    snap.playlistWidth = m_playlist->isVisible() ? m_playlist->width() : 0;
     snap.zoom = m_controller->propertyDouble(QStringLiteral("video-zoom"), 0.0);
     snap.panX = m_controller->propertyDouble(QStringLiteral("video-pan-x"), 0.0);
     snap.panY = m_controller->propertyDouble(QStringLiteral("video-pan-y"), 0.0);
@@ -3673,8 +3693,9 @@ void MainWindow::enterFullscreenBody() {
     reparentIntoOverlay(m_bottomBar, m_controlOverlay);
     reparentIntoOverlay(m_playlist, m_playlistOverlay);            // 面板同批重挂
     m_bottomBarHeight = qMax(1, m_bottomBar->sizeHint().height()); // 记录时钳位，判据与几何同源
-    if (m_fsPlaylistWidth <= 0) // 进程内记忆首取窗口态宽度（为零用默认值）
-        m_fsPlaylistWidth = m_playlistWidth > 0 ? m_playlistWidth : kPlaylistDefaultWidth;
+    if (m_fsPlaylistWidth <= 0) // 首次取普通态布局真相的列表宽，未定用默认值
+        m_fsPlaylistWidth =
+            m_normalLayout.playlistWidth > 0 ? m_normalLayout.playlistWidth : kPlaylistDefaultWidth;
     repositionFullscreenOverlays();
     requestVideoGeometrySync();
 }
@@ -3756,18 +3777,21 @@ void MainWindow::restoreNormalBody() {
         m_controller->setProperty(QStringLiteral("video-pan-y"), snap->panY);
     }
     m_playlist->setVisible(m_playlistVisibleTruth);
-    // 全屏期列表被摘出 splitter 再挂回，分栏会被按 sizeHint 重排成"视频区变宽、列表
-    // 变窄"，而外框宽度不变；窗口回到 base 宽度后按进场前的分栏重排（见 resizeEvent）
-    if (!Platform::paneWidthNeedsRefill() && m_playlist->isVisible())
-        if (const auto &snap = m_placementState.snapshot(); snap && snap->playlistWidth > 0)
-            m_paneRestore =
-                PaneRestore{snap->leftPaneWidth, snap->playlistWidth, snap->baseRect.width()};
-    // N156：无框后不再重建客户区矩形，但浮窗重挂会让 splitter 重新分配左右 pane，
-    // 退出侧须按快照锚点补宽——只有窗口管理器不按退出前几何还原的平台需要
+    // 分栏待重排：退替代形态后窗口还没回 base 宽度，先挂着，到位那一拍再落。所有平台都挂：
+    // 普通目的地与 N156 补宽幂等共存；最大化目的地只有它能恢复（请求拍仍最大化，补宽改
+    // 不了几何，列表已被全屏期的重挂压窄）
+    if (m_playlist->isVisible() && m_normalLayout.playlistWidth > 0 &&
+        m_normalLayout.clientSize.isValid())
+        m_paneRestore =
+            PaneRestore{m_normalLayout.playlistWidth, m_normalLayout.clientSize.width()};
+    // N156：浮窗重挂会让 splitter 重新分配左右 pane，只在不按退出前几何还原的平台补宽
     if (Platform::paneWidthNeedsRefill() && m_playlistVisibleTruth &&
-        placement() == WindowPlacement::Normal)
-        if (const auto &snap = m_placementState.snapshot())
-            applyPlaylistGeometry(true, snap->leftPaneWidth);
+        placement() == WindowPlacement::Normal && m_normalLayout.clientSize.isValid()) {
+        const int playlistW =
+            m_normalLayout.playlistWidth > 0 ? m_normalLayout.playlistWidth : kPlaylistDefaultWidth;
+        applyPlaylistGeometry(true,
+                              derivedLeftPaneWidth(m_normalLayout.clientSize.width(), playlistW));
+    }
     // 激活指派晚于显示序列，预置基线抢在指派前
     resetFocusBaseline();
     requestVideoGeometrySync();
@@ -3846,6 +3870,11 @@ void MainWindow::startPlacementPlan(WindowPlacement from, WindowPlacement to) {
     else
         plan.normalRect = to == WindowPlacement::Normal ? restoredNormalRect() : geometry();
     m_plan = plan;
+    if (m_advancingPlan) {
+        // 推进中的执行器仍持旧计划引用；新计划延到队列补跑，此时 steps 为空会照常取表
+        QMetaObject::invokeMethod(this, &MainWindow::runPlacementStep, Qt::QueuedConnection);
+        return;
+    }
     runPlacementStep(); // 首拍：发请求（Windows 全序列一拍收口）
 }
 
@@ -3865,10 +3894,26 @@ void MainWindow::runPlacementStep() {
     m_frameBackend->refreshPlacementShell();
     if (!m_plan || m_plan->generation != generation)
         return; // 旧计划不得收口新计划
+    // 真发出最大化请求时清"已见几何事件"：此前抵达的是覆盖帧还原配置，写入会被放大按
+    // 比例折算；直发期请求被 Qt 同值短路，不置位
+    if (m_plan->maximizeRequested) {
+        m_plan->maximizeRequested = false;
+        if (m_paneRestore)
+            m_paneRestore->sawGeometry = false;
+    }
     if (step == PlanStep::Done) {
-        if (leave)
+        if (leave) {
             m_placementState.completeLeave();
+            // 同步落定平台计划完成即配置已到，视作已见几何事件（全屏 → 最大化可能没有
+            // 几何事件，如任务栏自动隐藏时两态同尺寸）
+            if (m_paneRestore && !m_frameBackend->geometrySettlesAsynchronously())
+                m_paneRestore->sawGeometry = true;
+        }
         m_plan.reset();
+        // 计划完成拍补排一次兑现：状态先于配置抵达时 Done 拍之后可能再无几何事件
+        if (m_paneRestore)
+            QMetaObject::invokeMethod(this, &MainWindow::applyPendingPaneRestore,
+                                      Qt::QueuedConnection);
     }
 }
 
