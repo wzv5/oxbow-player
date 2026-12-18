@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.1.8] - 2026-12-18
+
+### Added
+
+- **Standalone edition**: Oxbow Player now comes as a standalone player that bundles its own mpv engine, Qt and MediaInfo — no separate mpv installation is needed. It keeps its own configuration files.
+- **macOS support**: Oxbow Player now runs on macOS (Apple silicon and Intel) in the standalone form.
+- **Windows file associations**: the standalone edition can register audio and video file types, with matching file-type icons.
+- **Command-line `--`**: files whose names start with `-` or `--` can be opened by placing `--` before them.
+
+### Changed
+
+- **AI subtitle generation**: the built-in translation model is now Hy-MT3.
+- In normal window mode, resizing the window (on video change or zoom) now keeps its center point instead of the top-left corner.
+
+### Fixed
+
+- Arrow keys work as seek shortcuts again when a playlist has focus; on the tab bar they switch tabs.
+- Fixed some issues when switching between window modes.
+- The optional dependency installer no longer skips two steps from a single checkbox click.
+
 ## [0.1.7] - 2026-12-02
 
 ### Added

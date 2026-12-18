@@ -6,29 +6,35 @@
 
 ## Table of Contents
 
-- [Introduction](#introduction)
-- [Features](#features)
-- [Interface screenshots](#interface-screenshots)
-- [mpv compatibility](#mpv-compatibility)
-- [Installation](#installation)
-  - [Prerequisites](#prerequisites)
-  - [Install the plugin](#install-the-plugin)
-- [Installing optional AI features](#installing-optional-ai-features)
-  - [Automatic installation (Windows only)](#automatic-installation-windows-only)
-  - [Manual installation](#manual-installation)
-- [Uninstall](#uninstall)
-- [Building from source](#building-from-source)
-  - [Requirements](#requirements)
-  - [Configure and build](#configure-and-build)
-  - [Build options](#build-options)
-- [Script interface](#script-interface)
-- [Why the name](#why-the-name)
-- [Acknowledgements](#acknowledgements)
-- [License](#license)
+- [Oxbow Player](#oxbow-player)
+  - [Table of Contents](#table-of-contents)
+  - [Introduction](#introduction)
+  - [Features](#features)
+  - [Interface screenshots](#interface-screenshots)
+  - [mpv compatibility](#mpv-compatibility)
+  - [Installation](#installation)
+    - [Prerequisites](#prerequisites)
+    - [Standalone form](#standalone-form)
+    - [Plugin form](#plugin-form)
+  - [Installing optional AI features](#installing-optional-ai-features)
+    - [Automatic installation (Windows only)](#automatic-installation-windows-only)
+    - [Manual installation](#manual-installation)
+  - [Uninstall](#uninstall)
+  - [Building from source](#building-from-source)
+    - [Requirements](#requirements)
+    - [Configure and build](#configure-and-build)
+    - [Build options](#build-options)
+  - [Script interface](#script-interface)
+  - [Why the name](#why-the-name)
+  - [Acknowledgements](#acknowledgements)
+  - [License](#license)
 
 ## Introduction
 
-Oxbow Player is a desktop video player for Windows and Linux. The playback engine is [mpv](https://mpv.io/), the interface is built with Qt. It runs as an mpv C plugin, so place the plugin folder in mpv's scripts directory and from then on starting mpv gives you the player with its full interface; the plugin interface is stable, so Oxbow Player is not re-released for each mpv version and you can pair it with the latest mpv.
+Oxbow Player is a desktop video player for Windows, Linux and macOS. The playback engine is [mpv](https://mpv.io/), the interface is built with Qt. It comes in two forms:
+
+- **Standalone form**: bundles the mpv core, Qt and MediaInfo; download and extract or install, and it is ready to run. Supports Windows, Linux and macOS.
+- **Plugin form**: runs as an mpv C plugin — place the plugin folder in mpv's scripts directory and from then on starting mpv gives you the player with its full interface. The plugin interface is stable, so Oxbow Player is not re-released for each mpv version and you can pair it with the latest mpv. Supports Windows and Linux.
 
 Oxbow Player focuses on improving everyday use, with an interface that is **lean, efficient and unobtrusive** — no overlay-style interface, since anything covering the frame is a distraction while watching.
 
@@ -70,7 +76,7 @@ Oxbow Player focuses on improving everyday use, with an interface that is **lean
 
 ## mpv compatibility
 
-Oxbow Player runs as a plugin inside mpv and has to coexist with other plugins while keeping mpv's own operating conventions intact. It follows these rules:
+The conventions below apply to the plugin form: Oxbow Player runs as a plugin inside mpv and has to coexist with other plugins while keeping mpv's own operating conventions intact. The standalone form bundles its own mpv core, reads only its own configuration directory (`mpv.conf`, `input.conf` and `scripts/` are not shared with system mpv), and has no safe mode.
 
 - **It steps aside instead of fighting for the output window.** On load it reads mpv's `wid` property first; if a window is already assigned — either by the user's `--wid` or because another plugin got there first — Oxbow Player exits before any initialization, so the two never end up covering each other's output.
 - **Keyboard events pass through.** Shortcuts Oxbow Player claims are handled by itself; every other key is handed back to mpv, so bindings in `input.conf` and mpv's default key map keep working.
@@ -84,19 +90,39 @@ See [docs/mpv-compatibility.md](docs/mpv-compatibility.md) for the full list of 
 
 ### Prerequisites
 
-- Windows 10 (1809+) or later, 64-bit — this floor comes from Qt 6
-- Linux with an X11 session, or a Wayland session with XWayland
+**System requirements**:
+
+- Windows 10 (1809+) or later
+- macOS and Linux have no specific requirements; tested only on Ubuntu 26.04, Arch Linux and macOS 26
+
+You can also [build from source](#building-from-source), without the release package's OS version limits.
+
+**Plugin form requirements**:
+
+- Windows and Linux; macOS does not support the plugin form
 - [mpv](https://mpv.io/) — 0.39 or later
-- Qt 6.8 or later runtime libraries — bundled with the plugin on Windows, no separate install needed; on Linux the system Qt is used
-- The programs and models used by AI subtitle generation are not bundled; see [Installing optional AI features](#installing-optional-ai-features).
+- On Linux, the system Qt 6.8 or later runtime is required; enabling Rclone Crypt also requires the system libsodium and OpenSSL
+- On Linux, media metadata enrichment depends on the system `libmediainfo`; without it that feature is unavailable and nothing else is affected
 
-The video area is embedded through mpv's `wid`, which only exists on the X11 side; pure-Wayland sessions without XWayland are therefore not supported.
+### Standalone form
 
-### Install the plugin
+Download the latest prebuilt package: <https://github.com/wzv5/oxbow-player/releases/latest>. Standalone packages by platform:
 
-Download the latest prebuilt package: <https://github.com/wzv5/oxbow-player/releases/latest>; or [build from source](#building-from-source).
+- **Windows**
+  - `oxbow-windows-x64-setup.exe`: installer. Configuration and optional dependencies go to `%LOCALAPPDATA%\oxbow-player`.
+  - `oxbow-windows-x64-portable.7z`: portable package. Extract and run; configuration and optional dependencies stay in `portable_config\` inside the extracted folder. To register file associations, run `oxbow-register.bat` in that folder.
+- **macOS**
+  - `oxbow-macos-arm64.zip` (Apple silicon) and `oxbow-macos-x64.zip` (Intel): double-click to extract and you get `Oxbow Player.app`; drag it into Applications. The package is not notarized (ad-hoc signed), so Gatekeeper blocks the first launch once — right-click and choose Open, or click "Open Anyway". Configuration and optional dependencies go to `~/.config/oxbow-player/`.
+- **Linux**
+  - `oxbow-linux-x64.AppImage`: a single file; `chmod +x` and double-click or run directly. Requires glibc ≥ 2.43 (Ubuntu 26.04 or later); on other distributions [build from source](#building-from-source). Configuration and optional dependencies go to `$XDG_CONFIG_HOME/oxbow-player/` (default `~/.config/oxbow-player/`).
 
-The plugin is a folder placed under mpv's script directory on Windows — `<mpv>/portable_config/scripts/oxbow/` for portable mpv, `%APPDATA%/mpv/scripts/oxbow/` for an installed one. A statically linked build (the release package) is a single file:
+The standalone form takes its `oxbow.ini`, `mpv.conf`, `input.conf` and `scripts/` from its own configuration directory, independent of the system mpv configuration.
+
+### Plugin form
+
+The plugin is a folder placed under mpv's scripts directory, supported on Windows and Linux.
+
+- **Windows**: download `oxbow-windows-x64-plugin.7z` and put the extracted `oxbow/` folder into mpv's scripts directory — `<mpv>/portable_config/scripts/oxbow/` for portable mpv, `%APPDATA%/mpv/scripts/oxbow/` for an installed one. The release package contains just the plugin file and the optional media library:
 
 ```text
 scripts/oxbow/
@@ -104,26 +130,16 @@ scripts/oxbow/
 └── MediaInfo.dll   # optional, enables media metadata enrichment
 ```
 
-A build linked against the shared Qt runtime (from source with `OXBOW_STATIC=OFF`) carries the loader shim and the Qt runtime alongside:
+- **Linux**: download `oxbow-linux-x64-plugin.tar.gz` (with the Rclone Crypt backend) or `oxbow-linux-x64-plugin-no-rclone-crypt.tar.gz` (without that backend, no libsodium / OpenSSL dependency), and put the extracted `oxbow/` folder into `~/.config/mpv/scripts/oxbow/` (or a `scripts/oxbow/` next to `mpv.conf`):
 
 ```text
-scripts/oxbow/
-├── main.dll          # loader shim (loader.dll renamed at deploy time)
-├── oxbowcore.dll     # the plugin itself
-├── Qt6*.dll, plugins/
-└── MediaInfo.dll     # optional
+~/.config/mpv/scripts/oxbow/
+└── main.so         # the whole plugin is this file
 ```
-
-```text
-~/.config/mpv/scripts/oxbow/             # Linux
-└── main.so         # the whole plugin — built from source, copied by hand
-```
-
-On Linux, media metadata enrichment depends on the system `libmediainfo`. Without it that feature is unavailable; nothing else is affected.
 
 ## Installing optional AI features
 
-AI subtitle generation uses FFmpeg, whisper.cpp, llama.cpp and models; these programs and models are not bundled and are installed as needed.
+AI subtitle generation uses FFmpeg, whisper.cpp, llama.cpp and models; these programs and models are not bundled with any form and are installed as needed.
 
 ### Automatic installation (Windows only)
 
@@ -133,10 +149,10 @@ Open the installer via **Help → Install Optional Dependencies…** and check t
 
 ### Manual installation
 
-`ffmpeg`, `whisper-cli` and `llama-server` can be found on PATH; if they are not on PATH, place them in the plugin directory using the layout below. Models always go under `model/`, and their file names must not be changed:
+`ffmpeg`, `whisper-cli` and `llama-server` can be found on PATH; if they are not on PATH, place them in the ini directory (the folder containing `oxbow.ini`: `scripts/oxbow/` for the plugin form, the respective configuration directory for the standalone form, and `portable_config/` for the Windows portable package) using the layout below. Models always go under `model/`, and their file names must not be changed:
 
 ```text
-scripts/oxbow/
+<ini directory>/
 ├── ffmpeg.exe
 ├── whisper.cpp/
 │   └── whisper-cli.exe        # plus the DLLs in the same folder
@@ -161,27 +177,31 @@ scripts/oxbow/
 - FFmpeg can also be set explicitly under Settings → External Tools.
 - Once everything is in place, open Play → Subtitle → Generate Subtitle from Audio…; the dialog self-checks and lists anything missing.
 
-On Linux, use the same layout and program names without the `.exe` suffix; model file names are unchanged.
+The table above uses Windows as the example; on Linux and macOS use the same directory layout and program names without the `.exe` suffix, with the programs coming from the system package manager or the corresponding official builds; model file names are unchanged.
 
 ## Uninstall
 
-**Oxbow Player is portable**: delete the `scripts/oxbow/` directory and it is gone. All settings and bookmarks live in the single `oxbow.ini` inside that folder and are removed along with it; nothing is written to the registry, nothing is touched system-wide, and mpv itself is unaffected.
+- **Standalone form**
+  - Windows installer: uninstall from Settings → Apps or the Start menu; during uninstall you can choose to delete the configuration directory `%LOCALAPPDATA%\oxbow-player` as well.
+  - Windows portable package: delete the extracted folder (configuration files are in `portable_config\` inside it). If file associations were registered, run `oxbow-unregister.bat` first.
+  - Linux AppImage: delete the AppImage file; configuration files live in `$XDG_CONFIG_HOME/oxbow-player/` (default `~/.config/oxbow-player/`) — remove them manually if desired.
+  - macOS: delete `Oxbow Player.app`; configuration files live in `~/.config/oxbow-player/` — remove them manually if desired.
+- **Plugin form**: delete the `scripts/oxbow/` directory. All settings and bookmarks live in `oxbow.ini` inside it and go with it; nothing is written to the registry, nothing is changed system-wide, and mpv itself is unaffected.
 
 ## Building from source
 
 ### Requirements
 
-- Any toolchain with C++23 support (the Windows target is fully verified, Linux (X11 / XWayland) is supported, other combinations are untested)
+- Any toolchain with C++23 support
 - CMake
 - Ninja
 - Qt 6.8 or later
-- No mpv dev package needed — `mpv/client.h` is bundled in the repo
 - Linux only: X11 development headers
 
 Optional dependencies:
 
-- libsodium (needed only by the Rclone Crypt backend): on Windows, unpack the official prebuilt package and pass its root directory as `-DLIBSODIUM_ROOT`
-- OpenSSL (Linux only, needed only by the Rclone Crypt backend)
+- libsodium (needed only by the Rclone Crypt backend): on Windows, unpack the official prebuilt package and pass its root directory as `-DLIBSODIUM_ROOT`; on Linux / macOS, install it from the system package manager
+- OpenSSL (Linux / macOS only, needed only by the Rclone Crypt backend)
 - libmediainfo (runtime only, not a build dependency): without it media metadata enrichment is unavailable
 
 libsodium and OpenSSL are not needed with `-DOXBOW_WITH_RCLONE_CRYPT=OFF`.
@@ -191,27 +211,32 @@ libsodium and OpenSSL are not needed with `-DOXBOW_WITH_RCLONE_CRYPT=OFF`.
 Windows:
 
 ```bash
-cmake -B build -G "Ninja Multi-Config" -DQt6_ROOT="D:/Qt/6.11.2/msvc2022_64" -DMPV_BIN_DIR="D:/path/to/mpv" -DLIBSODIUM_ROOT="D:/path/to/libsodium"
-cmake --build build --config Release
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DQt6_ROOT="D:/Qt/6.12.1/msvc2022_64" -DLIBSODIUM_ROOT="D:/path/to/libsodium"
+cmake --build build
 ```
 
 - `Qt6_ROOT` points at your Qt installation.
-- `LIBSODIUM_ROOT` (required on Windows while the Rclone Crypt backend is enabled) points at the root of the unpacked libsodium prebuilt package — it must contain `include/sodium.h` and `x64/<Debug|Release>/<v143>/<static|dynamic>/libsodium.lib`. Configuration stops with a fatal error listing whatever is missing rather than silently degrading into "Rclone Crypt unavailable". With `-DOXBOW_WITH_RCLONE_CRYPT=OFF` this variable is not read at all.
-- `MPV_BIN_DIR` (optional, Windows only) points at the directory containing `mpv.exe`. When set, every build automatically deploys the plugin into `portable_config/scripts/oxbow/` next to mpv — ready to run right after building.
-- Without `MPV_BIN_DIR`, the artifacts land in `build/Release/` and must be copied manually (see [Installation](#installation)).
+- `LIBSODIUM_ROOT` (required on Windows while the Rclone Crypt backend is enabled) points at the root of the unpacked libsodium prebuilt package — it must contain `include/sodium.h` and `x64/<Debug|Release>/<v143>/<static|dynamic>/libsodium.lib`. With `-DOXBOW_WITH_RCLONE_CRYPT=OFF` this variable is not read at all.
+- Build outputs:
+  - `oxbow.exe` (standalone host)
+  - `oxbow_console.com` (console version of the standalone host)
+  - `oxbowcore.dll` (core)
+  - `loader.dll` (loader for the plugin form)
+  - `oxbowiconlib.dll` (file-association icon library, Windows only)
+- Deployment for the plugin form depends on `OXBOW_STATIC`:
+  - `OFF` (default): rename `loader.dll` to `main.dll`, copy `oxbowcore.dll` as it is, and copy the Qt runtime into the plugin folder as well.
+  - `ON`: rename `oxbowcore.dll` to `main.dll` — that single file is all you need, no `loader.dll`.
 
-Linux (single-config generator; set the build type explicitly, the default is empty):
+Linux / macOS:
 
 ```bash
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
 
-No `Qt6_ROOT` or `LIBSODIUM_ROOT` is needed — `find_package` picks up the system Qt, and system libsodium (via pkg-config) and OpenSSL cover the crypto side.
+On Linux the build outputs are `oxbow` (standalone host) and `oxbowcore.so` (core). For the plugin form, rename `oxbowcore.so` to `main.so`.
 
-The plugin artifact is `build/oxbowcore.so`; rename it on install: `cp build/oxbowcore.so ~/.config/mpv/scripts/oxbow/main.so` (see [Installation](#installation)).
-
-The version number is defined solely in `project(oxbow-player VERSION …)` at the top of `CMakeLists.txt` — bump it by hand and re-configure before each release, so the version baked into the plugin (About dialog / startup diagnostic) matches the release. The commit hash and build time are recomputed on every build automatically.
+On macOS the build output is `build/oxbow.app`; the self-contained package is assembled into `Oxbow Player.app` by `scripts/macos_bundle.py`.
 
 ### Build options
 

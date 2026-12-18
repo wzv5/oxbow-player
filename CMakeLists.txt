@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(oxbow-player VERSION 0.1.7 LANGUAGES CXX)
+project(oxbow-player VERSION 0.1.8 LANGUAGES CXX)
 
 # 用于打包脚本（N210）
 file(WRITE "${CMAKE_BINARY_DIR}/oxbow-version.txt" "${PROJECT_VERSION}\n")

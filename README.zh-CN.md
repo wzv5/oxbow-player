@@ -6,29 +6,35 @@
 
 ## 目录
 
-- [简介](#简介)
-- [功能特性](#功能特性)
-- [界面截图](#界面截图)
-- [mpv 兼容性](#mpv-兼容性)
-- [安装](#安装)
-  - [前置条件](#前置条件)
-  - [安装插件](#安装插件)
-- [安装可选的 AI 功能](#安装可选的-ai-功能)
-  - [自动安装（仅 Windows）](#自动安装仅-windows)
-  - [手动安装](#手动安装)
-- [卸载](#卸载)
-- [从源码构建](#从源码构建)
-  - [环境要求](#环境要求)
-  - [配置与构建](#配置与构建)
-  - [构建选项](#构建选项)
-- [脚本接口](#脚本接口)
-- [名字的由来](#名字的由来)
-- [致谢](#致谢)
-- [开源协议](#开源协议)
+- [Oxbow Player](#oxbow-player)
+  - [目录](#目录)
+  - [简介](#简介)
+  - [功能特性](#功能特性)
+  - [界面截图](#界面截图)
+  - [mpv 兼容性](#mpv-兼容性)
+  - [安装](#安装)
+    - [前置条件](#前置条件)
+    - [独立形态](#独立形态)
+    - [插件形态](#插件形态)
+  - [安装可选的 AI 功能](#安装可选的-ai-功能)
+    - [自动安装（仅 Windows）](#自动安装仅-windows)
+    - [手动安装](#手动安装)
+  - [卸载](#卸载)
+  - [从源码构建](#从源码构建)
+    - [环境要求](#环境要求)
+    - [配置与构建](#配置与构建)
+    - [构建选项](#构建选项)
+  - [脚本接口](#脚本接口)
+  - [名字的由来](#名字的由来)
+  - [致谢](#致谢)
+  - [开源协议](#开源协议)
 
 ## 简介
 
-Oxbow Player 是 Windows / Linux 上的桌面视频播放器，播放内核为 [mpv](https://mpv.io/)，界面以 Qt 构建。它以 mpv C 插件的形式运行，把插件目录放进 mpv 的 scripts 目录，之后每次启动 mpv 即为带界面的播放器；插件接口稳定，因此不随 mpv 版本重发，可以随意搭配最新版 mpv 使用。
+Oxbow Player 是 Windows / Linux / macOS 上的桌面视频播放器，播放内核为 [mpv](https://mpv.io/)，界面以 Qt 构建。提供两种运行形态：
+
+- **独立形态**：自带 mpv 内核、Qt 与 MediaInfo，下载解压或安装即用，支持 Windows、Linux 与 macOS。
+- **插件形态**：以 mpv C 插件的形式运行，把插件目录放进 mpv 的 scripts 目录，之后每次启动 mpv 即为带界面的播放器；插件接口稳定，因此不随 mpv 版本重发，可以随意搭配最新版 mpv 使用。支持 Windows 与 Linux。
 
 Oxbow Player 专注于改善日常使用体验，界面**精简、高效、不打扰**，不做覆盖遮挡式——播放时任何遮挡都是干扰。
 
@@ -70,7 +76,7 @@ Oxbow Player 专注于改善日常使用体验，界面**精简、高效、不�
 
 ## mpv 兼容性
 
-Oxbow Player 以插件形式运行在 mpv 中，需要与其他插件共存，同时保留 mpv 自身的操作习惯。为此遵循以下约定：
+以下约定适用于插件形态：Oxbow Player 以插件形式运行在 mpv 中，需要与其他插件共存，同时保留 mpv 自身的操作习惯。独立形态自带 mpv 内核，只读取自己的配置目录（`mpv.conf`、`input.conf` 与 `scripts/` 均不与系统 mpv 共用），也没有安全模式。
 
 - **主动避让，不争渲染窗口**：加载时先读取 mpv 的 `wid` 属性。若该属性已有值——用户通过 `--wid` 指定了宿主，或其他插件先行接管——插件在任何初始化之前退出，避免两套输出互相覆盖。
 - **键盘透传**：插件认领的快捷键由自身处理；未认领的按键交还给 mpv，因此 `input.conf` 中的自定义绑定与 mpv 默认键位照常生效。
@@ -84,46 +90,56 @@ Oxbow Player 以插件形式运行在 mpv 中，需要与其他插件共存，�
 
 ### 前置条件
 
-- Windows 10（1809+）及以上，64 位——该下限来自 Qt 6
-- Linux：X11 会话，或带 XWayland 的 Wayland 会话
+**系统要求**：
+
+- Windows 10（1809+）及以上
+- macOS、Linux 无具体要求，仅在 Ubuntu 26.04、Arch Linux、macOS 26 上实测
+
+也可[从源码构建](#从源码构建)，不受发布包的系统版本限制。
+
+**插件形态要求**：
+
+- Windows 与 Linux；macOS 不支持插件形态
 - [mpv](https://mpv.io/) 0.39 及以上
-- Qt 6.8 及以上运行库——Windows 随插件分发，无需单独安装；Linux 依赖系统 Qt
-- AI 字幕生成所需的程序与模型不随插件分发，安装方法见[安装可选的 AI 功能](#安装可选的-ai-功能)。
+- Linux 依赖系统 Qt 6.8 及以上运行库，启用 Rclone Crypt 时另需系统 libsodium 与 OpenSSL
+- Linux 媒体元数据补全依赖系统 `libmediainfo`；缺失时该功能不可用，其余功能不受影响
 
-视频区通过 mpv 的 `wid` 嵌入，该属性只在 X11 一侧存在，因此无 XWayland 的纯 Wayland 会话不受支持。
+### 独立形态
 
-### 安装插件
+下载最新预编译包：<https://github.com/wzv5/oxbow-player/releases/latest>。各平台的独立包：
 
-下载最新预编译包：<https://github.com/wzv5/oxbow-player/releases/latest>；或从[源码构建](#从源码构建)。
+- **Windows**
+  - `oxbow-windows-x64-setup.exe`：安装器。配置与可选依赖落 `%LOCALAPPDATA%\oxbow-player`。
+  - `oxbow-windows-x64-portable.7z`：便携包。解压即用，配置与可选依赖落包内 `portable_config\`；需要文件关联时运行目录内的 `oxbow-register.bat`。
+- **macOS**
+  - `oxbow-macos-arm64.zip`（Apple 芯片）与 `oxbow-macos-x64.zip`（Intel）：双击解压得到 `Oxbow Player.app`，拖入「应用程序」即可。包未公证（ad-hoc 签名），首次启动会被 Gatekeeper 拦截一次，右键「打开」或点「仍要打开」。配置与可选依赖落 `~/.config/oxbow-player/`。
+- **Linux**
+  - `oxbow-linux-x64.AppImage`：单文件，`chmod +x` 后双击或直接运行。需要 glibc ≥ 2.43（Ubuntu 26.04 及以后）；其他发行版可从[源码构建](#从源码构建)。配置与可选依赖落 `$XDG_CONFIG_HOME/oxbow-player/`（缺省 `~/.config/oxbow-player/`）。
 
-插件是 mpv 脚本目录下的一个文件夹：便携版 mpv 为 `<mpv>/portable_config/scripts/oxbow/`，安装版为 `%APPDATA%/mpv/scripts/oxbow/`。静态链接版（发布包）只有一个文件：
+独立形态的 `oxbow.ini`、`mpv.conf`、`input.conf` 与 `scripts/` 都取自自己的配置目录，与系统 mpv 的配置互不影响。
+
+### 插件形态
+
+插件是 mpv 脚本目录下的一个文件夹，支持 Windows 与 Linux。
+
+- **Windows**：下载 `oxbow-windows-x64-plugin.7z`，把解压出的 `oxbow/` 放进 mpv 的脚本目录——便携版 mpv 为 `<mpv>/portable_config/scripts/oxbow/`，安装版为 `%APPDATA%/mpv/scripts/oxbow/`。发布包只有一个插件文件与可选的媒体信息库：
 
 ```text
 scripts/oxbow/
-├── main.dll        # 插件本体——一个文件就够
+├── main.dll        # 插件本体，一个文件就够
 └── MediaInfo.dll   # 可选，启用媒体元数据补全
 ```
 
-动态链接版（自建，`OXBOW_STATIC=OFF`）另带加载壳与 Qt 运行库：
+- **Linux**：下载 `oxbow-linux-x64-plugin.tar.gz`（带 Rclone Crypt 后端）或 `oxbow-linux-x64-plugin-no-rclone-crypt.tar.gz`（不含该后端，无 libsodium / OpenSSL 依赖），把解压出的 `oxbow/` 放进 `~/.config/mpv/scripts/oxbow/`（或与 `mpv.conf` 同级的 `scripts/oxbow/`）：
 
 ```text
-scripts/oxbow/
-├── main.dll          # 加载壳（由 loader.dll 部署时改名）
-├── oxbowcore.dll     # 插件本体
-├── Qt6*.dll, plugins/
-└── MediaInfo.dll     # 可选
+~/.config/mpv/scripts/oxbow/
+└── main.so         # 整个插件即此文件
 ```
-
-```text
-~/.config/mpv/scripts/oxbow/             # Linux
-└── main.so         # 整个插件即此文件——从源码构建后手动拷入
-```
-
-Linux 上媒体元数据补全依赖系统 `libmediainfo`；缺失时该功能不可用，其余功能不受影响。
 
 ## 安装可选的 AI 功能
 
-AI 字幕生成会用到 FFmpeg、whisper.cpp、llama.cpp 与模型，这些程序和模型不随插件分发，按需安装。
+AI 字幕生成会用到 FFmpeg、whisper.cpp、llama.cpp 与模型，这些程序和模型不随任何形态分发，按需安装。
 
 ### 自动安装（仅 Windows）
 
@@ -133,10 +149,10 @@ AI 字幕生成会用到 FFmpeg、whisper.cpp、llama.cpp 与模型，这些程�
 
 ### 手动安装
 
-ffmpeg、whisper-cli、llama-server 支持从 PATH 调用；不放在 PATH 时，按下面的布局放进插件目录，模型始终放在 `model/` 下，文件名不要改：
+ffmpeg、whisper-cli、llama-server 支持从 PATH 调用；不放在 PATH 时，按下面的布局放进 ini 目录（即 `oxbow.ini` 所在目录：插件形态为 `scripts/oxbow/`，独立形态为各自的配置目录，Windows 便携包为 `portable_config/`），模型始终放在 `model/` 下，文件名不要改：
 
 ```text
-scripts/oxbow/
+<ini 目录>/
 ├── ffmpeg.exe
 ├── whisper.cpp/
 │   └── whisper-cli.exe        # 连同同目录的 DLL
@@ -161,27 +177,31 @@ scripts/oxbow/
 - FFmpeg 也可在 设置 → 外部工具 里显式指定。
 - 放好后，打开 播放 → 字幕 → 声音生成字幕…，对话框会自检并列出缺什么。
 
-Linux 上使用相同的布局和程序名，只是不带 `.exe` 后缀；模型文件名相同。
+上表以 Windows 为例；Linux / macOS 上使用相同的目录布局和程序名，只是不带 `.exe` 后缀，程序由系统包管理器或对应的官方构建提供；模型文件名相同。
 
 ## 卸载
 
-**Oxbow Player 为绿色部署**：删除 `scripts/oxbow/` 目录即完成卸载。全部设置与书签保存在目录内的 `oxbow.ini` 中，随目录一并删除；不写注册表，不改动系统目录，mpv 本身不受影响。
+- **独立形态**
+  - Windows 安装器：在「设置 → 应用」或开始菜单中卸载；卸载时可选择一并删除配置目录 `%LOCALAPPDATA%\oxbow-player`。
+  - Windows 便携包：删除解压目录即完成卸载（配置文件在包内 `portable_config\`）；若注册过文件关联，先运行 `oxbow-unregister.bat`。
+  - Linux AppImage：删除 AppImage 文件；配置文件位于 `$XDG_CONFIG_HOME/oxbow-player/`（缺省 `~/.config/oxbow-player/`），按需手动删除。
+  - macOS：删除 `Oxbow Player.app`；配置文件位于 `~/.config/oxbow-player/`，按需手动删除。
+- **插件形态**：删除 `scripts/oxbow/` 目录即完成卸载。全部设置与书签保存在目录内的 `oxbow.ini` 中，随目录一并删除；不写注册表，不改动系统目录，mpv 本身不受影响。
 
 ## 从源码构建
 
 ### 环境要求
 
-- 支持 C++23 的工具链（Windows 目标已完整验证，Linux（X11 / XWayland）受支持，其他组合未测试）
+- 支持 C++23 的工具链
 - CMake
 - Ninja
 - Qt 6.8 及以上
-- 无需 mpv 开发包——`mpv/client.h` 已内置于仓库
 - 仅 Linux：X11 开发头文件
 
 可选依赖：
 
-- libsodium（仅 Rclone Crypt 后端需要）：Windows 下解压官方预编译包，将其根目录经 `-DLIBSODIUM_ROOT` 传入
-- OpenSSL（仅 Linux，仅 Rclone Crypt 后端需要）
+- libsodium（仅 Rclone Crypt 后端需要）：Windows 下解压官方预编译包，将其根目录经 `-DLIBSODIUM_ROOT` 传入；Linux / macOS 由系统包管理器提供
+- OpenSSL（仅 Linux / macOS，仅 Rclone Crypt 后端需要）
 - libmediainfo（仅运行时需要，不参与构建）：缺失时媒体元数据补全不可用
 
 以 `-DOXBOW_WITH_RCLONE_CRYPT=OFF` 关闭 Rclone Crypt 后端时，libsodium 与 OpenSSL 均不需要。
@@ -191,27 +211,32 @@ Linux 上使用相同的布局和程序名，只是不带 `.exe` 后缀；模型
 Windows：
 
 ```bash
-cmake -B build -G "Ninja Multi-Config" -DQt6_ROOT="D:/Qt/6.11.2/msvc2022_64" -DMPV_BIN_DIR="D:/path/to/mpv" -DLIBSODIUM_ROOT="D:/path/to/libsodium"
-cmake --build build --config Release
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DQt6_ROOT="D:/Qt/6.12.1/msvc2022_64" -DLIBSODIUM_ROOT="D:/path/to/libsodium"
+cmake --build build
 ```
 
 - `Qt6_ROOT` 指向本机 Qt 安装目录。
-- `LIBSODIUM_ROOT`（Windows 且 Rclone Crypt 后端开启时必填）指向解压后的 libsodium 预编译包根目录，其下须有 `include/sodium.h` 与 `x64/<Debug|Release>/<v143>/<static|dynamic>/libsodium.lib`。缺项会在 configure 期带具体路径报错，不会静默退化为"crypt 不可用"。配 `-DOXBOW_WITH_RCLONE_CRYPT=OFF` 时该变量不被读取。
-- `MPV_BIN_DIR`（选填，仅 Windows）指向 mpv.exe 所在目录。设置后每次构建自动将插件部署到 mpv 旁的 `portable_config/scripts/oxbow/`，构建完成即可运行。
-- 未设置 `MPV_BIN_DIR` 时，产物落在 `build/Release/`，需手动拷贝（见[安装](#安装)）。
+- `LIBSODIUM_ROOT`（Windows 且 Rclone Crypt 后端开启时必填）指向解压后的 libsodium 预编译包根目录，其下须有 `include/sodium.h` 与 `x64/<Debug|Release>/<v143>/<static|dynamic>/libsodium.lib`。配 `-DOXBOW_WITH_RCLONE_CRYPT=OFF` 时该变量不被读取。
+- 构建产物为：
+  - `oxbow.exe`（独立宿主）
+  - `oxbow_console.com`（独立宿主的控制台版本）
+  - `oxbowcore.dll`（核心）
+  - `loader.dll`（插件形态的加载器）
+  - `oxbowiconlib.dll`（文件关联图标库，仅 Windows）
+- 插件形态按 `OXBOW_STATIC` 决定部署方式：
+  - `OFF`（默认）：把 `loader.dll` 改名为 `main.dll`，`oxbowcore.dll` 原样复制，同时把 Qt 运行库复制进插件目录。
+  - `ON`：把 `oxbowcore.dll` 改名为 `main.dll`，仅需这一个文件，不需要 `loader.dll`。
 
-Linux（单配置生成器；构建类型须显式指定，默认为空）：
+Linux / macOS：
 
 ```bash
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
 
-无需 `Qt6_ROOT` 与 `LIBSODIUM_ROOT`——`find_package` 会命中系统 Qt，加密侧由系统 libsodium（经 pkg-config）与 OpenSSL 覆盖。
+Linux 构建产物为 `oxbow`（独立宿主）与 `oxbowcore.so`（核心）。插件形态需把 `oxbowcore.so` 改名为 `main.so`。
 
-插件产物是 `build/oxbowcore.so`，安装时须改名：`cp build/oxbowcore.so ~/.config/mpv/scripts/oxbow/main.so`（见[安装](#安装)）。
-
-版本号只定义在 `CMakeLists.txt` 顶部的 `project(oxbow-player VERSION …)`。每次发布前手工递增并重新 configure，插件内嵌的版本（关于对话框 / 启动诊断行）才与发布一致。commit hash 与构建时刻每次构建自动重算，无需干预。
+macOS 构建产物为 `build/oxbow.app`；自包含包由 `scripts/macos_bundle.py` 组装成 `Oxbow Player.app`。
 
 ### 构建选项
 
