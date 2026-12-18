@@ -110,6 +110,13 @@ begin
             (LastError <> ERROR_PATH_NOT_FOUND);
 end;
 
+// 升级时跳过任务页：勾选状态由 UsePreviousTasks 沿用，且安装侧未勾选只跳过 --register，不反注册
+// 依赖 UsePreviousAppDir 保持 yes；判据与 UsePreviousTasks 的“同应用”检测同源
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := (PageID = wpSelectTasks) and (WizardForm.PrevAppDir <> '');
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
