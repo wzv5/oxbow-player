@@ -80,6 +80,8 @@
 #include <QLineEdit>
 #include <QList>
 #include <QListWidget>
+#include <QLocalServer>
+#include <QLocalSocket>
 #include <QLocale>
 #include <QMainWindow>
 #include <QMap>

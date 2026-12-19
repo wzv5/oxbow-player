@@ -77,6 +77,19 @@ class PlaylistWidget : public QTabWidget {
     // 向当前 tab 添加文件（触发 filesAdded 信号，携建好的实体表）
     void addFiles(const QStringList &files);
 
+    // 追加落默认 tab 队列根层，与当前显示 tab 无关；到达这里的在途批次目标必是
+    // 默认 tab（他 tab 由调用方上卫）。播放目标已是默认列表时这里同步 mpv 队列尾
+    // （活跃播放含暂停，不打断当前项、不起播；停止 / 空闲待下次重建），否则由
+    // 调用方整表重建。firstNewIndex 为本批首项实体下标，未追加为 -1
+    struct AppendResult {
+        PlaylistEntity::List entities;
+        int firstNewIndex = -1;
+    };
+    AppendResult appendToDefaultTab(const QStringList &files);
+
+    // 在途异步批次的目标 tab；非忙或目标视图已亡返回 -1
+    int busyJobTabIndex() const;
+
     // N11：主菜单"打开文件"专用——整体替换默认 tab 内容并作废其续播记忆；
     // 默认 tab 永不持久化，也不触发 filesAdded（播放由 MainWindow 统一入口显式驱动）。
     // N56 §2.7：回传它造好的实体表，调用方据此驱动统一播放入口（不再经字符串表绕行）
@@ -255,13 +268,14 @@ class PlaylistWidget : public QTabWidget {
     void clearRequested();
     // 四步式第一步（N4）：排序/清理播放中 tab 前，由 MainWindow 下发 stop
     void stopRequested();
-    // N19+A17：内容条目数已变（异步加载收尾/本地增删清/静态重建），MainWindow 刷新导航启停；
-    // 播放中 tab 的变更另有 mpv 事件兜底，此信号幂等重刷无害
+    // N19+A17：内容条目数已变（异步加载收尾/本地增删清/静态重建/外部追加），可幂等重发
     void contentsChanged();
     // N25：回刷差异收编（外部变更覆盖默认 tab 并转移同步目标）后发射。
     // 收编不引发 playlist-pos 推送（值不变不推），MainWindow 须主动刷新标题/OSD
     // 的正播名（pos 推送时刻按旧镜像取名已错）
     void playingListAdopted();
+    // 忙时起落的唯一通知（setBusy 单点发射），供挂起的外部打开请求续投
+    void busyChanged(bool busy);
     // N54：层级定位的两种结局（恒在 GUI 线程直连，不跨线程投递）。entityIndex 是目标层
     // 的**实体序**（即 mpv playlist-pos 语义，非行序，N45 §2.4.2）；成功回报蕴含一条
     // 不变式：目标列表的当前显示层 == req.levelIds（换入已完成），故调用方可直接取
@@ -633,6 +647,11 @@ class PlaylistWidget : public QTabWidget {
     // 显式赋盖。盖与不盖由每个入列落点各自决定（收编 clone() 携带原归属的落点不调
     // 本函数）；实体入列即盖章是归属不变式的入口
     void stampOwnership(PlaylistEntity &entity, const Playlist *owner);
+    // 两个默认表直写入口（setDefaultTabFiles / appendToDefaultTab）共用的建实体段：
+    // 入列即盖章归属默认列表；rowsVisible 为假只入实体仓不建行，回传建好的实体表
+    PlaylistEntity::List appendEntitiesToDefault(PlaylistListView *list,
+                                                 PlaylistListView::Level &lvl,
+                                                 const QStringList &files, bool rowsVisible);
 
     // N55 §2.6：来源失效清扫——删列表（removeTabAt）与换源（openListSettings）两
     // 触发点各接一处，与触发动作同点同步做完，只把告知弹窗延后。stopAlreadyDone：

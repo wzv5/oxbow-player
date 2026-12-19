@@ -1302,17 +1302,7 @@ PlaylistEntity::List PlaylistWidget::setDefaultTabFiles(const QStringList &files
     lvl.entities.clear();        // 同步点：重建＝先清实体仓再随建行 push_back
     lvl.mediaMetaLoaded = false; // N29：条目集合变化，两类已读元数据一并失效
     lvl.fileMetaLoaded = false;
-    PlaylistEntity::List created;
-    created.reserve(files.size());
-    for (const QString &file : files) {
-        auto entity = PlaylistEntity::fromPath(file, m_registry);
-        // N55 §2.2：入列即盖章——归属 = 默认列表（经 PlaylistRegistry::defaultList()
-        // 取得，与 providerOfView(viewAt(0)) 同一实例；默认列表跨会话恒定、不可删
-        // 不可换源，以它为归属的实体来源永不过期）
-        stampOwnership(*entity, m_lists->defaultList());
-        created.push_back(entity);
-        makeItem(list, std::move(entity));
-    }
+    PlaylistEntity::List created = appendEntitiesToDefault(list, lvl, files, true);
     // N58 §2.3 表第 3 行：清仓重建后重编号
     PlaylistListView::renumberEnumerationOrder(lvl);
     // N45：直写重建即根层显示（与收编同款，显式落显示层记录）
@@ -1324,6 +1314,83 @@ PlaylistEntity::List PlaylistWidget::setDefaultTabFiles(const QStringList &files
         p->setSortRule({SortKey::None, p->sortRule().ascending}); // N57 §2.9：值对象复位
     // N56 §2.7：回传造好的实体表，调用方据此驱动统一播放入口
     return created;
+}
+
+// 两个默认表直写入口共用的建实体段。入列即盖章归属默认列表（跨会话恒定、不可删
+// 不可换源，来源永不过期）；rowsVisible 为假只入实体仓不建行，行由换层重建。
+// 回传实体表供调用方驱动统一播放入口
+PlaylistEntity::List PlaylistWidget::appendEntitiesToDefault(PlaylistListView *list,
+                                                             PlaylistListView::Level &lvl,
+                                                             const QStringList &files,
+                                                             bool rowsVisible) {
+    PlaylistEntity::List created;
+    created.reserve(files.size());
+    for (const QString &file : files) {
+        auto entity = PlaylistEntity::fromPath(file, m_registry);
+        stampOwnership(*entity, m_lists->defaultList());
+        created.push_back(entity);
+        if (rowsVisible)
+            makeItem(list, std::move(entity));
+        else
+            lvl.entities.push_back(PlaylistListView::Level::EntityEntry{std::move(entity), 0});
+    }
+    return created;
+}
+
+PlaylistWidget::AppendResult PlaylistWidget::appendToDefaultTab(const QStringList &files) {
+    AppendResult out;
+    PlaylistListView *list = viewAt(0);
+    if (!list || files.isEmpty())
+        return out;
+    // 在途批次先作废再执行，否则枚举收尾会用回推的旧内容覆盖刚追加的行
+    if (m_busy) {
+        abandonJob();
+        if (m_pendingLoad.list == list)
+            m_pendingLoad = PendingLoad{};
+    }
+    Level &lvl = list->ensureLevel(list->queueRootIds());
+    lvl.loadError.clear();
+    const int firstNew = int(lvl.entities.size());
+    const bool rowsVisible = list->displayedIds() == list->queueRootIds();
+    appendEntitiesToDefault(list, lvl, files, rowsVisible);
+    // N58：追加完成后重编号
+    PlaylistListView::renumberEnumerationOrder(lvl);
+    if (rowsVisible) {
+        lvl.mediaMetaLoaded = false;
+        lvl.fileMetaLoaded = false;
+        // 存量排序规则会在切入时重排、吃掉追加顺序
+        if (auto *p = providerOfView(list))
+            p->setSortRule({SortKey::None, p->sortRule().ascending});
+    }
+    // 停止 / 空闲不推：残留队列无人消费有实害（N81）；目标非默认列表也不推，
+    // 由调用方整表重建起播
+    if (m_mpv && playingTabIndex() == 0 && hasPlayingItem()) {
+        PlaylistEntity::List fresh;
+        fresh.reserve(size_t(lvl.entities.size() - firstNew));
+        for (int i = firstNew; i < int(lvl.entities.size()); ++i)
+            fresh.push_back(lvl.entities.at(i).entity);
+        const QVector<PlayTarget> targets = playTargets(0, fresh);
+        if (!targets.isEmpty()) {
+            // N60 §2.4：播放中追加是喂 mpv 的多命令序列，以推送会话守卫覆盖
+            const PushSession session(this);
+            for (int i = 0; i < targets.size(); ++i) {
+                // N104：命令被拒就地标红（append-play 的被拒项同样没有 end-file）
+                if (m_mpv->loadFile(targets[i].url, QStringLiteral("append-play"),
+                                    targets[i].options) != 0)
+                    markPlayRejected(0, fresh.at(i).get());
+            }
+        }
+    }
+    out.firstNewIndex = firstNew;
+    out.entities = queueEntitiesOf(0);
+    emit contentsChanged();
+    return out;
+}
+
+int PlaylistWidget::busyJobTabIndex() const {
+    if (!m_busy)
+        return -1;
+    return m_job.target ? indexOf(m_job.target.data()) : -1;
 }
 
 void PlaylistWidget::repaintAllLists() {
@@ -3568,6 +3635,8 @@ void PlaylistWidget::setBusy(bool on) {
         // 免得定位刚改过的状态又被覆盖
         updateBottomBarState();
     }
+    // 放在末尾：上方延后消费可能再排队任务使 m_busy 复真，此处发出的是最终态
+    emit busyChanged(m_busy);
 }
 
 void PlaylistWidget::setListsEnabled(bool on) {

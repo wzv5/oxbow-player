@@ -26,6 +26,8 @@
 #ifdef Q_OS_MACOS
 #include "platform/MacAppEvents.h" // N139：应用级打开 / 终止请求
 #endif
+#include "singleinstance/InstanceChannel.h"
+#include "singleinstance/MultiOpenMode.h"
 #include "streams/StreamRelay.h"
 #include "ui/VideoSurface.h" // N188：attach 重试节拍与缩略图引擎共用
 #ifdef OXBOW_WITH_OPTIONAL_DEPENDENCY_INSTALLER
@@ -232,6 +234,78 @@ static QString safeModeShouldYield(mpv_handle *handle, const QString &iniFile) {
     return QString();
 }
 
+static MultiOpen::Mode multiOpenMode(const QString &configFile) {
+    QSettings s(configFile, QSettings::IniFormat);
+    return MultiOpen::parse(s.value(QLatin1String(MultiOpen::kIniKey)).toString());
+}
+
+// 插件形态的启动文件从宿主 playlist 取：mpv 在脚本加载前已把命令行文件入队，
+// 此刻读到的即首次启动实际播放的列表（含 --playlist= 展开项）
+static QStringList hostStartupFiles(mpv_handle *handle, const QStringList &launchFiles) {
+    if (App::shimVersion() != 0)
+        return launchFiles;
+    QStringList out;
+    mpv_node node;
+    if (mpv_get_property(handle, "playlist", MPV_FORMAT_NODE, &node) < 0)
+        return out;
+    if (node.format == MPV_FORMAT_NODE_ARRAY) {
+        for (int i = 0; i < node.u.list->num; ++i) {
+            const mpv_node &entry = node.u.list->values[i];
+            if (entry.format != MPV_FORMAT_NODE_MAP)
+                continue;
+            for (int k = 0; k < entry.u.list->num; ++k) {
+                if (qstrcmp(entry.u.list->keys[k], "filename") != 0 ||
+                    entry.u.list->values[k].format != MPV_FORMAT_STRING)
+                    continue;
+                const QString name = QString::fromUtf8(entry.u.list->values[k].u.string);
+                if (!name.isEmpty())
+                    out.append(name);
+                break;
+            }
+        }
+    }
+    mpv_free_node_contents(&node);
+    return out;
+}
+
+// 同步 quit：异步变体会把退出落到播放开始之后，短暂自建顶层窗
+static void forwardQuitHost(mpv_handle *handle) {
+    const char *args[] = {"quit", nullptr};
+    mpv_command(handle, args);
+}
+
+enum class StartupRole { Master, Standalone, Forwarded, Failed };
+
+// Acked / Failed 是终局，其余结局交空值继续判定
+static std::optional<StartupRole> forwardTerminalRole(InstanceChannel::ForwardResult result) {
+    switch (result) {
+    case InstanceChannel::ForwardResult::Acked:
+        return StartupRole::Forwarded;
+    case InstanceChannel::ForwardResult::Failed:
+        return StartupRole::Failed;
+    case InstanceChannel::ForwardResult::NoListener:
+    case InstanceChannel::ForwardResult::Unreachable:
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
+
+static StartupRole determineStartupRole(InstanceChannel *channel, const QStringList &files) {
+    if (const auto forwarded = forwardTerminalRole(InstanceChannel::forward(files)))
+        return *forwarded;
+    if (channel->startListening())
+        return StartupRole::Master;
+    const InstanceChannel::ForwardResult retried = InstanceChannel::forward(files);
+    if (const auto forwarded = forwardTerminalRole(retried))
+        return *forwarded;
+    if (retried == InstanceChannel::ForwardResult::NoListener) {
+        // 确认无监听者，清理陈旧端点后重听一次
+        InstanceChannel::removeStaleEndpoint();
+        return channel->startListening() ? StartupRole::Master : StartupRole::Standalone;
+    }
+    return StartupRole::Standalone;
+}
+
 // 日志层尚未装配，非法值随 unexpected 带回，装好日志再落
 std::expected<BackendChoice, QString> videoBackendFromIni(const QString &configFile) {
     QSettings settings(configFile, QSettings::IniFormat);
@@ -369,6 +443,8 @@ static int run(mpv_handle *handle, const QStringList &launchFiles) {
     static int argc = 1;
     static char *argv[] = {App::nameInternal, nullptr};
 
+    // 只销毁自己创建的 QApplication，进程里可能有先加载的其它 Qt 插件
+    const bool ownsQApp = !qApp;
     if (!qApp) {
         // 渲染路着色器为 GLSL 150 core；默认格式须先于任何 context（含 Qt 内部的分享
         // context）定下，只能在此设。不按后端分档：无 GL 时 Qt 不建 context，格式不生效
@@ -422,6 +498,41 @@ static int run(mpv_handle *handle, const QStringList &launchFiles) {
                                        : App::versionInfo());
 
     installTranslator(configFile);
+
+    // 判定须在 MediaInfo 预载、mpv 属性修改与主窗构建之前，转发路径不留配置足迹
+    const MultiOpen::Mode openMode = multiOpenMode(configFile);
+    // 通道恒建并先随 QApplication 兜底（早退不悬空）：非 IPC 档与回退实例保留通道，
+    // 切档时才试监听；主窗出生后经 attachInstanceChannel 转随主窗
+    InstanceChannel *channel = new InstanceChannel(openMode, qApp);
+    if (MultiOpen::participatesInIpc(openMode)) {
+        const QStringList forwardSet =
+            InstanceChannel::resolveForwardPaths(hostStartupFiles(handle, launchFiles));
+        const StartupRole role = determineStartupRole(channel, forwardSet);
+        if (role == StartupRole::Forwarded || role == StartupRole::Failed) {
+            const bool failed = role == StartupRole::Failed;
+            if (failed)
+                QMessageBox::warning(
+                    nullptr, QCoreApplication::translate("Oxbow", "Open Request Failed"),
+                    QCoreApplication::translate(
+                        "Oxbow", "An existing instance is running but did not acknowledge "
+                                 "the open request. The files were not opened."));
+            OXBOW_LOG_INFO() << (failed ? "existing instance did not acknowledge, exiting"
+                                        : "open request forwarded to existing instance, exiting");
+            delete channel;
+            if (ownsQApp)
+                delete qApp;
+            if (App::shimVersion() == 0) {
+                forwardQuitHost(handle);
+                return 0;
+            }
+            // 非 0 退出码由 shim 收口
+            return failed ? 1 : 0;
+        }
+        if (role == StartupRole::Standalone) {
+            // 通道不可得按未监听实例继续，不报错、不重试；切档时经 applyMode 再试
+            OXBOW_LOG_INFO() << "single instance channel unavailable, starting unmonitored";
+        }
+    }
 
     // N142：MediaInfo 库在入口预载——GUI 线程、先于任何元数据扫描，此后工作线程对 shim
     // 只剩只读
@@ -488,12 +599,14 @@ static int run(mpv_handle *handle, const QStringList &launchFiles) {
 
     auto *window = new MainWindow(controller, &appearance, requestedBackend, std::move(relay));
     controller->setParent(window);
+    window->attachInstanceChannel(channel);
 
 #ifdef Q_OS_MACOS
-    // N139：Finder 打开与 Cmd+Q 落在 QApplication 上，与窗口无关；打开请求在门控前只排队
-    auto *appEvents =
-        new MacAppEvents([window](const QStringList &files) { window->playFilesFromPaths(files); },
-                         [window] { window->close(); }, window);
+    // N139：Finder 打开与 Cmd+Q 落在 QApplication 上，与窗口无关。打开事件经通道
+    // 按当前模式分派，与转发请求同队同门控；macOS 无「打开新窗口」档，通道恒在
+    auto *appEvents = new MacAppEvents(
+        [channel](const QStringList &files) { channel->submitLocalRequest(files); },
+        [window] { window->close(); }, window);
 #endif
 
     // GUI 宿主：列表播完进 idle 而非退出
@@ -566,6 +679,8 @@ static int run(mpv_handle *handle, const QStringList &launchFiles) {
                                               "\"%1\".")
                                      .arg(QString::fromLatin1(backendName(requestedBackend))));
             announceReady();
+            // attach 失败（vo 置 null）也放行门控，否则已入队请求滞留
+            channel->releaseGate();
             return;
         }
 
@@ -589,6 +704,8 @@ static int run(mpv_handle *handle, const QStringList &launchFiles) {
 #ifdef Q_OS_MACOS
         appEvents->openGate(); // stream_cb 已注册，排队的打开请求此刻交付
 #endif
+        // 启动文件开流时机即门控放行时刻
+        channel->releaseGate();
     };
     QObject::connect(&startTimer, &QTimer::timeout, &startTimer, tryAttach);
     QObject::connect(&retryTimer, &QTimer::timeout, &retryTimer, tryAttach);

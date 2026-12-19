@@ -16,6 +16,7 @@
 #include "mpvbridge/MpvController.h"
 #include "platform/PlatformUtil.h"
 #include "playbackreport/ReporterSwitchCatalog.h" // N99：上报开关目录项同引账目行（键名与缺省单点）
+#include "singleinstance/MultiOpenMode.h"
 
 // ===================== 设置目录数据模型（R4 §4.1） =====================
 // 数据模型类型定义在全局作用域而非匿名命名空间：SettingsDialog.h 以全局前置
@@ -325,6 +326,23 @@ QList<SettingChoice> colorSchemeChoices() {
     };
 }
 
+// macOS 不列「打开新窗口」档：文件关联打开由系统交给运行中的实例，不能新起进程
+QList<SettingChoice> multipleOpenChoices() {
+    QList<SettingChoice> l;
+#ifndef Q_OS_MACOS
+    l.append({QT_TRANSLATE_NOOP("SettingsDialog", "Open a new window"),
+              MultiOpen::iniName(MultiOpen::Mode::NewWindow),
+              {}});
+#endif
+    l.append({QT_TRANSLATE_NOOP("SettingsDialog", "Replace the default list and play"),
+              MultiOpen::iniName(MultiOpen::Mode::ReplaceAndPlay),
+              {}});
+    l.append({QT_TRANSLATE_NOOP("SettingsDialog", "Add to the default list"),
+              MultiOpen::iniName(MultiOpen::Mode::AppendToDefault),
+              {}});
+    return l;
+}
+
 // 渲染器候选（N139：macOS 只有 render API 一条路），带 available 门禁
 QList<SettingChoice> videoBackendChoices() {
     return {
@@ -543,6 +561,11 @@ const QList<SettingCategory> &settingCatalog() {
                                   "SettingsDialog",
                                   "Controls the plugin's own OSD only; mpv's built-in OSD is "
                                   "unaffected")},
+                             {.label = QT_TRANSLATE_NOOP("SettingsDialog", "Multiple Open"),
+                              .widget = WidgetKind::Combo,
+                              .iniKey = QString::fromLatin1(MultiOpen::kIniKey),
+                              .choices = multipleOpenChoices,
+                              .fallback = App::multiOpenDefault()},
                              // N155：Tools 菜单是否前置 mpv menu-data 段；默认关
                              {.label = QT_TRANSLATE_NOOP("SettingsDialog",
                                                          "Show mpv menu-data in the Tools menu"),

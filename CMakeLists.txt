@@ -353,6 +353,11 @@ add_library(oxbowcore MODULE
     src/playbackreport/ReporterSwitchCatalog.cpp
     src/playbackreport/ReporterSwitchCatalog.h
 
+    src/singleinstance/InstanceChannel.cpp
+    src/singleinstance/InstanceChannel.h
+    src/singleinstance/MultiOpenMode.cpp
+    src/singleinstance/MultiOpenMode.h
+
     src/ui/AboutDialog.cpp
     src/ui/AboutDialog.h
     src/ui/AiSubtitleDialog.cpp

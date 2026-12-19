@@ -192,8 +192,8 @@ namespace Url {
 // N52 起还要剥掉传输包装（oxbow:// → 条目身份），与 "local" 字面意思正相反）。
 // 首行经 StreamTransit::unwrap 折叠还原（幂等，可重复施加）。
 // 本地路径相对→绝对（基于进程 CWD，纯字符串变换，不访问文件系统，文件不存在亦可），
-// 结果转原生分隔符；网络/流路径（含 :// 或非 file scheme）保持原样。cleanPath 由
-// absoluteFilePath 已含。
+// 再 cleanPath 折叠点段与重复分隔符，结果转原生分隔符；网络/流路径（含 :// 或非
+// file scheme）保持原样。
 // N56 起它不再是显示出口——显示归实体 displayUrl()，本函数只服务定形（造实体前的
 // 入口加工与 key 的首行折叠）。
 QString toIdentity(const QString &path);

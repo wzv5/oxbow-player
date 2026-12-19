@@ -4,6 +4,7 @@
 
 #include "VideoBackend.h"
 #include "core_shim_common.h"
+#include "singleinstance/MultiOpenMode.h"
 
 // 跨模块共享常量唯一出处（N156 起）：改名只动这里。仅单模块消费的数值落所在
 // .cpp 的文件内常量（不因"改名只动一处"的便利污染全局头）；主题派生色函数仍按
@@ -151,6 +152,7 @@ inline bool showMpvMenuDataDefault() { return false; }
 inline bool forwardMouseEventsDefault() { return false; }
 // N164：安全模式缺省关；无条件禁用档只由环境变量 OXBOW_SAFE_MODE 给出
 inline bool safeModeDefault() { return false; }
+inline QString multiOpenDefault() { return MultiOpen::iniName(MultiOpen::platformDefault()); }
 
 // ——N151 检查更新——
 // iniKey: updateCheckInterval（整数天）；设置目录 fallback 与 UpdateChecker 读侧同源。

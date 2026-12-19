@@ -20,6 +20,7 @@
 // BookmarkManager::Origin），嵌套类型必须有完整类型可见
 #include "BookmarkManager.h"
 #include "playlist/PlaylistWidget.h"
+#include "singleinstance/MultiOpenMode.h"
 
 class NavigatorPanel;
 class SubtitleBrowserDialog;
@@ -55,6 +56,7 @@ class ScriptVersionHost;         // N174：版本协议宿主
 class ScriptListChannel;         // N179：脚本列表通道（纯 C++，shared_ptr 持有）
 class ScriptListHost;            // N179：script-playlist 协议宿主
 class ScriptMenuHost;            // N172：脚本上下文菜单宿主
+class InstanceChannel;
 
 // N168：控制行按钮组容器。minimumSizeHint 恒为 0，使按钮显隐不顶高视频区 480 下限；
 // 须保留默认 Preferred 策略、不显式设最小宽，否则最小贡献非零
@@ -105,6 +107,7 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     // 会"什么都没播"却把前台 tab 切走。N139：外部打开请求（mac 的 Finder 双击 /
     // 「打开方式」）由入口层转来此处
     void playFilesFromPaths(const QStringList &files);
+    void attachInstanceChannel(InstanceChannel *channel);
 
   protected:
     // 整窗底色与 1px 边框；圆角生效走 DWM 描边，否则自绘直角描边
@@ -173,8 +176,10 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     void onLevelItemReady(const PlaylistWidget::LevelJump &req, int tabIndex, int entityIndex);
     void onLevelItemFailed(const PlaylistWidget::LevelJump &req, PlaylistWidget::JumpFailure why,
                            const QString &detail);
+    void onInstanceRequest(const QStringList &files, MultiOpen::Mode mode);
 
   private:
+    void restoreActivateWindow();
     // R3：音量上限推送回调（由 MpvController::volumeMaxChanged 驱动）
     void applyVolumeMax(int v);
     // N108：滑条量程重算单点（volume-max 推送与曲线开关切换共用）——勾选曲线时
@@ -689,6 +694,7 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     double m_duration = 0.0;
     double m_timePos = 0.0;
     bool m_seeking = false;
+    InstanceChannel *m_instanceChannel = nullptr;
     int m_playlistPos = -1; // mpv 当前播放项，-1 表示停止状态
     bool m_startupPlaybackCheckDone = false;
     int m_pendingSeekRow = -1;       // >=0：有挂起的会话恢复 seek，值为目标行；-1 无
@@ -714,6 +720,10 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     // N25：标题与 OSD #2 同源刷新（B11 镜像取名）。playlist-pos 值不变不再推送，
     // 回刷收编后一律经此刷新一次（正播名错位与总数变化都在内）
     void updateNowPlayingUi();
+    // 标题文本入口（N129）：空显示名不设标题
+    void setNowPlayingTitle(int pos, int total, const QString &name);
+    // 列表直写未改行号时按镜像重算标题，不刷 OSD
+    void refreshWindowTitle();
 
     // ---- N3：单击/双击分流与覆盖式全屏 ----
     QTimer *m_clickTimer = nullptr; // 单次定时器，间隔=双击间隔

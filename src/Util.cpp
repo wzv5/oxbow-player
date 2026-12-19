@@ -634,7 +634,7 @@ QString toIdentity(const QString &path) {
         const QUrl u(unwrapped);
         local = u.toLocalFile();
     }
-    return QDir::toNativeSeparators(QFileInfo(local).absoluteFilePath());
+    return QDir::toNativeSeparators(QDir::cleanPath(QFileInfo(local).absoluteFilePath()));
 }
 
 // N61 §2.1：判据与 PlaylistEntity::fromPath 那句断言互为镜像——断言放行的一侧

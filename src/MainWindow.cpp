@@ -34,6 +34,7 @@
 #include "playlist/ScriptListChannel.h" // N179：脚本列表通道装配与 provide
 #include "playlist/ScriptListHost.h"    // N179：script-playlist 协议宿主装配
 #include "providers/ProviderCatalog.h"  // N181：默认 tab 的静态提供者经静态工厂出生，只此一处调用
+#include "singleinstance/InstanceChannel.h"
 #include "streams/StreamRelay.h"
 #include "streams/StreamTransit.h" // N55 §2.7：书签存储串的转接形态分岔（判据与 §3.6 同一条）
 #include "thumb/ThumbSessionCoordinator.h" // N107：缩略图会话与停机收口
@@ -1846,10 +1847,12 @@ void MainWindow::connectController() {
     // 停止态步进以选中 tab 为基准，切换 tab 需刷新启停（A16）
     connect(m_playlist, &QTabWidget::currentChanged, this,
             [this](int) { updateNavigationActions(); });
-    // N19+A17：异步收尾/本地增删清后条目数已变（切 tab 时可能还是空表），补刷新启停；
-    // 播放中 tab 另有 mpv 事件兜底，此处幂等重刷
-    connect(m_playlist, &PlaylistWidget::contentsChanged, this,
-            [this]() { updateNavigationActions(); });
+    // 条目数已变：刷新导航启停；播放中行号未变时 mpv 不推送 playlist-pos，
+    // 标题总数在这里按镜像重算
+    connect(m_playlist, &PlaylistWidget::contentsChanged, this, [this]() {
+        updateNavigationActions();
+        refreshWindowTitle();
+    });
     // mpv 侧退出：补保存会话后再结束事件循环（A6）
     connect(m_controller, &MpvController::mpvShutdown, this, &MainWindow::onMpvShutdown);
     // N87：console 开关 → 键盘让位（控制器观察 user-data/mpv/console/open）
@@ -2002,6 +2005,10 @@ void MainWindow::onPluginIniKeysChanged(const QStringList &keys) {
                 pushVolume(m_volumeSlider->value());
             }
         }
+        // 切档只作用当前实例，不广播；已入队请求保持接收时的模式
+        if (keys.contains(QLatin1String(MultiOpen::kIniKey)))
+            m_instanceChannel->applyMode(
+                MultiOpen::parse(settings.value(QLatin1String(MultiOpen::kIniKey)).toString()));
         // N107：悬停缩略图开关运行期切换——关：会话机当场收掉在飞会话并停定时器；
         // 开：下一次悬停即生效，无须重启。开关不参与主播放路径的任何判断
         if (keys.contains(QStringLiteral("hoverThumbnail"))) {
@@ -2159,6 +2166,53 @@ void MainWindow::playFilesFromPaths(const QStringList &files) {
     m_playlist->markPlayingTab(0);
     m_playlist->requestTab(0); // Q2 裁决：抢占切换时激活态同步跳到默认 tab（N19 忙时排队）
     onPlayRequested(entities, 0, 0, -1.0);
+}
+
+// 通道所有权转归主窗（此前随 QApplication 兜底），此后 m_instanceChannel 恒有效
+void MainWindow::attachInstanceChannel(InstanceChannel *channel) {
+    channel->setParent(this);
+    m_instanceChannel = channel;
+    connect(channel, &InstanceChannel::requestReady, this, &MainWindow::onInstanceRequest);
+    // 其他 tab 批次在途时请求挂起，忙结后续投
+    connect(m_playlist, &PlaylistWidget::busyChanged, this, [this](bool busy) {
+        if (!busy)
+            m_instanceChannel->resumeDeferred();
+    });
+}
+
+// macOS 的 raise + activateWindow 由 Qt 落到 Cocoa 系统 activate 语义
+void MainWindow::restoreActivateWindow() {
+    if (isMinimized()) {
+        // 只摘最小化位：showNormal 会连最大化一起还原
+        setWindowState(windowState() & ~Qt::WindowMinimized);
+        show();
+    }
+    raise();
+    activateWindow();
+}
+
+// 他 tab 批次在途时挂起请求（忙结续投）；默认 tab 在途照常执行，由执行体作废
+void MainWindow::onInstanceRequest(const QStringList &files, MultiOpen::Mode mode) {
+    if (m_playlist->isBusy() && m_playlist->busyJobTabIndex() != 0) {
+        m_instanceChannel->deferRequest();
+        return;
+    }
+    if (!files.isEmpty()) {
+        if (mode == MultiOpen::Mode::ReplaceAndPlay) {
+            playFilesFromPaths(files);
+        } else if (mode == MultiOpen::Mode::AppendToDefault) {
+            const PlaylistWidget::AppendResult outcome = m_playlist->appendToDefaultTab(files);
+            if (m_playlist->playingTabIndex() != 0) {
+                // 目标不是默认列表：整表重建队列，从本批首项起播
+                m_playlist->markPlayingTab(0);
+                m_playlist->requestTab(0);
+                onPlayRequested(outcome.entities, 0, outcome.firstNewIndex, -1.0);
+            }
+        }
+    }
+    // 无文件即唤起请求：只恢复、激活主窗，不改播放与列表
+    restoreActivateWindow();
+    m_instanceChannel->finishRequest();
 }
 
 QImage MainWindow::grabScreenshotOrNotify() {
@@ -4349,6 +4403,25 @@ QString MainWindow::playingDisplayName() {
     return QString();
 }
 
+// N129：空显示名不设标题
+void MainWindow::setNowPlayingTitle(int pos, int total, const QString &name) {
+    if (name.isEmpty())
+        return;
+    setWindowTitle(total > 1 && pos < total
+                       ? QStringLiteral("[%1/%2] %3").arg(pos + 1).arg(total).arg(name)
+                       : name);
+}
+
+// 列表直写后 playlist-pos 值不变（同位置替换 / 追加）时 mpv 不推送；
+// 只按镜像重算标题，不刷 OSD
+void MainWindow::refreshWindowTitle() {
+    if (m_closing || m_playlistPos < 0)
+        return;
+    const int pt = m_playlist->playingTabIndex();
+    const int total = pt >= 0 ? int(m_playlist->queueEntitiesOf(pt).size()) : m_playlistPos + 1;
+    setNowPlayingTitle(m_playlistPos, total, playingDisplayName());
+}
+
 // N7 #2 + N8 Part1：标题与 OSD #2 同源刷新（B11 镜像取名）。
 // N25：收编（外部变更落默认 tab）后镜像重新与 mpv 序列一致，但 playlist-pos
 // 值不变不会再推送，pos 推送时刻按旧镜像取的错名会挂到下一次切条目——
@@ -4362,11 +4435,7 @@ void MainWindow::updateNowPlayingUi() {
     const int pt = m_playlist->playingTabIndex();
     const int total = pt >= 0 ? int(m_playlist->queueEntitiesOf(pt).size()) : m_playlistPos + 1;
     if (!name.isEmpty())
-        // N8 Part1：标题跟随正播项显示名；多项列表另带当前序号，与 OSD #2 同源
-        setWindowTitle(
-            total > 1 && m_playlistPos < total
-                ? QStringLiteral("[%1/%2] %3").arg(m_playlistPos + 1).arg(total).arg(name)
-                : name);
+        setNowPlayingTitle(m_playlistPos, total, name);
     else
         name = tr("Unknown File");
     m_osd->queue(OsdController::Priority::NowPlaying,
@@ -4640,6 +4709,9 @@ void MainWindow::onPlayRequested(const PlaylistEntity::List &entities, int tab, 
     // 同值写入不触发属性变化推送，故无多余 pauseChanged / OSD，图标需手动更新（同 locateInQueue）
     m_controller->setProperty(QStringLiteral("pause"), keepPaused);
     applyPlayIcon(keepPaused);
+    // 目标行号与缓存相同则 mpv 不推送 playlist-pos，标题与 OSD #2 在此补刷
+    if (m_playlistPos == index)
+        updateNowPlayingUi();
 }
 
 void MainWindow::onRemoveRequested(QList<int> rows) {
