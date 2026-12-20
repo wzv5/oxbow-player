@@ -74,6 +74,9 @@ namespace {
 // 预适配延后执行或交给 VIDEO_RECONFIG 校正
 constexpr int kPreloadResizeTimeoutMs = 100;
 
+// time-pos 粗粒度心跳最小发射间隔；原始观察流实测约 99 Hz，重量级读者按此降频
+constexpr qint64 kTimePosCoarseIntervalMs = 200;
+
 enum ObservedProperty {
     PropTimePos = 1,
     PropDuration, // duration（B18：双通道 observe 半程，留守）
@@ -382,6 +385,8 @@ class MpvController::EventThread : public QThread {
                 m_ctrl->handleStartFile(e);
                 break;
             case MPV_EVENT_FILE_LOADED:
+                // 粗粒度心跳预开闸：新文件首拍即放行（重载类命令同经此事件）
+                m_ctrl->resetTimePosCoarseGate();
                 m_ctrl->handleFileLoaded();
                 break;
             case MPV_EVENT_VIDEO_RECONFIG:
@@ -389,6 +394,12 @@ class MpvController::EventThread : public QThread {
                 // 滤镜变化、视频消失）。事件到达 ≠ 尺寸变了（F3① 同一变化会
                 // 触发多次、前几次仍读旧值），取值与去重收口在 publishVideoSize
                 m_ctrl->publishVideoSize();
+                break;
+            case MPV_EVENT_SEEK:
+                // 粗粒度心跳预开闸：暂停态 seek 只推一拍且无后续拍补写，纯时间戳门会
+                // 整段丢弃它；seek 事件按 FIFO 先于对应的 time-pos 推送到达，
+                // 内部 seek（帧步进、章节段切换）同样经此
+                m_ctrl->resetTimePosCoarseGate();
                 break;
             case MPV_EVENT_HOOK:
                 // N121：on_preloaded 的同步预适配入口（所有 hook 都由
@@ -440,6 +451,8 @@ class MpvController::EventThread : public QThread {
 MpvController::MpvController(mpv_handle *mpv, QObject *parent) : QObject(parent), m_mpv(mpv) {
     // N102：版本串在此注入一次，消费者（AboutDialog 等）只读 App::mpvVersion()
     App::setMpvVersion(propertyString(QStringLiteral("mpv-version")));
+
+    m_timePosCoarseClock.start();
 
     // 事件线程只创建不启动：启动时机由宿主在嵌入属性就绪后经
     // startEventThread() 控制（见该函数注释的启动门控说明）
@@ -1270,9 +1283,9 @@ void MpvController::handlePropertyChange(const mpv_event *event) {
     case PropTimePos:
         // 停止/卸载后属性不可用（MPV_FORMAT_NONE），归零时间显示
         if (prop->format == MPV_FORMAT_DOUBLE && prop->data)
-            emit timePosChanged(*static_cast<double *>(prop->data));
+            emitTimePosChanged(*static_cast<double *>(prop->data));
         else if (prop->format == MPV_FORMAT_NONE)
-            emit timePosChanged(0.0);
+            emitTimePosChanged(0.0);
         break;
     case PropDuration:
         // B18：双通道的 observe 半程——payload 配当前文件缓存为归属键（方案 i）。
@@ -1409,3 +1422,14 @@ void MpvController::handlePropertyChange(const mpv_event *event) {
         break;
     }
 }
+
+void MpvController::emitTimePosChanged(double seconds) {
+    emit timePosChanged(seconds);
+    const qint64 now = m_timePosCoarseClock.elapsed();
+    if (m_lastTimePosCoarseMs >= 0 && now - m_lastTimePosCoarseMs < kTimePosCoarseIntervalMs)
+        return;
+    m_lastTimePosCoarseMs = now;
+    emit timePosCoarseChanged(seconds);
+}
+
+void MpvController::resetTimePosCoarseGate() { m_lastTimePosCoarseMs = -1; }

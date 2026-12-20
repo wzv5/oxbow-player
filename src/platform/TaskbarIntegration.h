@@ -48,7 +48,7 @@ class TaskbarIntegration : public QObject, public QAbstractNativeEventFilter {
   private:
     void invalidateButton();
     void reapplyAll();
-    void applyProgress(bool force);
+    void applyProgress();
     void applyOverlay(bool force);
     void ensureButtons();
     void updateButtons();

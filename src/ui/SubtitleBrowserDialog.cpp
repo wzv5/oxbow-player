@@ -326,6 +326,8 @@ void SubtitleBrowserDialog::updateMaskTint() {
 void SubtitleBrowserDialog::showEvent(QShowEvent *event) {
     QDialog::showEvent(event);
     runFetch(false); // 打开面板那一刻按当前状态立即走一遍取数流程（缓存命中即复用）
+    // 隐藏期不计算、暂停期无心跳，且 runFetch 同请求短路不回填当前行，故在这里补算
+    computeCurrentRow(m_pendingTimePos);
 }
 
 void SubtitleBrowserDialog::setTracks(const QString &mediaPath,
@@ -345,7 +347,8 @@ void SubtitleBrowserDialog::setMediaIdle() {
 
 void SubtitleBrowserDialog::setTimePos(double seconds) {
     m_pendingTimePos = seconds;
-    if (!m_timePosCoalescer.isActive())
+    // 面板不可见时计算无人消费，不起折叠定时器；重开由 showEvent 补算
+    if (isVisible() && !m_timePosCoalescer.isActive())
         m_timePosCoalescer.start(); // 心跳停止时自然不再触发
 }
 

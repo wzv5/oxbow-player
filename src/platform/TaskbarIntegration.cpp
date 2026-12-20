@@ -17,8 +17,7 @@ enum ThumbButtonId : UINT {
     ThumbNext = 3,
 };
 
-constexpr int kBaseIconPx = 16;          // 100% DPI 下的系统小图标边长
-constexpr int kProgressThrottleMs = 200; // time-pos 约 99 Hz，进度按此节流
+constexpr int kBaseIconPx = 16; // 100% DPI 下的系统小图标边长
 
 HWND hostHwnd(QWidget *window) {
     return window ? reinterpret_cast<HWND>(window->winId()) : nullptr;
@@ -176,12 +175,10 @@ struct TaskbarIntegrationImpl {
     double duration = 0.0;
     QString durationPath;
 
-    // 下发去重与节流
+    // 下发去重
     int appliedProgress = -1; // TBPF_*；-1 表示尚未下发
     bool overlayShown = false;
     bool overlayPaused = false;
-    qint64 lastProgressMs = -1000000;
-    QElapsedTimer clock;
 
     // 工具条归属（按 HWND 记账：重建后新窗口必须重加）
     HWND buttonsHwnd = nullptr;
@@ -230,7 +227,6 @@ TaskbarIntegration::TaskbarIntegration(MpvController *controller, QWidget *hostW
     auto &d = *m_impl;
     d.controller = controller;
     d.host = hostWindow;
-    d.clock.start();
 
     // 任务栏按钮由系统异步建立；收到 TaskbarButtonCreated 之前调 ITaskbarList3 会被
     // 静默丢弃，故先注册消息、装过滤器，收到后再落首个快照
@@ -281,11 +277,12 @@ TaskbarIntegration::TaskbarIntegration(MpvController *controller, QWidget *hostW
             [this](const QString &path, double seconds) {
                 m_impl->durationPath = path;
                 m_impl->duration = seconds;
-                applyProgress(true);
+                applyProgress();
             });
-    connect(controller, &MpvController::timePosChanged, this, [this](double seconds) {
+    // 进度显示可容忍 200 ms 滞后，挂粗粒度心跳；seek / 文件事件由发射侧预开闸覆盖
+    connect(controller, &MpvController::timePosCoarseChanged, this, [this](double seconds) {
         m_impl->timePos = seconds;
-        applyProgress(false);
+        applyProgress();
     });
     connect(controller, &MpvController::fileLoaded, this, [this](const QString &path) {
         // 新文件从 0 起算；时长只在不属于该文件时清掉——时长推送早于 FILE_LOADED 时
@@ -293,7 +290,7 @@ TaskbarIntegration::TaskbarIntegration(MpvController *controller, QWidget *hostW
         m_impl->timePos = 0.0;
         if (m_impl->durationPath != path)
             m_impl->duration = 0.0;
-        applyProgress(true);
+        applyProgress();
     });
 }
 
@@ -318,12 +315,12 @@ TaskbarIntegration::~TaskbarIntegration() {
 }
 
 void TaskbarIntegration::reapplyAll() {
-    applyProgress(true);
+    applyProgress();
     applyOverlay(true);
     updateButtons();
 }
 
-void TaskbarIntegration::applyProgress(bool force) {
+void TaskbarIntegration::applyProgress() {
     auto &d = *m_impl;
     if (d.disabled || !d.taskbar || !d.taskbarReady)
         return;
@@ -333,8 +330,6 @@ void TaskbarIntegration::applyProgress(bool force) {
                        : state.progress == TaskbarProgress::Normal ? TBPF_NORMAL
                                                                    : TBPF_NOPROGRESS;
     const bool stateChanged = target != d.appliedProgress;
-    if (!stateChanged && !force && d.clock.elapsed() - d.lastProgressMs < kProgressThrottleMs)
-        return;
 
     HWND hwnd = hostHwnd(d.host);
     if (!hwnd)
@@ -347,7 +342,6 @@ void TaskbarIntegration::applyProgress(bool force) {
     if (state.progress == TaskbarProgress::None)
         return;
 
-    d.lastProgressMs = d.clock.elapsed();
     // 比例只在 deriveTaskbarState 一处夹到 [0,1]（含 timePos 的负值、越界与非有限值），
     // 这里只换算成毫秒；total 下限 1，防亚毫秒时长把值域压成 0
     const qint64 total = qMax<qint64>(1, qRound64(d.duration * 1000.0));

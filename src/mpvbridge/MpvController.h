@@ -111,11 +111,13 @@ class MpvController : public QObject, public MpvApiPort {
     // 是从真实 CWD 打开的。filename 才是"队列里那条"，与实体身份、与 playTargets 的下发
     // 形态同源（path 是 open 阶段 mangle 的展示值，还会改写分隔符）
     // 硬约束二：**本出口内不得整表现读 playlist，也不得以 playlist/<N>/current 为判据**
-    // ——本出口的一个读者挂在 time-pos 心跳上且无节流（实测约 99 Hz）：2000 项表整表
-    // NODE 读约 2.6ms/次（≈ 26% 单核常驻），两步 O(1) 读约 3µs/次；而 current 对非
-    // 当前项报的是 property unavailable 而非 false，拿来判"是不是当前条"必假。当前条
-    // 恒由 playlist-pos 指认（实测二者恒等）
-    // 不缓存、不加锁：现读已够便宜，缓存反而要处理事件线程与 GUI 线程的裸 QString 竞态
+    // ——心跳读者（续播记忆）挂粗粒度心跳 timePosCoarseChanged（200 ms 门判 + seek /
+    // 文件事件预开闸），每次落写前仍现读本出口，常态约 5 Hz：2000 项表整表 NODE 读约
+    // 2.6ms/次（≈ 1.3% 单核常驻），两步 O(1) 读约 3µs/次；而 current 对非当前项报的是
+    // property unavailable 而非 false，拿来判"是不是当前条"必假。当前条恒由 playlist-pos
+    // 指认（实测二者恒等）
+    // 不缓存、不加锁：降频落在信号侧，本出口仍现读现返——现读已够便宜，缓存反而要处理
+    // 事件线程与 GUI 线程的裸 QString 竞态
     QString currentPlayingPath() const override;
     // N42：滤镜链结构化读（af / vf object settings list）。MPV_FORMAT_NODE 读出
     // 链表逐项映射为条目（enabled 直取，text 由 label + name + params 序列化，
@@ -164,6 +166,9 @@ class MpvController : public QObject, public MpvApiPort {
 
   signals:
     void timePosChanged(double seconds);
+    // timePosChanged 的时间子集：取值同流（含 NONE 归零），距上次发射 ≥ 200 ms 才发射。
+    // 读者选型：要最新值挂 timePosChanged，可容忍 200 ms 滞后的重量级读者挂本信号
+    void timePosCoarseChanged(double seconds);
     // B18：首参为归属键——START_FILE 时缓存、FILE_LOADED/observe 推送当刻
     // 的当前文件路径（快照），接收方不得再向控制器现读
     void durationChanged(const QString &path, double seconds);
@@ -300,6 +305,10 @@ class MpvController : public QObject, public MpvApiPort {
     // N121：把预估值有界阻塞交接给 GUI 线程（上限见实现处 kPreloadResizeTimeoutMs）
     void requestPreloadResize();
 
+    // time-pos 推送统一派发：原信号恒发，粗粒度信号经 200 ms 门判
+    void emitTimePosChanged(double seconds);
+    void resetTimePosCoarseGate();
+
     // N147：配置目录与两条文件路径在构造期各求值一次，填入下方缓存成员，getter 只读返回
     QString resolveConfigDir() const;
     QString resolveInputConfPath() const;
@@ -322,5 +331,9 @@ class MpvController : public QObject, public MpvApiPort {
     // 另要求槽内 id 非零：0 不是真实条目 id，不参与配对，特性自然不显影。仅事件线程
     // 读写，无需加锁
     quint64 m_currentEntryId = 0;
+    // 上次粗粒度心跳发射时刻（ms）；-1 表示未发射或已预开闸，下一拍无条件放行；
+    // 仅事件线程读写，无需加锁
+    QElapsedTimer m_timePosCoarseClock;
+    qint64 m_lastTimePosCoarseMs = -1;
     EventThread *m_eventThread = nullptr; // 随进程存活，不经 delete（与宿主同生命周期）
 };

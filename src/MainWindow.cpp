@@ -1649,8 +1649,10 @@ void MainWindow::connectController() {
     connect(m_controller, &MpvController::timePosChanged, this, [this](double v) {
         m_timePos = v;
         updateTimeDisplay();
-        m_playlist->recordPlaybackProgress(v);
     });
+    // 续播记忆落写前全量身份校验，可容忍 200 ms 滞后，挂粗粒度心跳
+    connect(m_controller, &MpvController::timePosCoarseChanged, this,
+            [this](double v) { m_playlist->recordPlaybackProgress(v); });
     connect(m_controller, &MpvController::durationChanged, this, [this](const QString &, double v) {
         m_duration = v;
         updateTimeDisplay();
