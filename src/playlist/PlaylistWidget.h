@@ -163,16 +163,33 @@ class PlaylistWidget : public QTabWidget {
     int resumeEntityIndexOf(int tabIndex) const;
     // 当前 tab 选中行的实体序（非实体行返回 -1）——停止态起播的选中行回退用
     int currentSelectedEntityIndex() const;
-    // N45 §2.9：归位——把显示层切回队列根层并滚动到正播项（不动 mpv 队列）。
-    // 手动"定位到正在播放"与切曲归位（MainWindow 于 playlist-pos 实际换条目时
-    // 调用）共用，恒作用播放 tab；忙时延后（置 m_pendingReveal，busy 结束补执行
-    // ——在途期浏览路径不得被搬移，与 requestTab 同属忙时延后家族）
-    void revealPlayingItem();
-    // N57 §2.8：播放目标改持身份（m_playingUuid），本出口是**现场换算**——扫描个位数
-    // 条目。它恒可解析的前提正是 §2.5 给了默认列表一个恒定且不可摘除的身份：身份↔坐标
-    // 永不失配，故无需再有任何"索引漂移修正"。无命中 -1 理论上不可达，调用方按 >= 0 用
+    // N57：播放目标改持身份（m_playingUuid），本出口是现场换算——扫描个位数条目。
+    // 播放中目标由保留身份保证恒可解析；停止 / 空闲后目标已清零（clearPlayingTarget），
+    // 返回 -1，调用方按 >= 0 用
     int playingTabIndex() const;
     bool currentIsPlayingTab() const { return currentIndex() == playingTabIndex(); }
+    // N120：停止 / 空闲时清空播放目标与旧播放表行标记；mpv 仍活跃播放（含内部整表重推
+    // 的瞬态 stop）时不动作；保留会话键 m_lastPlayingTargetUuid
+    void clearPlayingTarget();
+
+    // ——N120：播放会话桥（镜像与喂入的唯一决口；主窗不得绕行直写）——
+    int playingPos() const;
+    bool playedThisSession() const;
+    // 唯一的播放项镜像写点：写 m_playingPos、置 played 标志并驱动身份生命周期、
+    // 续播记忆与正播归位
+    void applyPlayingPos(int pos, double timePos);
+    void recordPlaybackProgress(double timePos);
+    // 统一喂入决口：不做锚定——四步式经本入口到达时队列根不得重指，
+    // 锚定由发射侧与主窗既有调用点完成
+    bool startPlayback(const PlaylistEntity::List &entities, int tab, int index, double seekTo,
+                       bool keepPaused);
+    void appendToPlayingQueue(const PlaylistEntity::List &entities);
+    void removeFromPlayingQueue(QList<int> rows);
+    void clearPlayingQueue();
+    // 挂起 seek 的三个显式操作
+    void armPendingSeek(int row, double time);
+    void discardPendingSeek();
+    void runPendingSeekIfReady(double duration);
 
     // 当前 tab 中选中的行号，无选中项返回 -1
     int currentSelectedRow() const;
@@ -185,9 +202,6 @@ class PlaylistWidget : public QTabWidget {
     // 那张表；返回默认列表的保留身份即"本进程没在非默认列表播过（或之后又回默认播过）"
     QUuid lastPlayingTargetUuid() const { return m_lastPlayingTargetUuid; }
 
-    // 记录某 tab 的最后播放项与进度（仅非默认 tab 生效；纯内存，落盘发生在保存时）。
-    // N9：记忆条目的路径随写入点自动采集（路径+序号双存，恢复时序号校验优先）
-    void recordPlayback(int tabIndex, int pos, double seconds);
     // B9：清除某 tab 的续播进度记忆（保留最后播放项）；整表自然播完后调用
     void clearResumeProgress(int tabIndex);
     // N9：续播行统一解析——序号处路径与记忆一致则用之；否则按路径取首命中；无命中 -1
@@ -490,6 +504,14 @@ class PlaylistWidget : public QTabWidget {
     QListWidgetItem *makeItem(PlaylistListView *list, PlaylistEntity::Ptr entity);
     // 行与实体的角色绑定（建行与换绑共用）：显示名 / 图标 / tooltip / EntityRole
     static void setItemEntity(QListWidgetItem *item, const PlaylistEntity::Ptr &entity);
+    // 会话桥内部辅助
+    // 记录某 tab 的最后播放项与进度（仅非默认 tab 生效；纯内存，落盘发生在保存时）；
+    // 记忆条目的路径随写入点自动采集（路径+序号双存，恢复时序号校验优先）
+    void recordPlayback(int tabIndex, int pos, double seconds);
+    // N45：归位——显示层切回队列根层并滚动到正播项（不动 mpv 队列）。
+    // 手动"定位到正在播放"与切曲归位（applyPlayingPos 换条目时调用）共用；
+    // 忙时延后（m_pendingReveal，busy 结束补执行），在途期浏览路径不得被搬移
+    void revealPlayingItem();
     // 元数据回填后触发所有列表行重绘
     void repaintAllLists();
 
@@ -665,6 +687,9 @@ class PlaylistWidget : public QTabWidget {
     // 本扇关掉的收尾处再自排下一轮（不叠第二扇）
     void pumpDeferredNotices();
 
+    // N120：右键菜单按落点分派的两条支路（contextMenuEvent 只做守卫与分派）
+    void showTabBarContextMenu(QContextMenuEvent *event);
+    void showListContextMenu(QContextMenuEvent *event);
     // 右键菜单动作实现（第七节）
     void refreshCurrentTab();
     // N62 §2.2：改序——先动权威（m_lists->moveList，toTab - 1 换算持久域）再动镜像
@@ -715,21 +740,28 @@ class PlaylistWidget : public QTabWidget {
     // 随之消失的还有那条"返回引用的生命周期不得跨越可能插入新表项的操作"的约束
     // （QHash 重哈希搬移元素）。
     // 面板级共享状态留在本类、不入视图也不入注册表（§2.1）：时长仓（委托按指针
-    // 引用）、搜索态、菜单目标、任务槽、延后旗标、遮罩与工具条
+    // 引用）、搜索态、任务槽、延后旗标、遮罩与工具条
     // 全局时长仓（mpv 推送，键为规范化路径）：面板拥有、委托共享只读——页面是子对象，
     // 销毁晚于面板成员，故不给裸指向（见 PlaylistDelegate 构造注释）
     std::shared_ptr<DurationStore> m_duration = std::make_shared<DurationStore>();
-    QPointer<PlaylistListView> m_menuTargetList; // 右键命中的列表与行（空白处为空）
-    int m_menuTargetRow = -1;
 
-    // N57 §2.8：播放目标 = **列表身份**（不是 tab 序号）。初值取保留身份
-    // kDefaultListUuid——它恒可解析的前提正是 §2.5 给了默认列表一个恒定且不可摘除的
-    // 身份，于是"同步目标失效归位默认"是一次身份赋值而非索引修补，tab 随增删漂移
-    // 与本字段无关（旧 --m_playingTab 那类修正整段消失）
+    // N57：播放目标 = 列表身份（不是 tab 序号）。非 nil 身份恒可解析（默认列表恒定且
+    // 不可摘除）；停止 / 空闲后由 clearPlayingTarget 清零为 nil
     QUuid m_playingUuid = kDefaultListUuid;
-    // N59 §3.2：主动设定的播放目标历史记录，**只在 markPlayingTab 内写**（全仓唯一能把
-    // 播放目标定到非默认列表的入口）；四个被动归位点直写 m_playingUuid 绕开它，天然不擦
+    // N59：主动设定的播放目标历史记录，**只在 markPlayingTab 内写**（全仓唯一能把
+    // 播放目标定到非默认列表的入口）；被动归位点直写 m_playingUuid 绕开它，天然不擦
     QUuid m_lastPlayingTargetUuid = kDefaultListUuid;
+    // ——N120：播放会话镜像（主窗不得直接访问）——
+    // mpv 当前播放项，-1 表示停止；唯一写点是 applyPlayingPos
+    int m_playingPos = -1;
+    // 本进程是否发生过播放：未播放就关闭属于会话延续，不得清除上次保存的 lastListUuid；
+    // 唯一写点是 applyPlayingPos 的正播支
+    bool m_playedThisSession = false;
+    // 挂起 seek：会话恢复 / 章节书签跳转的进度兑现，待目标条目 duration 推送且行号
+    // 匹配时执行一次；写点仅 armPendingSeek / discardPendingSeek / startPlayback（清）、
+    // runPendingSeekIfReady（清后下发）
+    int m_pendingSeekRow = -1;       // >=0：有挂起，值为目标行；-1 无
+    double m_pendingSeekTime = -1.0; // 挂起目标进度（秒）
     // N62 §2.2：当前停留的表的身份——onTabChanged 的重激活判据。nil 初值保证首次切换
     // 走完整激活；"索引变了、页面没变"的事件（如改序移动当前表）在此判等收编为无操作
     QUuid m_currentListUuid;

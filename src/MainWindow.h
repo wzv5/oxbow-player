@@ -196,9 +196,9 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     // N36 遍历策略同路：读 ini 构建 TraversalPolicy 快照 provide 进同一注册表；
     // 取值侧在 DirProvider::enumerate 起始处 resolve
     void provideTraversalPolicy();
-    // N56 §2.7：正播实体——凡"以当前内容为对象"的书签 / 聚合器 / OSD / duration
-    // 读点统一经此取实体，不再读 mpv 属性。零参：playlist-pos 的真相源是本类的
-    // m_playlistPos 镜像，取实体的坐标对在此收口；无正播（停止态 / 镜像未就位）
+    // N56：正播实体——凡"以当前内容为对象"的书签 / 聚合器 / OSD / duration
+    // 读点统一经此取实体，不再读 mpv 属性。零参：playlist-pos 的真相源是播放会话桥
+    // 镜像（PlaylistWidget），取实体的坐标对在此收口；无正播（停止态 / 镜像未就位）
     // 返回空 Ptr。返回 Ptr 而非 optional<Ptr>：shared_ptr 本身就是可空句柄，
     // 再包一层 optional 只会引入语义上不存在区分的第二重空态
     PlaylistEntity::Ptr playingEntity() const;
@@ -695,16 +695,10 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     double m_timePos = 0.0;
     bool m_seeking = false;
     InstanceChannel *m_instanceChannel = nullptr;
-    int m_playlistPos = -1; // mpv 当前播放项，-1 表示停止状态
     bool m_startupPlaybackCheckDone = false;
-    int m_pendingSeekRow = -1;       // >=0：有挂起的会话恢复 seek，值为目标行；-1 无
-    double m_pendingSeekTime = -1.0; // 挂起 seek 的目标进度（秒），配合 m_pendingSeekRow 使用
     // 会话数据每次进程只落盘一次（A11）：二次保存在窗口隐藏后触发，
     // isVisible() 等活体状态会被读错（playlistExpanded 曾被覆写为 false）
     bool m_settingsSaved = false;
-    // 本次进程是否发生过播放（A13）：未播放就关闭属于会话延续，
-    // 不得清除上次保存的 lastListUuid（N57 §2.7）
-    bool m_playedThisSession = false;
     // ---- OSD 三形态控制器（N113）：本类定「说什么」，它定「怎么显示」----
     OsdController *m_osd = nullptr; // 构造期创建：视频区装配之后、ThumbWindow 之前
     // N153：缓冲状态 OSD——持续态自持状态机，与 m_osd 的一次性通道分立；装配序同上
@@ -727,7 +721,7 @@ class MainWindow : public QMainWindow, public WindowStateHost {
 
     // ---- N3：单击/双击分流与覆盖式全屏 ----
     QTimer *m_clickTimer = nullptr; // 单次定时器，间隔=双击间隔
-    // N113：单击超时的动作意图——press 只按缓存 m_playlistPos 记账（< 0 记 StoppedStart，
+    // N113：单击超时的动作意图——press 只按 playingPos() 记账（< 0 记 StoppedStart，
     // 否则 InTrackToggle），不碰 mpv；超时按实时态分流收口
     enum class ClickAction { None, InTrackToggle, StoppedStart };
     ClickAction m_clickAction = ClickAction::None;

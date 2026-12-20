@@ -69,6 +69,69 @@
 #include "ui/UpdateDialog.h"   // N151：检查更新对话框（按需创建）
 #include "ui/WindowTitleBar.h" // N156：主窗自绘标题栏
 
+// ============================================================================
+// N120：MainWindow 职责索引（不参与编译）
+// 符号清单按文件实际出现顺序维护，新增 / 改名符号时补入对应段。
+//
+// 【装配与生命周期】构造 / 析构 / 入口 / 控制器接线 / 服务注册。
+//   不得触碰：列表内容、菜单动态段。
+//   主要符号：MainWindow 构造 / 析构、videoWidget / videoSurface / attachVideoSurface、
+//   createLeftArea、connectController、provideHttpServices / provideTraversalPolicy、
+//   attachInstanceChannel、onMpvShutdown、PopupCloseWatch / CursorAutoHider /
+//   EdgeGestureWatch（文件内类）。
+//
+// 【播放控制与导航反应】用户意图、属性下发、动作启停、OSD / 图标反应。
+//   不得写：列表模型与会话镜像（镜像归 PlaylistWidget）。
+//   主要符号：openFiles / openUrls / playFilesFromPaths、onInstanceRequest、
+//   locateInQueue、togglePause / stop / enterStoppedState、playlistPrev / playlistNext /
+//   stepStopped、seekReleased / seekRelative、onPlayRequested / onFilesAdded /
+//   onRemoveRequested / onClearRequested、updateNavigationActions、updateNowPlayingUi、
+//   applyPlayIcon、playingEntity / livePlayingEntity / playingListUuid。
+//
+// 【窗口形态】全屏 / 小窗 / 几何 / nativeEvent / 覆盖浮窗。
+//   不得触碰：播放会话、列表模型。
+//   主要符号：toggleFullscreen / toggleMini / requestAlternatePlacement、
+//   enterFullscreenBody / leaveFullscreenBody / enterMiniBody / leaveMiniBody、
+//   syncVideoGeometry / adaptWindowSizeToVideo / resizeVideoAreaTo / applyWindowScale、
+//   refitMiniToVideo / refitMiniToAspect / clampMiniIntoWorkArea、nativeEvent、
+//   ensureFullscreenOverlays / setOverlayShown / evaluateOverlayVisibility。
+//
+// 【菜单与命令】MenuSpec 渲染、动态段、动作连接。
+//   不得写：列表内容与会话状态。
+//   主要符号：connectActions、createMenuBar、renderMenuGroup / renderMenuItems、
+//   buildToolSection / rebuildToolActions / runToolCommand、buildTrackSection、
+//   buildFilterSection、buildAspectSection、buildChapterSection、showVideoContextMenu。
+//
+// 【书签 / 章节 / 标记】聚合器、编辑器、章节菜单与滑条。
+//   不得触碰：窗口形态、列表模型。
+//   主要符号：MarkAggregator（文件内类）使用点、ensureBookmarkEditor、onAddBookmark、
+//   jumpToChapter / jumpToBookmark、onLevelItemReady / onLevelItemFailed、
+//   fallbackPlayInDefaultTab、updateChapterSlider、
+//   updateChapterMenuState / updateChapterMenuChecked。
+//
+// 【键盘 / 输入法 / 让位】eventFilter / 按键 / IME / console。
+//   不得写：列表模型与会话镜像。
+//   主要符号：eventFilter / event、keyPressEvent、inputMethodEvent /
+//   inputMethodQuery、onConsoleOpenChanged、yieldOwnsKeyboard、
+//   forwardKeyToMpv / forwardTextToMpv、attachYieldFilter / detachYieldFilter。
+//
+// 【外观 / 音量 / 截图 / OSD】主题、音量、截图、OSD。
+//   不得触碰：会话镜像、列表内容。
+//   主要符号：applyAppearanceFromIni、retintIcons、changeVolume / applyVolume /
+//   applyMuteState / updateVolumeSliderRange / pushVolume、copyScreenshotToClipboard /
+//   saveScreenshotToFile、grabScreenshotOrNotify。
+//
+// 【持久化与启动几何】saveSettings / restoreSettings / 启动几何。
+//   恢复期不得新增起播或列表变更。
+//   主要符号：saveSettings、restoreSettings、applyShortcutOverrides、
+//   applyPlaylistGeometry、applyStartupGeometry、centerOnScreen、minimalMoveTopLeft。
+//
+// 【工具与静态辅助】时间 / 格式 / 轨道取表等无状态函数。
+//   不得触碰任何成员状态。
+//   主要符号：formatTimePair、formatTrackText、trackBitrate、tracksOfType、
+//   trackFileFilter、trackExtensions、currentLoopMode、bindButton。
+// ============================================================================
+
 namespace {
 
 // N162：视频几何合并落位事件（registerEventType 只动原子计数，静态期可用）
@@ -1586,13 +1649,7 @@ void MainWindow::connectController() {
     connect(m_controller, &MpvController::timePosChanged, this, [this](double v) {
         m_timePos = v;
         updateTimeDisplay();
-        // per-tab 记忆：持续刷新播放中 tab 的进度（纯内存，落盘发生在保存时）。
-        // v>0 守卫：STOP 的 time-pos 失效事件（归零 0.0）先于 playlist-pos 失效
-        // 到达时不得把记忆覆写为 0，否则停止动作本身会销毁续播进度。
-        // 默认 tab 也记录（pt>=0），但仅进程内有效——持久化侧天然跳过索引 0
-        const int pt = m_playlist->playingTabIndex();
-        if (pt >= 0 && m_playlistPos >= 0 && v > 0.0)
-            m_playlist->recordPlayback(pt, m_playlistPos, v);
+        m_playlist->recordPlaybackProgress(v);
     });
     connect(m_controller, &MpvController::durationChanged, this, [this](const QString &, double v) {
         m_duration = v;
@@ -1602,21 +1659,13 @@ void MainWindow::connectController() {
             QSignalBlocker blocker(m_progressSlider);
             m_progressSlider->setValue(0);
         }
-        // 会话恢复的挂起 seek：仅当就绪的 duration 属于目标条目时执行一次，
-        // 避免被其他条目（如加载过程中的瞬态条目）的 duration 事件误导
-        if (m_pendingSeekRow >= 0 && v > 0.0 && m_playlistPos == m_pendingSeekRow) {
-            const double target = m_pendingSeekTime;
-            m_pendingSeekRow = -1;
-            m_pendingSeekTime = -1.0;
-            m_controller->command(
-                {QStringLiteral("seek"), QString::number(target), QStringLiteral("absolute")});
-        }
+        m_playlist->runPendingSeekIfReady(v);
     });
     connect(m_controller, &MpvController::pauseChanged, this, [this](bool paused) {
         applyPlayIcon(paused);
         // N7 #1：播放↔暂停 OSD（仅播放态互切，起停由 #2/#3 去重覆盖）。单击引发的
         // 回声同样入队，OSD 与属性回声同刻出现（N113）
-        if (m_playlistPos >= 0)
+        if (m_playlist->playingPos() >= 0)
             m_osd->queue(OsdController::Priority::PlayPause, paused ? tr("Pause") : tr("Play"));
     });
     connect(m_controller, &MpvController::pausedForCacheChanged, m_cacheOsd,
@@ -1650,8 +1699,8 @@ void MainWindow::connectController() {
     // pos 推送时刻按旧镜像取的错名会挂到下一次切条目——收编即刷新一次标题与 OSD
     connect(m_playlist, &PlaylistWidget::playingListAdopted, this, &MainWindow::updateNowPlayingUi);
     connect(m_controller, &MpvController::playlistPosChanged, this, [this](int pos) {
-        const bool switchedItem = pos != m_playlistPos; // B9：实际换条目（值不变 mpv 不推送）
-        m_playlistPos = pos;
+        // 镜像、身份、续播与归位统一由 applyPlayingPos 写；本窗只做 UI 反应
+        m_playlist->applyPlayingPos(pos, m_timePos);
         updateNavigationActions(); // 播放/停止态切换与位置变化（A16）
         // 轨道子菜单启用态派生自正播实体（N96），而实体正是随本信号落定的：控件状态必须
         // 随其派生输入一起刷新。只靠 endFile 那次调用会停在"实体尚未更新"的瞬间，
@@ -1664,17 +1713,6 @@ void MainWindow::connectController() {
             m_progressSlider->setValue(0);
         }
         if (pos >= 0) {
-            m_playedThisSession = true; // A13：标记本进程发生过播放
-            // per-tab 记忆：记录播放目标 tab 的最后播放项（默认 tab 仅进程内）。
-            // B9 Part2：换条目瞬间 m_timePos 尚是上一条的残留值（≈其片尾），
-            // 以 0 起记新槽位待新条目 time-pos 回填，防接续窗口内停止污染记忆
-            const int pt = m_playlist->playingTabIndex();
-            if (pt >= 0)
-                m_playlist->recordPlayback(pt, pos, switchedItem ? 0.0 : m_timePos);
-            // N45 §2.9：切曲归位——手动上一 / 下一与自动续播一律把浏览路径归位到
-            // 队列根层并滚动到正播项（仅实际换条目时；两次切曲之间可自由浏览）
-            if (switchedItem && pt >= 0)
-                m_playlist->revealPlayingItem();
             // 启动后首次检测到播放（如命令行参数打开文件）：切换到正在播放的 tab
             if (!m_startupPlaybackCheckDone) {
                 m_startupPlaybackCheckDone = true;
@@ -1693,9 +1731,9 @@ void MainWindow::connectController() {
     // B9 Part1：整表自然播完（EOF）即清进度留记忆项，播放按钮即可从头播；
     // 手动停止/四步式等 reason≠eof 不触发。判定点即本事件，零事件顺序依赖；
     // 中间条目接续时清除结果旋即被 playlistPosChanged 的换条目起记覆盖，无副作用。
-    // m_playlistPos>=0 守卫排除启动期与已停止态
+    // playingPos()>=0 守卫排除启动期与已停止态
     connect(m_controller, &MpvController::endFile, this, [this](int reason) {
-        if (reason == MPV_END_FILE_REASON_EOF && m_playlistPos >= 0)
+        if (reason == MPV_END_FILE_REASON_EOF && m_playlist->playingPos() >= 0)
             m_playlist->clearResumeProgress(m_playlist->playingTabIndex());
     });
     // B18：文件卸载即重置会话态（所有 reason 无条件）——tracks / marks /
@@ -1719,6 +1757,7 @@ void MainWindow::connectController() {
     // 列表播完或停止后 mpv 进入空闲，复位播放按钮与进度条（C1）
     connect(m_controller, &MpvController::idleActive, this, [this](bool active) {
         if (active) {
+            m_playlist->clearPlayingTarget(); // 自然播完 / 停止回 idle 即清播放目标
             applyPlayIcon(true);
             QSignalBlocker blocker(m_progressSlider);
             m_progressSlider->setValue(0);
@@ -1727,8 +1766,8 @@ void MainWindow::connectController() {
             // N8 Part1：无正在播放内容，标题恢复基名（N91：退出区间内不夺走"正在关闭"标题）
             if (!m_closing)
                 setWindowTitle(App::name());
-            // N7 #3：停止 OSD（单源去重，playlistPos -1 不触发，以 m_playlistPos>=0 为守卫）
-            if (m_playlistPos >= 0)
+            // N7 #3：停止 OSD（单源去重，playingPos() < 0 时不触发）
+            if (m_playlist->playingPos() >= 0)
                 m_osd->queue(OsdController::Priority::Stop, tr("Stop"));
         }
     });
@@ -2080,7 +2119,7 @@ void MainWindow::syncReporterSwitches(const QStringList &changedKeys) {
 // 进默认 tab 的项交**原列表**身份，那才是加工这条播放形态、持凭据、在册报告者所在的
 // 一册；与书签那种"承诺归属 = 正播 tab"不同物）。不从播放串反推：直发形态（不经转接）
 // 的串里没有列表身份，靠串就等于只对转接条目成立。行号取 playlist-pos **现读**而非
-// 缓存的 m_playlistPos——后者随 playlistPosChanged 的 queued 推送更新，与该信号同源
+// 缓存的 playingPos() 镜像——后者随 playlistPosChanged 的 queued 推送更新，与该信号同源
 // 的 FILE_LOADED 先后无文档保证，取晚了会认错条目归属（认错即串账，正是本路由要防的）。
 // 归属解析的判据（实体键级判等防"缓存载荷 + 现读行号"错配、非默认 tab 回落、默认 tab
 // 不猜）收在 PlaybackReporterRegistry::resolveSourceUuid——与 claimsSource 同族的纯
@@ -2314,11 +2353,9 @@ void MainWindow::saveScreenshotToFile() {
 }
 
 void MainWindow::locateInQueue(int index, double seekTo, bool startPlaying) {
-    if (startPlaying) {
-        m_pendingSeekRow = -1; // 丢弃未执行的挂起 seek，防陈旧跳转
-        m_pendingSeekTime = -1.0;
-    }
-    if (index == m_playlistPos) {
+    if (startPlaying)
+        m_playlist->discardPendingSeek(); // 防陈旧跳转
+    if (index == m_playlist->playingPos()) {
         // 同值写 playlist-pos mpv 不推送，改就地 seek；文件已就绪，不走挂起。
         // seekTo<0 语义为从头播：负值 absolute 按手册是"从文件末尾起"，不得透传
         m_controller->command({QStringLiteral("seek"), QString::number(seekTo < 0.0 ? 0.0 : seekTo),
@@ -2328,8 +2365,7 @@ void MainWindow::locateInQueue(int index, double seekTo, bool startPlaying) {
         if (seekTo >= 0.0) {
             // 换条后新文件异步加载，立即 seek 会作用于尚未卸载的旧文件——
             // 挂起待新条目 duration 推送且行号匹配时执行一次
-            m_pendingSeekRow = index;
-            m_pendingSeekTime = seekTo;
+            m_playlist->armPendingSeek(index, seekTo);
         }
     }
     if (startPlaying) {
@@ -2340,7 +2376,7 @@ void MainWindow::locateInQueue(int index, double seekTo, bool startPlaying) {
 }
 
 void MainWindow::togglePause() {
-    if (m_playlistPos < 0) {
+    if (m_playlist->playingPos() < 0) {
         // 停止态点播放：目标恒为当前选中的 tab（A8）。
         // 有播放记忆（含默认 tab 的进程内记忆）→ 从记忆项与进度续播；
         // 无记忆 → 选中行优先，否则第一项；不兜底旧播放列表。
@@ -2377,7 +2413,7 @@ void MainWindow::enterStoppedState() {
 void MainWindow::stop() { enterStoppedState(); }
 
 void MainWindow::playlistPrev() {
-    if (m_playlistPos < 0) {
+    if (m_playlist->playingPos() < 0) {
         stepStopped(false);
         return;
     }
@@ -2391,7 +2427,7 @@ void MainWindow::playlistPrev() {
 }
 
 void MainWindow::playlistNext() {
-    if (m_playlistPos < 0) {
+    if (m_playlist->playingPos() < 0) {
         stepStopped(true);
         return;
     }
@@ -2435,12 +2471,13 @@ void MainWindow::updateNavigationActions() {
     QAction *prevAction = m_actions->action(ActionManager::Id::PrevFile);
     QAction *nextAction = m_actions->action(ActionManager::Id::NextFile);
 
-    if (m_playlistPos >= 0) {
+    if (m_playlist->playingPos() >= 0) {
         // 播放/暂停态：以 mpv 实际列表为准（长度取正在播放 tab 的镜像）
         const int pt = m_playlist->playingTabIndex();
-        const int count = pt >= 0 ? int(m_playlist->queueEntitiesOf(pt).size()) : m_playlistPos + 1;
-        prevAction->setEnabled(loop || m_playlistPos > 0);
-        nextAction->setEnabled(loop || m_playlistPos < count - 1);
+        const int count =
+            pt >= 0 ? int(m_playlist->queueEntitiesOf(pt).size()) : m_playlist->playingPos() + 1;
+        prevAction->setEnabled(loop || m_playlist->playingPos() > 0);
+        nextAction->setEnabled(loop || m_playlist->playingPos() < count - 1);
         return;
     }
 
@@ -4010,7 +4047,7 @@ void MainWindow::onVideoClickTimeout() {
     m_clickAction = ClickAction::None;
     switch (action) {
     case ClickAction::InTrackToggle:
-        if (m_playlistPos >= 0)
+        if (m_playlist->playingPos() >= 0)
             togglePause();
         break;
     case ClickAction::StoppedStart:
@@ -4181,10 +4218,10 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
                 break;
             // 入口无条件复位动作意图：状态只在单轮 press→(双击|超时)
             // 生命周期内存活，杜绝上轮残留泄漏进本轮。
-            // press 不碰 mpv（N113）：意图按缓存 m_playlistPos 记账（零 mpv 调用），
+            // press 不碰 mpv（N113）：意图按 playingPos() 记账（零 mpv 调用），
             // 动作一律等满双击间隔由超时收口
-            m_clickAction =
-                m_playlistPos < 0 ? ClickAction::StoppedStart : ClickAction::InTrackToggle;
+            m_clickAction = m_playlist->playingPos() < 0 ? ClickAction::StoppedStart
+                                                         : ClickAction::InTrackToggle;
             m_clickTimer->start(QApplication::doubleClickInterval());
             break;
         }
@@ -4256,7 +4293,7 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
 // 进度条悬停 tooltip 的唯一出口：合并节流的落点（eventFilter 只记最后位置）。
 // 判据与逐事件路径一字不差——停止态 / 时长未知 / 换算失败一律不显示
 void MainWindow::flushSeekToolTip() {
-    if (m_playlistPos < 0 || m_duration <= 0.0)
+    if (m_playlist->playingPos() < 0 || m_duration <= 0.0)
         return;
     // N107：悬停时刻换算全仓一份算法——tooltip 与缩略图共用滑条成员，同值同刻
     // （滑条时长镜像由 updateChapterSlider 随 durationChanged 同批刷）
@@ -4415,11 +4452,12 @@ void MainWindow::setNowPlayingTitle(int pos, int total, const QString &name) {
 // 列表直写后 playlist-pos 值不变（同位置替换 / 追加）时 mpv 不推送；
 // 只按镜像重算标题，不刷 OSD
 void MainWindow::refreshWindowTitle() {
-    if (m_closing || m_playlistPos < 0)
+    if (m_closing || m_playlist->playingPos() < 0)
         return;
     const int pt = m_playlist->playingTabIndex();
-    const int total = pt >= 0 ? int(m_playlist->queueEntitiesOf(pt).size()) : m_playlistPos + 1;
-    setNowPlayingTitle(m_playlistPos, total, playingDisplayName());
+    const int total =
+        pt >= 0 ? int(m_playlist->queueEntitiesOf(pt).size()) : m_playlist->playingPos() + 1;
+    setNowPlayingTitle(m_playlist->playingPos(), total, playingDisplayName());
 }
 
 // N7 #2 + N8 Part1：标题与 OSD #2 同源刷新（B11 镜像取名）。
@@ -4429,23 +4467,25 @@ void MainWindow::refreshWindowTitle() {
 void MainWindow::updateNowPlayingUi() {
     if (m_closing)
         return; // 退出区间：标题归"正在关闭…"所有，正播项随 quit 消失后不再回刷标题与 OSD 文本
-    if (m_playlistPos < 0)
+    if (m_playlist->playingPos() < 0)
         return; // 停止态无"正在播放"可言
     QString name = playingDisplayName();
     const int pt = m_playlist->playingTabIndex();
-    const int total = pt >= 0 ? int(m_playlist->queueEntitiesOf(pt).size()) : m_playlistPos + 1;
+    const int total =
+        pt >= 0 ? int(m_playlist->queueEntitiesOf(pt).size()) : m_playlist->playingPos() + 1;
     if (!name.isEmpty())
-        setNowPlayingTitle(m_playlistPos, total, name);
+        setNowPlayingTitle(m_playlist->playingPos(), total, name);
     else
         name = tr("Unknown File");
-    m_osd->queue(OsdController::Priority::NowPlaying,
-                 QStringLiteral("[%1/%2] %3").arg(m_playlistPos + 1).arg(total).arg(name));
+    m_osd->queue(
+        OsdController::Priority::NowPlaying,
+        QStringLiteral("[%1/%2] %3").arg(m_playlist->playingPos() + 1).arg(total).arg(name));
 }
 
-// N6：相对 seek。停止态（m_playlistPos<0）无播放位置可寻址，直接忽略；
+// N6：相对 seek。停止态（playingPos() < 0）无播放位置可寻址，直接忽略；
 // 不指定 flags 走 mpv 默认相对关键帧寻址，响应优先于逐帧精度
 void MainWindow::seekRelative(int deltaSeconds) {
-    if (m_playlistPos < 0)
+    if (m_playlist->playingPos() < 0)
         return;
     m_controller->command({QStringLiteral("seek"), QString::number(deltaSeconds)});
     // N7 #6：进度跳转 OSD（固定 hh:mm:ss）
@@ -4665,103 +4705,34 @@ QVariant MainWindow::inputMethodQuery(Qt::InputMethodQuery query) const {
 
 void MainWindow::onPlayRequested(const PlaylistEntity::List &entities, int tab, int index,
                                  double seekTo, PlaylistWidget::PlayMode mode) {
-    m_pendingSeekRow = -1; // 丢弃未执行的挂起 seek
-    m_pendingSeekTime = -1.0;
     // 同 tab + 同层已由发射侧判过，此处补正播态。轻量支从头播，不开会话——
     // 它不改队列内容，开会话会把有用的回显吞掉（N60）
-    if (mode == PlaylistWidget::PlayMode::SwitchInQueue && m_playlistPos >= 0) {
+    if (mode == PlaylistWidget::PlayMode::SwitchInQueue && m_playlist->playingPos() >= 0) {
         locateInQueue(index, -1.0, true);
         return;
     }
-    if (entities.empty())
-        return;
     const bool keepPaused = mode == PlaylistWidget::PlayMode::RebuildPaused;
-    // N60 §2.4：整表载入是多命令序列（stop→clear→N×append→pos），以推送会话守卫
-    // 覆盖整个函数体——析构关批并发屏障读，终点由 onPushBarrier 按屏障自带终值对账。
-    // 守卫作用域含末尾的 pause 与图标更新：本批的迟投回显全在吞域之内
-    const PlaylistWidget::PushSession session(m_playlist);
-    // R（N56 §2.5）：下发取 playTargets(tab, entities)——喂 mpv 前最后一刻映射的播放
-    // 形态，与回显侧的原样回显、reuse 索引键同源同形。N65：交 PlayTarget 整体，
-    // 逐文件选项随串下发（合并已收口在 Playlist::playTargets）
-    const QVector<PlayTarget> targets = m_playlist->playTargets(tab, entities);
-    // mpv 的 playlist-clear 会保留当前播放的条目，先 stop 才能真正清空
-    m_controller->command({QStringLiteral("stop")});
-    m_controller->command({QStringLiteral("playlist-clear")});
-    // 全部按原顺序 append（不自动播），最后以 playlist-pos 启动目标条目：
-    // 既避免 idle 下 append-play 瞬态播放 file[0]，也保持 mpv 列表顺序与界面一致
-    for (int i = 0; i < targets.size(); ++i) {
-        // N104：命令被拒的条目不进 mpv 队列、没有它的 end-file，就地按指针对回
-        // 实体标红（targets 与 entities 同序同长；null 实体在口内跳过）
-        if (m_controller->loadFile(targets[i].url, QStringLiteral("append"), targets[i].options) !=
-            0)
-            m_playlist->markPlayRejected(tab, entities.at(i).get());
-    }
-    if (seekTo > 0.0) {
-        // 进度恢复走挂起 seek（与会话恢复同款）：playlist-pos 触发的加载是
-        // 异步的，立即 seek 会因文件未就绪而失败；先挂起再启动杜绝竞态，
-        // 待目标条目 duration 推送到达且行号匹配时执行一次
-        m_pendingSeekRow = index;
-        m_pendingSeekTime = seekTo;
-    }
-    m_controller->setProperty(QStringLiteral("playlist-pos"), index);
-    // N30：pause 状态在文件切换后仍然保持——双击播放时显式恢复播放（keepPaused 为假）；
-    // 四步式在暂停态下重推则写入 pause=yes 保持暂停。
-    // 同值写入不触发属性变化推送，故无多余 pauseChanged / OSD，图标需手动更新（同 locateInQueue）
-    m_controller->setProperty(QStringLiteral("pause"), keepPaused);
+    // startPlayback 内不锚定：四步式经此到达时队列根不得重指，锚定由发射侧与
+    // 主窗既有调用点完成
+    if (!m_playlist->startPlayback(entities, tab, index, seekTo, keepPaused))
+        return;
     applyPlayIcon(keepPaused);
     // 目标行号与缓存相同则 mpv 不推送 playlist-pos，标题与 OSD #2 在此补刷
-    if (m_playlistPos == index)
+    // （PushSession 已结束；两者只读镜像，屏障终态不变）
+    if (m_playlist->playingPos() == index)
         updateNowPlayingUi();
 }
 
 void MainWindow::onRemoveRequested(QList<int> rows) {
-    if (rows.isEmpty())
-        return; // N60 §2.4：空清单早退先于开批
-    // N60 §2.4：逐行 playlist-remove 是一批多命令，会话守卫覆盖整个下发循环
-    const PlaylistWidget::PushSession session(m_playlist);
-    // 从后往前删，避免索引失效
-    std::sort(rows.rbegin(), rows.rend());
-    for (int row : rows)
-        m_controller->command({QStringLiteral("playlist-remove"), QString::number(row)});
+    m_playlist->removeFromPlayingQueue(std::move(rows));
 }
 
-void MainWindow::onClearRequested() {
-    // N60 §2.4：恒喂 stop→playlist-clear，无空情形；关批后的屏障终值恒为空列表，
-    // 由对账走既有"空列表忽略"兜住
-    const PlaylistWidget::PushSession session(m_playlist);
-    // 同样需要先 stop，否则当前播放的条目会被保留
-    m_controller->command({QStringLiteral("stop")});
-    m_controller->command({QStringLiteral("playlist-clear")});
-}
+void MainWindow::onClearRequested() { m_playlist->clearPlayingQueue(); }
 
 void MainWindow::onFilesAdded(const PlaylistEntity::List &entities) {
     updateNavigationActions(); // 本地 tab 新增内容影响停止态步进（A16）；播放态由 playlistChanged
                                // 兜底
-    // 停止态判据与 togglePause / playlistPrev / playlistNext 同源（m_playlistPos < 0）。
-    // 列表增补在停止态是插件内部行为，不推送 mpv：此刻 mpv 队列无人消费——一切播放
-    // 经统一入口 onPlayRequested 整表载入（停止态点播放与步进均不兜底旧播放列表）；
-    // 推送反而有实害——append-play 在 mpv idle 下会装载并启动追加的首条（N81 变更
-    // 记录 1），append 则把条目塞进一份停止态无人读取的残留队列。两皆不取，直接不推
-    if (m_playlistPos < 0)
-        return;
-    // 只有添加到“正在播放”tab 的文件才同步进 mpv 播放列表；
-    // 其他 tab 为本地列表，双击播放时整体载入。
-    if (!m_playlist->currentIsPlayingTab())
-        return;
-    // R（N56 §2.5）：下发取喂 mpv 前最后一刻映射的播放形态（与回显同形）；
-    // N65：PlayTarget 整体——选项随串进 loadfile
-    // N104：标红定位的 tab 与 targets 同源一次取值，循环内不重取（其间无事件循环介入）
-    const int tab = m_playlist->playingTabIndex();
-    const QVector<PlayTarget> targets = m_playlist->playTargets(tab, entities);
-    if (targets.isEmpty()) // N60 §2.4：空清单早退先于开批（不投屏障、不留空会话）
-        return;
-    const PlaylistWidget::PushSession session(m_playlist); // N60 §2.4：逐条 append-play 后关批
-    for (int i = 0; i < targets.size(); ++i) {
-        // N104：命令被拒就地标红（append-play 的被拒项同样没有 end-file）
-        if (m_controller->loadFile(targets[i].url, QStringLiteral("append-play"),
-                                   targets[i].options) != 0)
-            m_playlist->markPlayRejected(tab, entities.at(i).get());
-    }
+    m_playlist->appendToPlayingQueue(entities);
 }
 
 void MainWindow::applyLoopMode(const QString &mode) {
@@ -4988,7 +4959,7 @@ void MainWindow::saveSettings() {
     // 修订 3 要救的"刷新失败 / 祖先层整枝归位后仍回到那张表"由这份历史记录承载（§3.5）
     // 仅当本次进程发生过播放才更新/清除（A13）：未播放就关闭属于会话延续，
     // 上次保存的键与各列表记忆仍然有效，不得清空。
-    if (m_playedThisSession) {
+    if (m_playlist->playedThisSession()) {
         const QUuid target = m_playlist->lastPlayingTargetUuid();
         if (target != kDefaultListUuid)
             settings.setValue(QStringLiteral("lastListUuid"),
@@ -5952,7 +5923,7 @@ void MainWindow::jumpToChapter(const QString &path, double time) {
         // 复用既有播放路径
         if (targetTab == playingIdx) {
             // 同项就地 seek 保持暂停态；换条恢复播放，进度走挂起 seek
-            locateInQueue(targetRow, time, targetRow != m_playlistPos);
+            locateInQueue(targetRow, time, targetRow != m_playlist->playingPos());
         } else {
             // 跨列表跳转：复用 onPlayRequested 整表载入（与双击条目同路径）
             const PlaylistEntity::List entities = m_playlist->queueEntitiesOf(targetTab);
@@ -6025,7 +5996,7 @@ void MainWindow::onLevelItemReady(const PlaylistWidget::LevelJump &req, int tabI
                            req.levelIds == m_playlist->queueRootIdsOf(tabIndex);
     if (sameQueue) {
         // 内容基准没变，重推会重载文件、重开转接流并造成可听中断——同队列内只切条目
-        locateInQueue(entityIndex, req.time, entityIndex != m_playlistPos);
+        locateInQueue(entityIndex, req.time, entityIndex != m_playlist->playingPos());
         return;
     }
     m_playlist->markPlayingTab(tabIndex); // 队列根在此重锚到该层（N45 §2.1）
@@ -6125,14 +6096,15 @@ void MainWindow::ensureBookmarkEditor() {
     m_bookmarkEditor->show();
 }
 
-// N56 §2.7：正播实体——凡"以当前内容为对象"的书签 / 聚合器 / OSD / duration 读点
-// 统一经此取实体，不再读 mpv 属性。正播实体 = 播放 tab 队列根层第 m_playlistPos 项
-// （镜像与 mpv 恒一致）；坐标对（playingTabIndex, m_playlistPos）在此收口，
-// playlist-pos 的真相源是本类镜像。返回空 Ptr 即无正播（停止态 / 镜像未就位）
+// N56：正播实体——凡"以当前内容为对象"的书签 / 聚合器 / OSD / duration 读点
+// 统一经此取实体，不再读 mpv 属性。正播实体 = 播放 tab 队列根层第 playingPos() 项
+// （镜像与 mpv 恒一致）；坐标对（playingTabIndex, playingPos）在此收口。
+// 返回空 Ptr 即无正播（停止态 / 镜像未就位）
 PlaylistEntity::Ptr MainWindow::playingEntity() const {
-    if (m_playlistPos < 0)
+    const int pos = m_playlist->playingPos();
+    if (pos < 0)
         return nullptr;
-    return m_playlist->playingEntityOf(m_playlist->playingTabIndex(), m_playlistPos);
+    return m_playlist->playingEntityOf(m_playlist->playingTabIndex(), pos);
 }
 
 // 行号现读、不取镜像：调用点拿着的是事件载荷（某条串 / 某次推送），镜像可能已随

@@ -58,6 +58,8 @@ class PlaylistEntity {
     friend class PlaylistProvider;
     // 预读结果的视图侧写点（N32）
     friend class PlaylistWidget;
+    // 属性对话框异步续作的写回注入口（N120）
+    friend class PlaylistPropertiesDialog;
 
   public:
     using Ptr = std::shared_ptr<PlaylistEntity>;

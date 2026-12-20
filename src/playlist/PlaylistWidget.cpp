@@ -5,7 +5,6 @@
 #include "AppPaths.h"
 #include "Constants.h"
 #include "Logging.h"
-#include "MediaInfoHelper.h"
 #include "PlaylistDelegate.h"
 #include "PlaylistListView.h" // N57 §2.2：视图即状态载体，本页所有列表页由 createView 出生
 #include "PlaylistRegistry.h" // N57 §2.3：默认 tab 的列表与默认名出口
@@ -14,11 +13,68 @@
 #include "mpvbridge/MpvController.h"
 #include "providers/ProviderCatalog.h" // N181：复制为新表的静态提供者经静态工厂出生
 #include "streams/StreamTransit.h"
-#include "ui/AppearanceManager.h"
 #include "ui/ListSettingsDialog.h"
 #include "ui/LoadingOverlay.h"
-#include "ui/OpenUrlDialog.h" // N131
+#include "ui/OpenUrlDialog.h"            // N131
+#include "ui/PlaylistPropertiesDialog.h" // 属性对话框独立部件
 #include "ui/ThemedIconEngine.h"
+
+// ============================================================================
+// N120：PlaylistWidget 职责索引（不参与编译）
+// 符号清单按文件实际出现顺序维护，新增 / 改名符号时补入对应段。
+//
+// 【构造与视图诞生】子控件、默认视图、tab 页。
+//   不得起播或枚举，视图初始化除外。
+//   主要符号：PlaylistWidget 构造 / 析构、createView、viewAt、listOfView。
+//
+// 【tab 与列表管理 / 持久化】增删改序、复制、导入导出、INI。
+//   不得直接操作 mpv 队列，既有 stopRequested 信号除外。
+//   主要符号：createNewList、openListSettings、removeTabAt、reorderList、duplicateList、
+//   copyContentsToNewList、exportListAs、importFromFile、loadPlaylists / savePlaylists、
+//   writeTabGroup / readTabGroup、backfillItems、applySourceRetired、
+//   queueDeferredNotice / pumpDeferredNotices。
+//
+// 【层级导航与行构建】层缓存、特殊行、选择 / 滚动。
+//   不得触碰 mpv 队列与会话镜像。
+//   主要符号：showLayer、navigateDown / navigateUp、revealQueueRoot、rebuildRowsForLevel、
+//   buildSpecialRows、makeEntityRow、saveLayerSelection / restoreLayerSelection、
+//   sortLevelData、applyEntitiesToRows、makeItem / setItemEntity、restoreViewState、
+//   restorePlayingState、clearPlayingMarks。
+//
+// 【异步加载与忙时】JobSlot、runJob、枚举 / 预读续作、遮罩、busy。
+//   不得直接改会话镜像，既有播放态归位除外。
+//   主要符号：runJob、startLoadAsync / startEnumAsync、onLoadFinished、advanceTab、
+//   startMetaScan / onMetaScanFinished、finishCanceled、abandonJob、setBusy、
+//   flushPendingTab、setListsEnabled、armOverlay。
+//
+// 【播放会话桥】镜像、身份、挂起 seek、正播标记、回刷对账、队列下发。
+//   不得创建 / 删除 tab 或改列表模型。
+//   主要符号：playingPos / playedThisSession、applyPlayingPos、clearPlayingTarget、
+//   recordPlaybackProgress、startPlayback、appendToPlayingQueue / removeFromPlayingQueue /
+//   clearPlayingQueue、armPendingSeek / discardPendingSeek / runPendingSeekIfReady、
+//   setPlaylist / onPushBarrier、markPlayingTab / playingTabIndex、recordPlayback /
+//   clearResumeProgress、revealPlayingItem、appendToDefaultTab、runFourStep、
+//   syncAfterRefresh、removeRowsLocal / executeRemoval。
+//
+// 【右键菜单与属性】菜单构建 / 分派、属性对话框薄包装。
+//   不得改列表内容，既有动作除外。
+//   主要符号：contextMenuEvent、showTabBarContextMenu / showListContextMenu、
+//   showPropertiesDialog / showContainerPropertiesDialog。
+//
+// 【底栏与搜索】定位按钮、搜索、几何让位。
+//   不得触碰会话状态与 mpv 队列。
+//   主要符号：reserveBottomBarSpace、retintIcons、hasPlayingItem、locatePlayingItem、
+//   updateBottomBarState、searchNextInCurrentList、isSearchableRow。
+//
+// 【拖放 / 导入导出】文件受理、清单读写。
+//   不得直接下发 mpv 命令，走既有信号。
+//   主要符号：dragEnterEvent / dragMoveEvent / dropEvent、collectTrackEntries。
+//
+// 【行谓词 / 工具 / 排序】行角色判据、比较器、格式化。
+//   不得触碰成员状态。
+//   主要符号：isContainerRow / isParentLinkRow / isEntityRow / isPlaceholderRow、
+//   rowToEntityIndex / entityIndexToRow、containerLess 一族、naturalNameOf。
+// ============================================================================
 
 PlaylistWidget::PlaylistWidget(std::shared_ptr<ServiceRegistry> registry,
                                std::shared_ptr<PlaylistRegistry> lists, QWidget *parent)
@@ -370,9 +426,156 @@ int PlaylistWidget::tabIndexOfList(const QUuid &uuid) const {
     return -1;
 }
 
-// N57 §2.8：播放目标改持身份，坐标现算（个位数条目的一次扫描）。它恒可解析——初值与
-// 各归位点都取 kDefaultListUuid，而默认列表恒定且不可摘除（§2.5 的咬合关系在此）
+// N57：播放目标改持身份，坐标现算（个位数条目的一次扫描）。非 nil 身份恒可解析
+// （默认列表恒定且不可摘除）；停止 / 空闲后目标已清零，返回 -1
 int PlaylistWidget::playingTabIndex() const { return tabIndexOfList(m_playingUuid); }
+
+// N120：停止 / 空闲清零的唯一公开入口。四步式 stop→重推窗口内 GUI 处理陈旧
+// pos(-1) / idleActive(true) 事件时，hasPlayingItem() 已见新条目在装载，据此跳过；
+// 真正的停止 / 空闲才清零
+void PlaylistWidget::clearPlayingTarget() {
+    if (hasPlayingItem())
+        return; // 仍在活跃播放（含瞬态 stop）：目标仍有效
+    if (PlaylistListView *old = viewAt(playingTabIndex()))
+        clearPlayingMarks(old);
+    m_playingUuid = QUuid();
+}
+
+int PlaylistWidget::playingPos() const { return m_playingPos; }
+
+bool PlaylistWidget::playedThisSession() const { return m_playedThisSession; }
+
+// N120：镜像、身份、续播与归位的唯一写点。
+// 顺序论证：record / reveal 先于主窗的导航 / 轨道按钮刷新——两者只写本类记忆与
+// 显示层，不改 playingPos 与队列内容，导航 / 轨道按钮只读这两者，故等价
+void PlaylistWidget::applyPlayingPos(int pos, double timePos) {
+    const bool wasPlaying = m_playingPos >= 0;
+    const bool switched = pos != m_playingPos; // 实际换条目（值不变 mpv 不推送）
+    m_playingPos = pos;
+    if (pos < 0 && wasPlaying) {
+        clearPlayingTarget();
+        return;
+    }
+    if (pos < 0)
+        return;
+    m_playedThisSession = true;
+    int pt = playingTabIndex();
+    if (pt < 0) {
+        // 停止后外部直接起播（未经锚定）：目标回落默认列表
+        markPlayingTab(0);
+        pt = 0;
+    }
+    // 换条目瞬间 timePos 尚是上一条的残留值（≈其片尾），以 0 起记新槽位待回填，
+    // 防接续窗口内停止污染记忆
+    recordPlayback(pt, pos, switched ? 0.0 : timePos);
+    // N45：切曲归位——仅实际换条目时把浏览路径归位到队列根层并滚动到正播项
+    if (switched)
+        revealPlayingItem();
+}
+
+// v>0 守卫：STOP 的 time-pos 失效事件（归零 0.0）先于 playlist-pos 失效到达时
+// 不得把记忆覆写为 0，否则停止动作本身会销毁续播进度
+void PlaylistWidget::recordPlaybackProgress(double timePos) {
+    const int pt = playingTabIndex();
+    if (pt >= 0 && m_playingPos >= 0 && timePos > 0.0)
+        recordPlayback(pt, m_playingPos, timePos);
+}
+
+// N120：统一喂入决口。不做锚定——四步式经 playRequested 到达时队列根必须保持不动，
+// 锚定由发射侧与主窗既有调用点完成
+bool PlaylistWidget::startPlayback(const PlaylistEntity::List &entities, int tab, int index,
+                                   double seekTo, bool keepPaused) {
+    discardPendingSeek();
+    if (entities.empty())
+        return false;
+    // N60：整表载入是多命令序列（stop→clear→N×append→pos），推送会话覆盖整个函数体，
+    // 析构关批并发屏障读，由 onPushBarrier 按终值对账
+    const PushSession session(this);
+    // 喂 mpv 前最后一刻映射的播放形态，与回显侧的原样回显、reuse 索引键同源同形
+    const QVector<PlayTarget> targets = playTargets(tab, entities);
+    // mpv 的 playlist-clear 会保留当前播放的条目，先 stop 才能真正清空
+    m_mpv->command({QStringLiteral("stop")});
+    m_mpv->command({QStringLiteral("playlist-clear")});
+    // 全部按原顺序 append（不自动播），最后以 playlist-pos 启动目标条目：
+    // 既避免 idle 下 append-play 瞬态播放 file[0]，也保持 mpv 列表顺序与界面一致
+    for (int i = 0; i < targets.size(); ++i) {
+        // N104：命令被拒的条目不进 mpv 队列、没有它的 end-file，就地按指针对回
+        // 实体标红（targets 与 entities 同序同长；null 实体在口内跳过）
+        if (m_mpv->loadFile(targets[i].url, QStringLiteral("append"), targets[i].options) != 0)
+            markPlayRejected(tab, entities.at(i).get());
+    }
+    if (seekTo > 0.0) {
+        // 进度恢复走挂起 seek（与会话恢复同款）：playlist-pos 触发的加载是异步的，
+        // 立即 seek 会因文件未就绪而失败；先挂起再启动杜绝竞态
+        armPendingSeek(index, seekTo);
+    }
+    m_mpv->setProperty(QStringLiteral("playlist-pos"), index);
+    // N30：pause 状态在文件切换后仍然保持——双击播放时显式恢复播放（keepPaused 假）；
+    // 四步式在暂停态下重推则写入 pause=yes 保持暂停。同值写入不触发属性变化推送，
+    // 图标由主窗在会话之外手动更新
+    m_mpv->setProperty(QStringLiteral("pause"), keepPaused);
+    return true;
+}
+
+void PlaylistWidget::appendToPlayingQueue(const PlaylistEntity::List &entities) {
+    // 停止态：列表增补是插件内部行为，不推送 mpv——此刻 mpv 队列无人消费（一切播放
+    // 经 startPlayback 整表载入），append-play 在 idle 下会装载并启动追加的首条
+    if (m_playingPos < 0)
+        return;
+    // 只有添加到"正在播放"tab 的文件才同步进 mpv 播放列表；其他 tab 为本地列表
+    if (!currentIsPlayingTab())
+        return;
+    const int tab = playingTabIndex();
+    const QVector<PlayTarget> targets = playTargets(tab, entities);
+    if (targets.isEmpty())
+        return;                      // N60：空清单早退先于开批（不投屏障、不留空会话）
+    const PushSession session(this); // N60：逐条 append-play 后关批
+    for (int i = 0; i < targets.size(); ++i) {
+        // N104：标红定位的 tab 与 targets 同源一次取值，循环内不重取（其间无事件循环介入）
+        if (m_mpv->loadFile(targets[i].url, QStringLiteral("append-play"), targets[i].options) != 0)
+            markPlayRejected(tab, entities.at(i).get());
+    }
+}
+
+void PlaylistWidget::removeFromPlayingQueue(QList<int> rows) {
+    if (rows.isEmpty())
+        return; // N60：空清单早退先于开批
+    // N60：逐行 playlist-remove 是一批多命令，会话守卫覆盖整个下发循环
+    const PushSession session(this);
+    std::sort(rows.rbegin(), rows.rend()); // 从后往前删，避免索引失效
+    for (int row : rows)
+        m_mpv->command({QStringLiteral("playlist-remove"), QString::number(row)});
+}
+
+void PlaylistWidget::clearPlayingQueue() {
+    // N60：恒喂 stop→playlist-clear，无空情形；关批后的屏障终值恒为空列表，
+    // 由对账走既有"空列表忽略"兜住。先 stop，否则当前播放的条目会被保留
+    const PushSession session(this);
+    m_mpv->command({QStringLiteral("stop")});
+    m_mpv->command({QStringLiteral("playlist-clear")});
+}
+
+// N120：挂起 seek 的显式操作
+void PlaylistWidget::armPendingSeek(int row, double time) {
+    m_pendingSeekRow = row;
+    m_pendingSeekTime = time;
+}
+
+void PlaylistWidget::discardPendingSeek() {
+    m_pendingSeekRow = -1;
+    m_pendingSeekTime = -1.0;
+}
+
+// 会话恢复的挂起 seek：仅当就绪的 duration 属于目标条目时执行一次，避免被其他
+// 条目（如加载过程中的瞬态条目）的 duration 事件误导
+void PlaylistWidget::runPendingSeekIfReady(double duration) {
+    if (m_pendingSeekRow >= 0 && duration > 0.0 && m_playingPos == m_pendingSeekRow) {
+        const double target = m_pendingSeekTime;
+        discardPendingSeek();
+        m_mpv->command(
+            {QStringLiteral("seek"), QString::number(target), QStringLiteral("absolute")});
+    }
+}
 
 // 层级定位的目标换算：身份 → 页面。换算不出坐标即空指针，是 ListGone 的唯一判据；
 // 坐标只在需要动作的那一刻现取，不进待办状态（§1.5）
@@ -958,6 +1161,8 @@ void PlaylistWidget::setPlaylist(const QVariantList &items) {
 
     PlaylistListView *list = viewAt(playingTabIndex());
     if (!list)
+        list = viewAt(0); // 停止 / 空闲无播放目标：外部队列回显仍按默认列表比对与收编
+    if (!list)
         return;
 
     // 3. 占位/枚举失败态：N45 §2.9——比对基准 = 队列根层的实体序列（播放中读它时
@@ -1063,6 +1268,7 @@ void PlaylistWidget::setPlaylist(const QVariantList &items) {
         // 已作废，剔除才安全
         emit stopRequested();
         clearPlayingMarks(list);
+        m_playingUuid = QUuid(); // 停播即清目标，停止态无在播列表
     }
 
     // 记录收编前的选中行（单选）：推送无 current 项（如停止态外部编辑）时
@@ -1165,6 +1371,8 @@ void PlaylistWidget::setPlaylist(const QVariantList &items) {
         def->setCurrentRow(prevRow);
     }
     markPlayingTab(0); // B10：异 tab 转移清旧标记；同 tab 早退（默认 tab 自覆盖不误清）
+    if (!hasPlayingItem())
+        m_playingUuid = QUuid(); // 停止 / 空闲态收编不留播放目标身份
     // N30：记忆不整体作废——按正播行重建（定位不到才作废）。整体 remove 会让随后的
     // 排序 / 移除走四步式时 resolveResumeRow 无命中，表现为"操作后播放直接停掉"。
     // N45：重建结果落在队列根层的实体序上（rebuildMemoryAfterAdopt 内部换算）
@@ -1174,7 +1382,7 @@ void PlaylistWidget::setPlaylist(const QVariantList &items) {
     // N55 §3.5：收编告知——跨列表收编且被收编项中存在远端项才弹（全本地收编免告知；
     // 命令行启动 prevPlayingTab 恒为 0，不告知）。文案只述"远端项已收编、可能含访问
     // 凭据"，不做逐项断言、不提项数与逐项清单
-    if (prevPlayingTab != 0 && hasRemote)
+    if (prevPlayingTab > 0 && hasRemote)
         queueDeferredNotice(tr("The playlist you were playing was changed externally. Remote "
                                "entries have been adopted into the default playlist and may "
                                "contain access credentials."));
@@ -2175,8 +2383,13 @@ void PlaylistWidget::restoreViewState(PlaylistListView *list, int tab, const Vie
 // 正播路径与 idle-active 仍是发起前的值，按旧值判断会把"未重推"误判为在播
 // （正播路径自 N61 §2.3 起一律经 MpvController::currentPlayingPath，不再裸读 path）
 void PlaylistWidget::restorePlayingState(PlaylistListView *list, int tab) {
-    if (!list || tab < 0 || tab != playingTabIndex())
+    if (!list || tab < 0)
         return;
+    if (tab != playingTabIndex()) {
+        if (m_playingUuid.isNull())
+            clearPlayingMarks(list); // 无播放目标：停止 / 空闲态不留残留标记
+        return;
+    }
     // N45 §2.9：播放标记随层状态归属队列根层——显示层非队列根层时行上本无标记
     // 可重建（下次渲染队列根层时由本函数按 mpv 现状点亮），选中与滚动亦不归它管
     if (list->browsePathIds() != list->queueRootIds())
@@ -2289,11 +2502,9 @@ void PlaylistWidget::applySourceRetired(const QUuid &retiredUuid, const QString 
     // 列表时不停播——待清的行全在 tab 0，与那个队列没有一条对位关系
     const bool playingDefault = playingTabIndex() == 0;
     if (playingDefault && !stopAlreadyDone) {
-        emit stopRequested();   // stop 即 mpv 列表清空（AGENTS 陷阱条目）
-        clearPlayingMarks(def); // 本地标记同步失效（与 runFourStep 同型）
-        // 不写 m_playingUuid：playingTabIndex() == 0 的定义就是"该身份解析到 tab 0"，
-        // 而 tab 0 恒为默认列表（N57 §2.8 的身份↔坐标不变式），此处本就恒为保留
-        // 身份——N55 §2.6 处置 2 明写"不需再归位"
+        emit stopRequested();    // stop 即 mpv 列表清空（AGENTS 陷阱条目）
+        clearPlayingMarks(def);  // 本地标记同步失效（与 runFourStep 同型）
+        m_playingUuid = QUuid(); // 停播即清目标，停止态无在播列表
     }
     // 处置 3 + 4：行删除走既有本地路径，只删界面；不得跟着 emit removeRequested——
     // 判据命中时 mpv 侧已被 stop 清空，再喂逐行 playlist-remove 打的是空队列
@@ -2606,7 +2817,7 @@ void PlaylistWidget::onLoadFinished(const JobContext &ctx,
         const int failTab = indexOf(list);
         if (targetsQueueRoot && failTab >= 0 && failTab == playingTabIndex()) {
             emit stopRequested();
-            m_playingUuid = kDefaultListUuid; // 同步目标归位默认列表（身份恒定，恒可解析）
+            m_playingUuid = QUuid(); // 停播即清目标，停止态无在播列表
         }
         emit contentsChanged(); // 占位行计入行数，导航启停需刷新
         return;                 // 忙时与遮罩由唯一出口第 ⑤ 步复位（本续作未起新任务）
@@ -3480,7 +3691,7 @@ void PlaylistWidget::refreshCurrentTab() {
         // 续播记忆不在此作废（与逐层同一口径，N53 变更记录 V2）
         if (tab == playingTabIndex() && !queueIds.isEmpty()) {
             emit stopRequested();
-            m_playingUuid = kDefaultListUuid; // 同步目标归位默认列表（N57 §2.8：换身份）
+            m_playingUuid = QUuid(); // 停播即清目标，停止态无在播列表
             clearPlayingMarks(list);
             list->setQueueRoot({}); // 队列根锚点作废（空序列 ⇒ savePlaylists 不写该两键）
         }
@@ -3500,7 +3711,7 @@ void PlaylistWidget::refreshCurrentTab() {
             std::equal(browseIds.begin(), browseIds.end(), queueIds.begin());
         if (ancestorOfQueueRoot && tab == playingTabIndex()) {
             emit stopRequested();
-            m_playingUuid = kDefaultListUuid; // 同步目标归位默认列表（N57 §2.8：换身份）
+            m_playingUuid = QUuid(); // 停播即清目标，停止态无在播列表
             clearPlayingMarks(list);
             list->setQueueRoot({}); // 队列根锚点作废（空序列 ⇒ savePlaylists 不写该两键）
         }
@@ -3748,19 +3959,20 @@ void PlaylistWidget::locatePlayingItem() {
         m_pendingLocate = true; // last-wins：定位幂等，多次触发一次执行
         return;
     }
-    if (!hasPlayingItem())
-        return;
-    if (currentIndex() != playingTabIndex())
-        setCurrentIndex(playingTabIndex()); // 切 tab 可能经 onTabChanged 起异步加载
-    if (m_busy) {                           // 切完复查：加载在途则延后，由 busy 结束补执行
+    const int playingTab = playingTabIndex();
+    if (!hasPlayingItem() || playingTab < 0)
+        return; // 停止 / 空闲目标已清零，无定位对象（不得把 -1 喂进 setCurrentIndex）
+    if (currentIndex() != playingTab)
+        setCurrentIndex(playingTab); // 切 tab 可能经 onTabChanged 起异步加载
+    if (m_busy) {                    // 切完复查：加载在途则延后，由 busy 结束补执行
         m_pendingLocate = true;
         return;
     }
-    PlaylistListView *list = viewAt(playingTabIndex());
+    PlaylistListView *list = viewAt(playingTab);
     if (!list)
         return;
     if (list->displayedIds() == list->queueRootIds())
-        restorePlayingState(list, playingTabIndex()); // 已是队列根层：只补选中与滚动，不重建行
+        restorePlayingState(list, playingTab); // 已是队列根层：只补选中与滚动，不重建行
     else
         revealQueueRoot(list); // 下钻后的子层：归位队列根层（内部已含选中与滚动）
 }
@@ -3856,416 +4068,15 @@ void PlaylistWidget::copyPathToClipboard(const QString &path) {
     QApplication::clipboard()->setText(path);
 }
 
-// 属性对话框：以缓存值为初值，needsMeta 只决定哪一类需要后台重读（N178）。
-// 任务线程经 eval 取数，GUI 续作注入后用同一套行构建渲染；任务内不读实体缓存。
-// 同步求值无取消，关闭对话框即放弃结果。
 void PlaylistWidget::showPropertiesDialog(const PlaylistEntity::Ptr &entityPtr) {
-    const PlaylistEntity &entity = *entityPtr;
-    const bool needFileMeta = entity.needsMeta(MetaCategory::File);
-    const bool needMediaMeta = entity.needsMeta(MetaCategory::Media);
-    struct PropResult {
-        FileMeta fm;
-        MediaInfoHelper::Data mm;
-    };
-    const auto result = std::make_shared<PropResult>();
-    if (const FileMeta *c = entity.cachedFileMeta())
-        result->fm = *c;
-    if (const PlaylistEntity::MediaMeta *c = entity.cachedMediaMeta())
-        result->mm = *c;
-
-    auto timeText = [](const QDateTime &dt) {
-        return dt.isValid() ? dt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")) : QString();
-    };
-
-    struct Row {
-        QString prop;
-        QString value;
-    };
-
-    // 只读文本框呈现（维护者裁决）：'\t' 制表对齐两列、整篇可划选复制；
-    // 不自动换行，超宽由水平滚动条承接。分组以小号灰色标题行区隔
-    QDialog dialog(this);
-    dialog.setWindowTitle(tr("Properties"));
-    auto *view = new QTextEdit(&dialog);
-    view->setReadOnly(true);
-    view->setFrameShape(QFrame::NoFrame);
-    view->setLineWrapMode(QTextEdit::NoWrap);
-
-    auto *layout = new QVBoxLayout(&dialog);
-    layout->setContentsMargins(12, 12, 12, 12);
-    layout->addWidget(view);
-
-    // ——渲染器：按给定值构建整篇内容（pending 时只放路径行 + 占位）——
-    // 续作仅在对话框存续期（exec 嵌套事件循环内）触发，按引用捕获安全
-    auto renderDocument = [&](const FileMeta &fm, const MediaInfoHelper::Data *mi, bool pending) {
-        const qint64 totalSize = fm.size.has_value() ? *fm.size : 0;
-        view->clear();
-        { // 键列统一停靠宽度；clear 后重设（文档默认选项不随 clear 保留）
-            QTextOption opt = view->document()->defaultTextOption();
-            opt.setTabStopDistance(100.0);
-            view->document()->setDefaultTextOption(opt);
-        }
-        QTextCursor cur(view->document());
-        // 配色与播放列表三色体系对齐（维护者指定）：属性名=正播项蓝、
-        // 属性值=普通未选灰、组标题浅灰；随主题派生（构建期现取，无跟随接线）
-        QTextCharFormat nameFmt;
-        nameFmt.setForeground(AppearanceManager::accentColor(view->palette()));
-        QTextCharFormat valueFmt;
-        valueFmt.setForeground(AppearanceManager::propValueForeground(view->palette()));
-        QTextCharFormat headFmt; // 分组标题：浅灰
-        headFmt.setForeground(AppearanceManager::groupHeadForeground(view->palette()));
-
-        auto appendRow = [&cur, &nameFmt, &valueFmt](const Row &row) {
-            cur.setCharFormat(nameFmt);
-            cur.insertText(row.prop + QStringLiteral(":"));
-            cur.setCharFormat(valueFmt);
-            cur.insertText(QStringLiteral("\t"));
-            cur.insertText(row.value);
-            cur.insertBlock();
-        };
-        auto appendGroup = [&](const QString &title, const QList<Row> &groupRows) {
-            if (groupRows.isEmpty())
-                return;
-            if (!cur.atStart())
-                cur.insertBlock(); // 组间空行
-            cur.setCharFormat(headFmt);
-            cur.insertText(title, headFmt);
-            cur.insertBlock();
-            for (const Row &r : groupRows)
-                appendRow(r);
-        };
-
-        // ——N18 格式化辅助：空格版（与旧版同形态，UI 不变）——
-        auto formatKHzSpaced = [](int sr) -> QString {
-            QString s = QString::number(sr / 1000.0, 'f', 1);
-            if (s.contains(QLatin1Char('.'))) {
-                while (s.endsWith(QLatin1Char('0')))
-                    s.chop(1);
-                if (s.endsWith(QLatin1Char('.')))
-                    s.chop(1);
-            }
-            return s + QStringLiteral(" kHz");
-        };
-        auto formatFpsSpaced = [](double fps) -> QString {
-            QString s = QString::number(fps, 'f', 2);
-            if (s.contains(QLatin1Char('.'))) {
-                while (s.endsWith(QLatin1Char('0')))
-                    s.chop(1);
-                if (s.endsWith(QLatin1Char('.')))
-                    s.chop(1);
-            }
-            return s + QStringLiteral(" fps");
-        };
-        auto formatKbpsSpaced = [](qint64 bps) -> QString {
-            return QString::number((bps + 500) / 1000) + QStringLiteral(" kbps");
-        };
-        // ——常规组：路径 / 大小 / 创建 / 修改 走实体 fileMeta；
-        // 文件格式 / 总时长 走实体 mediaMeta
-        QList<Row> general;
-        // N56 §2.4：属性对话框 File Path 走显示出口（剥凭据）
-        general.append({tr("File Path"), entity.displayUrl()});
-        // N70：紧随路径并列两行——File Name（名称类排序键的取值）与 Display Name（列表行
-        // 上显示的那份名字）。分家后两者在远端表上不再相同，此两行是唯一的核对面；
-        // 值为空则省略该行，与本对话框 Format / Duration 的既有口径一致
-        if (!entity.fileName().isEmpty())
-            general.append({tr("File Name"), entity.fileName()});
-        if (!entity.title().isEmpty())
-            general.append({tr("Display Name"), entity.title()});
-        if (mi && !mi->format.isEmpty())
-            general.append({tr("Format"), mi->format});
-        if (totalSize > 0)
-            general.append({tr("File Size"), Util::formatFileSize(totalSize)});
-        if (fm.created.has_value()) {
-            const QString t = timeText(*fm.created);
-            if (!t.isEmpty())
-                general.append({tr("Created"), t});
-        }
-        if (fm.modified.has_value()) {
-            const QString t = timeText(*fm.modified);
-            if (!t.isEmpty())
-                general.append({tr("Modified"), t});
-        }
-        if (mi && mi->duration.has_value())
-            general.append({tr("Duration"), Util::Time::formatTimeHMS(*mi->duration)});
-
-        // 流"大小"格式化："1.23 GB (82%)"，百分比相对文件总大小
-        auto formatStreamSize = [&](qint64 sz, qint64 filesize) -> QString {
-            if (sz <= 0)
-                return {};
-            const QString sizeStr = Util::formatFileSize(sz);
-            if (filesize <= 0)
-                return sizeStr;
-            const int pct = int(double(sz) / double(filesize) * 100.0 + 0.5);
-            return QStringLiteral("%1 (%2%)").arg(sizeStr).arg(pct);
-        };
-
-        // ——流分组：依次遍历实体媒体元数据 streams，按 kind 分桶
-        auto buildVideoRows = [&](const MediaInfoHelper::Stream &t) -> QList<Row> {
-            QList<Row> rows;
-            if (t.isDefault)
-                rows.append({tr("Default"), tr("Yes")});
-            if (!t.title.isEmpty())
-                rows.append({tr("Title"), t.title});
-            if (!t.language.isEmpty())
-                rows.append({tr("Language"), t.language});
-            if (!t.codec.isEmpty())
-                rows.append({tr("Codec"), t.codec});
-            if (t.width > 0 && t.height > 0)
-                rows.append(
-                    {tr("Resolution"), QStringLiteral("%1 x %2").arg(t.width).arg(t.height)});
-            if (t.frameRate > 0.0)
-                rows.append({tr("Frame Rate"), formatFpsSpaced(t.frameRate)});
-            if (t.bitrate > 0)
-                rows.append({tr("Bitrate"), formatKbpsSpaced(t.bitrate)});
-            const QString sizeStr = formatStreamSize(t.streamSize, totalSize);
-            if (!sizeStr.isEmpty())
-                rows.append({tr("Size"), sizeStr});
-            return rows;
-        };
-        auto buildAudioRows = [&](const MediaInfoHelper::Stream &t) -> QList<Row> {
-            QList<Row> rows;
-            if (t.isDefault)
-                rows.append({tr("Default"), tr("Yes")});
-            if (!t.title.isEmpty())
-                rows.append({tr("Title"), t.title});
-            if (!t.language.isEmpty())
-                rows.append({tr("Language"), t.language});
-            if (!t.codec.isEmpty())
-                rows.append({tr("Codec"), t.codec});
-            if (t.channelCount > 0)
-                rows.append({tr("Channels"), QString::number(t.channelCount)});
-            if (t.sampleRate > 0)
-                rows.append({tr("Sample Rate"), formatKHzSpaced(t.sampleRate)});
-            if (t.bitrate > 0)
-                rows.append({tr("Bitrate"), formatKbpsSpaced(t.bitrate)});
-            const QString sizeStr = formatStreamSize(t.streamSize, totalSize);
-            if (!sizeStr.isEmpty())
-                rows.append({tr("Size"), sizeStr});
-            return rows;
-        };
-        auto buildTextRows = [&](const MediaInfoHelper::Stream &t) -> QList<Row> {
-            QList<Row> rows;
-            if (t.isDefault)
-                rows.append({tr("Default"), tr("Yes")});
-            if (!t.title.isEmpty())
-                rows.append({tr("Title"), t.title});
-            if (!t.language.isEmpty())
-                rows.append({tr("Language"), t.language});
-            if (!t.codec.isEmpty())
-                rows.append({tr("Codec"), t.codec});
-            const QString sizeStr = formatStreamSize(t.streamSize, totalSize);
-            if (!sizeStr.isEmpty())
-                rows.append({tr("Size"), sizeStr});
-            return rows;
-        };
-
-        QList<QList<Row>> videos, audios, texts;
-        if (mi) {
-            for (const auto &s : mi->streams) {
-                switch (s.kind) {
-                case MediaInfoHelper::Stream::Kind::Video:
-                    videos.append(buildVideoRows(s));
-                    break;
-                case MediaInfoHelper::Stream::Kind::Audio:
-                    audios.append(buildAudioRows(s));
-                    break;
-                case MediaInfoHelper::Stream::Kind::Text:
-                    texts.append(buildTextRows(s));
-                    break;
-                default:
-                    break;
-                }
-            }
-        }
-
-        // ——标签组：标题 / 专辑 / 作者 / 发行时间
-        QList<Row> tags;
-        if (mi && !mi->title.isEmpty())
-            tags.append({tr("Title"), mi->title});
-        if (mi && !mi->album.isEmpty())
-            tags.append({tr("Album"), mi->album});
-        if (mi && !mi->performer.isEmpty())
-            tags.append({tr("Author"), mi->performer});
-        if (mi && mi->recordedDate.isValid())
-            tags.append({tr("Released"), timeText(mi->recordedDate)});
-
-        appendGroup(tr("General"), general);
-        for (int i = 0; i < videos.size(); ++i)
-            appendGroup(tr("Video #%1").arg(i + 1), videos[i]);
-        for (int i = 0; i < audios.size(); ++i)
-            appendGroup(tr("Audio #%1").arg(i + 1), audios[i]);
-        for (int i = 0; i < texts.size(); ++i)
-            appendGroup(tr("Subtitle #%1").arg(i + 1), texts[i]);
-        appendGroup(tr("Tags"), tags);
-
-        // ——章节组：每章节一行 `[hh:mm:ss.zzz] 标题`；媒体信息不可用时不显示
-        if (mi && !mi->chapters.isEmpty()) {
-            if (!cur.atStart())
-                cur.insertBlock();
-            cur.setCharFormat(headFmt);
-            cur.insertText(tr("Chapters"), headFmt);
-            cur.insertBlock();
-            for (const auto &c : mi->chapters) {
-                cur.setCharFormat(valueFmt);
-                cur.insertText(QStringLiteral("["));
-                cur.setCharFormat(nameFmt);
-                cur.insertText(Util::Time::formatTimeHMSms(c.timeSeconds));
-                cur.setCharFormat(valueFmt);
-                cur.insertText(QStringLiteral("]\t") + c.title);
-                cur.insertBlock();
-            }
-        }
-
-        // ——N35 pending 占位：空一行后显示"正在读取元数据"（完成后整篇重渲染即移除）——
-        if (pending) {
-            if (!cur.atStart())
-                cur.insertBlock(); // 空行
-            cur.setCharFormat(valueFmt);
-            cur.insertText(tr("Reading metadata..."));
-            cur.insertBlock();
-        }
-
-        // 光标归位到文档开头，避免打开时选区残留
-        view->setTextCursor(QTextCursor(view->document()));
-
-        // 尺寸适配按当前内容行数重估（pending 占位行数少，先小后大可接受）
-        int lineCount =
-            general.size() + videos.size() + audios.size() + texts.size() + tags.size() + 8;
-        for (const auto &g : videos)
-            lineCount += g.size() + 2;
-        for (const auto &g : audios)
-            lineCount += g.size() + 2;
-        for (const auto &g : texts)
-            lineCount += g.size() + 2;
-        if (mi && !mi->chapters.isEmpty())
-            lineCount += mi->chapters.size() + 1; // 组标题 + 每章节一行
-        if (pending)
-            lineCount += 2; // 空行 + "正在读取元数据"占位行
-        dialog.resize(520, qMin(lineCount * 22 + 40, 600));
-    };
-
-    // ——分支一：两类都无需取数（不可算，或已有值含注入）→ 同步出框——
-    if (!needFileMeta && !needMediaMeta) {
-        renderDocument(result->fm, &result->mm,
-                       /*pending=*/false); // N39：恒取 result（已装缓存值）
-        dialog.exec();
-        return;
-    }
-
-    // ——分支二：pending 占位 → 异步求值 → 注入写回 → 重渲染（N35 §2.5）——
-    renderDocument(FileMeta{}, nullptr, /*pending=*/true);
-
-    // N35 修订 2：同步求值 + 结果静默丢弃——关闭对话框仅置关闭旗（事件，非轮询），
-    // 对话框即刻返回；后台任务跑完（在途远端 HEAD ≤ 超时）结果自然蒸发，
-    // 不写缓存、不触碰 GUI。任务体只捕获副本，绝不捕获 this / widget
-    const auto closed = std::make_shared<std::atomic_bool>(false);
-    connect(&dialog, &QDialog::finished, &dialog, [closed] { closed->store(true); });
-
-    const PlaylistEntity::Ptr ent = entityPtr; // 实体本体由共享计数副本保活
-
-    // 续作（GUI）：经注入口写回（唯一合法写点）+ 重渲染。按引用捕获
-    // renderDocument 安全：投递窗口 ⊆ exec 嵌套事件循环 ⊆ 本函数栈帧存续期
-    auto finishRender = [this, &renderDocument, ent, result, closed, needFileMeta, needMediaMeta] {
-        if (closed->load())
-            return; // 关闭即取消：结果静默丢弃，不写回、不重渲染
-        // 求值转发取回的值由 GUI 续作经注入口写回——实体缓存只在 GUI 线程写（N32）。
-        // 失败（空值）同样入缓存：不再重试（N35 §2.4）
-        if (needFileMeta)
-            ent->setFileMeta(result->fm);
-        if (needMediaMeta)
-            ent->setMediaMeta(result->mm);
-        repaintAllLists(); // 写回影响行绘制（时长列回落实体缓存元数据）
-        // N39：渲染恒取 result——未求值的那一类仍是发起时装填的缓存值
-        renderDocument(result->fm, &result->mm, /*pending=*/false);
-    };
-    auto *watcher = new QFutureWatcher<void>(&dialog); // parent = 对话框：随框销毁
-    connect(watcher, &QFutureWatcher<void>::finished, &dialog, finishRender);
-
-    watcher->setFuture(
-        QtConcurrent::run([ent, result, closed, needFileMeta, needMediaMeta](QPromise<void> &) {
-            if (needFileMeta)
-                result->fm = ent->evalFileMeta(); // 同步求值（关闭不中断，结果丢弃）
-            if (needMediaMeta && !closed->load())
-                result->mm = ent->evalMediaMeta();
-        }));
-    // 防御：任务可能在 setFuture 之前就跑完（池线程空闲 + 任务极短），此时 Qt 是否
-    // 补发 finished 不在文档保证之内——立即补判一次，递延到事件循环执行以免在
-    // 发起栈内同步跑续作（与 runJob 同款兜底；closed 守候下幂等，双跑无害）
-    if (watcher->isFinished())
-        QMetaObject::invokeMethod(this, finishRender, Qt::QueuedConnection);
-
+    PlaylistPropertiesDialog dialog(this, entityPtr);
+    connect(&dialog, &PlaylistPropertiesDialog::metadataCommitted, this,
+            &PlaylistWidget::repaintAllLists);
     dialog.exec();
 }
-
-// N47：容器属性对话框——同步即时（容器数据枚举时已齐，无异步求值、无 pending 态、
-// 无媒体流分组）。渲染视觉语言与实体属性对话框一致（只读文本框、制表对齐、
-// 三色体系），数据逻辑独立实现，不动 showPropertiesDialog
 void PlaylistWidget::showContainerPropertiesDialog(const PlaylistProvider::Container &container,
                                                    const QString &fallbackPath) {
-    auto timeText = [](const QDateTime &dt) {
-        return dt.isValid() ? dt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")) : QString();
-    };
-
-    struct Row {
-        QString prop;
-        QString value;
-    };
-    QList<Row> rows;
-    rows.append({tr("Name"), container.title});
-    // 路径行恒有内容：path 缺失回退相对路径（§2.2），缺省两者皆空才省略
-    const QString path = !container.path.isEmpty() ? container.path : fallbackPath;
-    if (!path.isEmpty())
-        rows.append({tr("Path"), path});
-    if (container.meta) {
-        if (container.meta->created.has_value()) {
-            const QString t = timeText(*container.meta->created);
-            if (!t.isEmpty())
-                rows.append({tr("Created"), t});
-        }
-        if (container.meta->modified.has_value()) {
-            const QString t = timeText(*container.meta->modified);
-            if (!t.isEmpty())
-                rows.append({tr("Modified"), t});
-        }
-    }
-    // 大小行一律不显示（§2.2）：目录大小无统计意义，WebDAV 恒未知
-
-    QDialog dialog(this);
-    dialog.setWindowTitle(tr("Properties"));
-    auto *view = new QTextEdit(&dialog);
-    view->setReadOnly(true);
-    view->setFrameShape(QFrame::NoFrame);
-    view->setLineWrapMode(QTextEdit::NoWrap);
-
-    auto *layout = new QVBoxLayout(&dialog);
-    layout->setContentsMargins(12, 12, 12, 12);
-    layout->addWidget(view);
-
-    view->clear();
-    { // 键列统一停靠宽度（与实体属性对话框同值）
-        QTextOption opt = view->document()->defaultTextOption();
-        opt.setTabStopDistance(100.0);
-        view->document()->setDefaultTextOption(opt);
-    }
-    QTextCursor cur(view->document());
-    // 配色与实体属性对话框一致：属性名蓝、属性值灰；随主题派生（构建期现取）
-    QTextCharFormat nameFmt;
-    nameFmt.setForeground(AppearanceManager::accentColor(view->palette()));
-    QTextCharFormat valueFmt;
-    valueFmt.setForeground(AppearanceManager::propValueForeground(view->palette()));
-    for (const Row &row : rows) {
-        cur.setCharFormat(nameFmt);
-        cur.insertText(row.prop + QStringLiteral(":"));
-        cur.setCharFormat(valueFmt);
-        cur.insertText(QStringLiteral("\t"));
-        cur.insertText(row.value);
-        cur.insertBlock();
-    }
-
-    // 光标归位到文档开头，避免打开时选区残留
-    view->setTextCursor(QTextCursor(view->document()));
-
-    dialog.resize(520, qMin(int(rows.size()) * 22 + 40, 600));
+    PlaylistPropertiesDialog dialog(this, container, fallbackPath);
     dialog.exec();
 }
 
@@ -4280,81 +4091,87 @@ void PlaylistWidget::contextMenuEvent(QContextMenuEvent *event) {
     // N9：按右键落点分区——tab 表头与列表主体各自独立菜单。
     // 区域判定用几何（覆盖表头空白区与两侧滚动箭头）：箭头控件是 QTabBar 的
     // 子按钮，按控件类型判定会误入主体菜单分支
-    QWidget *underMouse = childAt(event->pos());
-    if (tabBar()->geometry().contains(event->pos())) {
-        // 动作作用于右键实际命中的 tab；hitTab=-1（空白区/滚动箭头）＝无作用对象，
-        // 此时菜单仅"新建播放列表"可用
-        const QPoint barPos = tabBar()->mapFrom(this, event->pos());
-        int hitTab = tabBar()->tabAt(barPos);
-        // 滚动箭头是表头的子按钮且叠压边缘表头：命中按钮即视为空白区，
-        // 否则 tabAt 的纯几何查询会返回其下方被遮盖的表头
-        if (hitTab >= 0) {
-            for (QObject *c : tabBar()->children()) {
-                if (auto *b = qobject_cast<QToolButton *>(c);
-                    b && b->isVisible() && b->geometry().contains(barPos)) {
-                    hitTab = -1;
-                    break;
-                }
+    if (tabBar()->geometry().contains(event->pos()))
+        showTabBarContextMenu(event);
+    else
+        showListContextMenu(event);
+}
+
+void PlaylistWidget::showTabBarContextMenu(QContextMenuEvent *event) {
+    // 动作作用于右键实际命中的 tab；hitTab=-1（空白区/滚动箭头）＝无作用对象，
+    // 此时菜单仅"新建播放列表"可用
+    const QPoint barPos = tabBar()->mapFrom(this, event->pos());
+    int hitTab = tabBar()->tabAt(barPos);
+    // 滚动箭头是表头的子按钮且叠压边缘表头：命中按钮即视为空白区，
+    // 否则 tabAt 的纯几何查询会返回其下方被遮盖的表头
+    if (hitTab >= 0) {
+        for (QObject *c : tabBar()->children()) {
+            if (auto *b = qobject_cast<QToolButton *>(c);
+                b && b->isVisible() && b->geometry().contains(barPos)) {
+                hitTab = -1;
+                break;
             }
         }
-        // 弹层父指针挂顶层窗口：原生视频区与 splitter 内容叠压（N3）使 Qt 把
-        // splitter 隐式原生化，QMenuPrivate::transientParentWindow 会取
-        // nativeParentWidget 的窗口句柄当 transient parent，挂 splitter 之下的
-        // 控件时该句柄非顶层而触发 "must be a top level window" 警告
-        QMenu menu(window());
-        // N62 §2.4：按名快速跳转组——一项一列表，序 = tab 序（改序与复制后菜单自动
-        // 同步）；文本取列表对象的名（权威在列表对象，tab 文本只是镜像，N57 §2.6），
-        // 默认列表的名构造期即 defaultListDisplayName。勾选 = 当前停留的 tab，恒可用
-        // （跳转不需要作用对象，与 New Playlist 同档）；执行一律走 requestTab（N19
-        // 统一入口），点当前项同索引早退无副作用。序即键：分发处按组内动作序号取
-        // 目标下标，不另存映射表
-        QActionGroup *jumpGroup = new QActionGroup(&menu);
-        for (int i = 0; i < count(); ++i) {
-            const Playlist *l = listOf(i);
-            QAction *act = menu.addAction(l ? l->name() : tabText(i));
-            act->setCheckable(true);
-            act->setChecked(i == currentIndex());
-            jumpGroup->addAction(act);
-        }
-        menu.addSeparator();
-        QAction *newTabAction = menu.addAction(tr("New Playlist"));
-        // N62 §2.3：点一下立即复制同配置同条目的新表（落末尾并激活），无对话框
-        QAction *duplicateAction = menu.addAction(tr("Duplicate Playlist"));
-        QAction *closeTabAction = menu.addAction(tr("Delete Playlist"));
-        duplicateAction->setEnabled(hitTab > 0);
-        closeTabAction->setEnabled(hitTab > 0); // 默认 tab 与空白区均无复制/删除
-        // N62 §2.2 / §2.5：改序组——前移 = 朝表头起点（索引减小），后移 = 朝表尾；
-        // 轴向词不进文案，表头布局改纵向时语义照旧成立。前移在 hitTab = 1 置灰即
-        // "不许越过默认 tab"这条不变量在菜单上的表达
-        menu.addSeparator();
-        QAction *moveForwardAction = menu.addAction(tr("Move Forward"));
-        QAction *moveBackwardAction = menu.addAction(tr("Move Backward"));
-        moveForwardAction->setEnabled(hitTab > 1);
-        moveBackwardAction->setEnabled(hitTab > 0 && hitTab < count() - 1);
-        menu.addSeparator();
-        QAction *settingsAction = menu.addAction(tr("Playlist Settings…"));
-        settingsAction->setEnabled(hitTab > 0); // 默认 tab 与空白区无设置
-
-        QAction *chosen = menu.exec(event->globalPos());
-        if (!chosen)
-            return;
-        if (const int jumpIndex = jumpGroup->actions().indexOf(chosen); jumpIndex >= 0)
-            requestTab(jumpIndex); // 忙时排队（N19）；本菜单空闲态弹出，即 setCurrentIndex
-        else if (chosen == newTabAction)
-            createNewList();
-        else if (chosen == duplicateAction)
-            duplicateList(hitTab);
-        else if (chosen == closeTabAction)
-            removeTabAt(hitTab);
-        else if (chosen == moveForwardAction)
-            reorderList(hitTab, hitTab - 1);
-        else if (chosen == moveBackwardAction)
-            reorderList(hitTab, hitTab + 1);
-        else if (chosen == settingsAction)
-            openListSettings(hitTab);
-        return;
     }
+    // 弹层父指针挂顶层窗口：原生视频区与 splitter 内容叠压（N3）使 Qt 把
+    // splitter 隐式原生化，QMenuPrivate::transientParentWindow 会取
+    // nativeParentWidget 的窗口句柄当 transient parent，挂 splitter 之下的
+    // 控件时该句柄非顶层而触发 "must be a top level window" 警告
+    QMenu menu(window());
+    // N62 §2.4：按名快速跳转组——一项一列表，序 = tab 序（改序与复制后菜单自动
+    // 同步）；文本取列表对象的名（权威在列表对象，tab 文本只是镜像，N57 §2.6），
+    // 默认列表的名构造期即 defaultListDisplayName。勾选 = 当前停留的 tab，恒可用
+    // （跳转不需要作用对象，与 New Playlist 同档）；执行一律走 requestTab（N19
+    // 统一入口），点当前项同索引早退无副作用。序即键：分发处按组内动作序号取
+    // 目标下标，不另存映射表
+    QActionGroup *jumpGroup = new QActionGroup(&menu);
+    for (int i = 0; i < count(); ++i) {
+        const Playlist *l = listOf(i);
+        QAction *act = menu.addAction(l ? l->name() : tabText(i));
+        act->setCheckable(true);
+        act->setChecked(i == currentIndex());
+        jumpGroup->addAction(act);
+    }
+    menu.addSeparator();
+    QAction *newTabAction = menu.addAction(tr("New Playlist"));
+    // N62 §2.3：点一下立即复制同配置同条目的新表（落末尾并激活），无对话框
+    QAction *duplicateAction = menu.addAction(tr("Duplicate Playlist"));
+    QAction *closeTabAction = menu.addAction(tr("Delete Playlist"));
+    duplicateAction->setEnabled(hitTab > 0);
+    closeTabAction->setEnabled(hitTab > 0); // 默认 tab 与空白区均无复制/删除
+    // N62 §2.2 / §2.5：改序组——前移 = 朝表头起点（索引减小），后移 = 朝表尾；
+    // 轴向词不进文案，表头布局改纵向时语义照旧成立。前移在 hitTab = 1 置灰即
+    // "不许越过默认 tab"这条不变量在菜单上的表达
+    menu.addSeparator();
+    QAction *moveForwardAction = menu.addAction(tr("Move Forward"));
+    QAction *moveBackwardAction = menu.addAction(tr("Move Backward"));
+    moveForwardAction->setEnabled(hitTab > 1);
+    moveBackwardAction->setEnabled(hitTab > 0 && hitTab < count() - 1);
+    menu.addSeparator();
+    QAction *settingsAction = menu.addAction(tr("Playlist Settings…"));
+    settingsAction->setEnabled(hitTab > 0); // 默认 tab 与空白区无设置
 
+    QAction *chosen = menu.exec(event->globalPos());
+    if (!chosen)
+        return;
+    if (const int jumpIndex = jumpGroup->actions().indexOf(chosen); jumpIndex >= 0)
+        requestTab(jumpIndex); // 忙时排队（N19）；本菜单空闲态弹出，即 setCurrentIndex
+    else if (chosen == newTabAction)
+        createNewList();
+    else if (chosen == duplicateAction)
+        duplicateList(hitTab);
+    else if (chosen == closeTabAction)
+        removeTabAt(hitTab);
+    else if (chosen == moveForwardAction)
+        reorderList(hitTab, hitTab - 1);
+    else if (chosen == moveBackwardAction)
+        reorderList(hitTab, hitTab + 1);
+    else if (chosen == settingsAction)
+        openListSettings(hitTab);
+}
+
+void PlaylistWidget::showListContextMenu(QContextMenuEvent *event) {
+    QWidget *underMouse = childAt(event->pos());
     // ——列表主体菜单（原全量菜单剔除新建/删除/重命名三项）——
     PlaylistListView *list = viewAt(currentIndex());
     const int tab = currentIndex();
@@ -4363,8 +4180,8 @@ void PlaylistWidget::contextMenuEvent(QContextMenuEvent *event) {
 
     // 右键落点命中检测：条目级操作以命中的行为作用对象。
     // 注意 childAt 命中的是 QListWidget 的 viewport（孙级），需回溯一级
-    m_menuTargetList = nullptr;
-    m_menuTargetRow = -1;
+    PlaylistListView *menuTargetList = nullptr; // 右键命中的列表与行（空白处为空）
+    int menuTargetRow = -1;
     PlaylistListView *hitList = underMouse ? qobject_cast<PlaylistListView *>(underMouse) : nullptr;
     if (!hitList && underMouse)
         hitList = qobject_cast<PlaylistListView *>(underMouse->parentWidget());
@@ -4372,35 +4189,34 @@ void PlaylistWidget::contextMenuEvent(QContextMenuEvent *event) {
         const int row =
             hitList->indexAt(hitList->viewport()->mapFromGlobal(event->globalPos())).row();
         if (row >= 0) {
-            m_menuTargetList = hitList;
-            m_menuTargetRow = row;
+            menuTargetList = hitList;
+            menuTargetRow = row;
         }
     }
     // N19/N45：占位行 / 上一级行不是文件——命中即视为空目标
     // （复制/属性/定位全禁用，仅保留刷新与排序）。
     // N47：容器行不再视为空目标（属性 / 复制 / 本地打开按 §2.4 启停）
-    if (m_menuTargetList && m_menuTargetRow >= 0 &&
-        !isEntityRow(m_menuTargetList->item(m_menuTargetRow)) &&
-        !isContainerRow(m_menuTargetList->item(m_menuTargetRow))) {
-        m_menuTargetList = nullptr;
-        m_menuTargetRow = -1;
+    if (menuTargetList && menuTargetRow >= 0 && !isEntityRow(menuTargetList->item(menuTargetRow)) &&
+        !isContainerRow(menuTargetList->item(menuTargetRow))) {
+        menuTargetList = nullptr;
+        menuTargetRow = -1;
     }
     // N26：目标行实体的共享计数副本——menu.exec() 的嵌套事件循环可能处理 mpv 推送，
     // 触发收编重建默认 tab（实体被整体释放），裸指针/引用届时即悬空；
     // 副本保活到分发结束，对话框读取的是存活实体（内容与右键时刻一致）
     PlaylistEntity::Ptr targetEntity =
-        m_menuTargetList ? entityPtrAt(m_menuTargetList, m_menuTargetRow) : nullptr;
+        menuTargetList ? entityPtrAt(menuTargetList, menuTargetRow) : nullptr;
     const QString targetUrl = targetEntity ? targetEntity->path() : QString();
     // N47：容器目标的按值副本（实体行为空；菜单 exec 期间持有安全，见 containerAt）。
     // 展示路径取 path，缺失回退相对路径（标题拼接，与 tooltip 同口径，§2.2）；
     // 复制 / 打开只用 path 本体，不用回退值
     const std::optional<PlaylistProvider::Container> targetContainer =
-        m_menuTargetList ? containerAt(m_menuTargetList, m_menuTargetRow) : std::nullopt;
+        menuTargetList ? containerAt(menuTargetList, menuTargetRow) : std::nullopt;
     const QString containerPath = targetContainer ? targetContainer->path : QString();
     QString containerFallback;
     if (targetContainer) {
         QStringList titles;
-        for (const PathSeg &seg : m_menuTargetList->browsePath())
+        for (const PathSeg &seg : menuTargetList->browsePath())
             titles << seg.title;
         containerFallback = relativePathText(titles + QStringList{targetContainer->title});
     }
@@ -4697,7 +4513,7 @@ void PlaylistWidget::removeTabAt(int tabIndex) {
     if (playingRetired) {
         emit stopRequested();
         emit clearRequested();
-        m_playingUuid = kDefaultListUuid; // 同步目标归位默认列表（身份判据，不是位置）
+        m_playingUuid = QUuid(); // 停播即清目标，停止态无在播列表
     }
     if (closing) {
         // ①（§2.7 关闭定序）在途批次若目标即本表，先作废
@@ -5108,8 +4924,8 @@ void PlaylistWidget::openListSettings(int tabIndex) {
 
     const bool wasPlaying = (tabIndex == playingTabIndex());
     if (wasPlaying) {
-        emit stopRequested();             // 纯 stop 清空 mpv 侧列表（AGENTS 陷阱条目）
-        m_playingUuid = kDefaultListUuid; // 同步目标归位默认列表（空列表推送由回刷忽略）
+        emit stopRequested();    // 纯 stop 清空 mpv 侧列表（AGENTS 陷阱条目）
+        m_playingUuid = QUuid(); // 停播即清目标，停止态无在播列表
     }
 
     // N57 §2.7 换身：替换提供者即换身，身份与名字不动（视图不再持有提供者）

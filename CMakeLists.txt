@@ -399,6 +399,8 @@ add_library(oxbowcore MODULE
     src/ui/OpenUrlDialog.h
     src/ui/OsdController.cpp
     src/ui/OsdController.h
+    src/ui/PlaylistPropertiesDialog.cpp
+    src/ui/PlaylistPropertiesDialog.h
     src/ui/ScriptActionHost.cpp
     src/ui/ScriptActionHost.h
     src/ui/ScriptActionSpec.cpp
