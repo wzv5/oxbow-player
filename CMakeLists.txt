@@ -507,11 +507,7 @@ if(OXBOW_WITH_RCLONE_CRYPT)
     target_sources(oxbowcore PRIVATE ${OXBOW_RCLONE_CRYPT_SOURCES}
                                      ${OXBOW_RCLONE_CRYPT_PLATFORM_SOURCES})
     target_link_libraries(oxbowcore PRIVATE Sodium::Sodium ${OXBOW_RCLONE_CRYPT_PLATFORM_LIBS})
-    # 宏只给两个接入点：target 级定义会让全部 oxbowcore 单元的编译选项带 -D，跨构建的 ccache 一条也命不中
-    set_source_files_properties(
-        src/entities/PlaylistEntity.cpp
-        src/providers/ProviderCatalog.cpp
-        PROPERTIES COMPILE_DEFINITIONS OXBOW_WITH_RCLONE_CRYPT)
+    target_compile_definitions(oxbowcore PRIVATE OXBOW_WITH_RCLONE_CRYPT)
 endif()
 
 # 纯逻辑两模块核心与测试库都编，作业与向导 UI 只进核心

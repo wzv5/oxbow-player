@@ -112,30 +112,17 @@ jobs:
       - name: Install deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y ccache pkg-config qt6-base-dev qt6-svg-dev qt6-tools-dev qt6-l10n-tools qt6-translations-l10n libsodium-dev libssl-dev libx11-dev libmpv-dev libmediainfo-dev
+          sudo apt-get install -y pkg-config qt6-base-dev qt6-svg-dev qt6-tools-dev qt6-l10n-tools qt6-translations-l10n libsodium-dev libssl-dev libx11-dev libmpv-dev libmediainfo-dev
 
       - name: Configure and build (with crypt)
-        env:
-          CCACHE_BASEDIR: ${{ github.workspace }}/build-crypt
-          CCACHE_NOHASHDIR: "1"
         run: |
-          cmake -B build-crypt -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DOXBOW_WITH_RCLONE_CRYPT=ON \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake -B build-crypt -G Ninja -DCMAKE_BUILD_TYPE=Release -DOXBOW_WITH_RCLONE_CRYPT=ON
           cmake --build build-crypt
 
       - name: Configure and build (without crypt)
-        env:
-          CCACHE_BASEDIR: ${{ github.workspace }}/build-no-rclone-crypt
-          CCACHE_NOHASHDIR: "1"
         run: |
-          cmake -B build-no-rclone-crypt -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DOXBOW_WITH_RCLONE_CRYPT=OFF \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake -B build-no-rclone-crypt -G Ninja -DCMAKE_BUILD_TYPE=Release -DOXBOW_WITH_RCLONE_CRYPT=OFF
           cmake --build build-no-rclone-crypt
-
-      - name: ccache stats
-        run: ccache -s
 
       - name: Package
         run: |
@@ -230,12 +217,12 @@ jobs:
             /opt/local/etc/macports/macports.conf
           grep -q '^buildfromsource[[:space:]]*never' /opt/local/etc/macports/macports.conf
           sudo port install qt6-qtbase qt6-qttools qt6-qttranslations qt6-qtsvg \
-            mpv mediainfolib libsodium
+            mpv mediainfolib libsodium openssl3
 
       - name: Configure and build
         run: |
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_PREFIX_PATH="/opt/local;/usr/local/opt/openssl@3"
+            -DCMAKE_PREFIX_PATH=/opt/local
           cmake --build build
 
       - name: Package
