@@ -6,10 +6,9 @@
 
 namespace {
 
-// N152：滑条左键点击跳转只靠改写两条样式提示达成——absolute 收编左中键、
-// page 清空；其余提示与绘制原样转发基样式，外观不变。文件级私有类，只此一处
-// 消费（apply 套用时包裹基样式），不进头文件。
-class SliderClickStyle : public QProxyStyle {
+// N227：样式提示归一化层。macOS 原生样式默认把表单标签右对齐、整块居中、
+// 域按 sizeHint 定宽，与其余平台不一致；同类样式差异在此加规则，不逐表单写策略。
+class NormalizedStyleProxy : public QProxyStyle {
   public:
     using QProxyStyle::QProxyStyle;
 
@@ -21,6 +20,12 @@ class SliderClickStyle : public QProxyStyle {
             return int(Qt::LeftButton | Qt::MiddleButton);
         case SH_Slider_PageSetButtons:
             return int(Qt::NoButton);
+        case SH_FormLayoutLabelAlignment:
+            return int(Qt::AlignLeft);
+        case SH_FormLayoutFormAlignment:
+            return int(Qt::AlignLeft | Qt::AlignTop);
+        case SH_FormLayoutFieldGrowthPolicy:
+            return int(QFormLayout::AllNonFixedFieldsGrow);
         default:
             return QProxyStyle::styleHint(hint, option, widget, returnData);
         }
@@ -58,7 +63,7 @@ void AppearanceManager::apply(const QString &styleRaw, const QString &colorSchem
     QStyle *current = QApplication::style();
     if (target != current->objectName() || current != m_styleProxy) {
         if (QStyle *base = QStyleFactory::create(target)) {
-            auto *proxy = new SliderClickStyle(base);
+            auto *proxy = new NormalizedStyleProxy(base);
             proxy->setObjectName(base->objectName());
             QApplication::setStyle(proxy);
             m_styleProxy = proxy;

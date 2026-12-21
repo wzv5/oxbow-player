@@ -54,6 +54,7 @@
 #include "ui/BookmarkEditorDialog.h"
 #include "ui/CacheStatusOsd.h" // N153：缓冲状态 OSD
 #include "ui/ChapterSlider.h"
+#include "ui/ControlBarButton.h" // N227：控制行与静音钮的 macOS 原生样式自绘
 #include "ui/CustomToolListDialog.h"
 #include "ui/FilterListWidget.h"
 #include "ui/FrameMetrics.h"     // N156 / N219：窗框几何换算与手势判定（纯函数单源）
@@ -1009,7 +1010,7 @@ QWidget *MainWindow::createLeftArea() {
     seekLayout->addSpacing(8);
     // N38：原 "Volume" 文本标签改图标按钮——点击切换静音，图标态经 mpv 推送驱动；
     // 与 Play 菜单静音项共用同一 QAction 实例（bindButton 统一接线）
-    m_muteButton = new QToolButton;
+    m_muteButton = new MuteButton;
     m_muteButton->setAutoRaise(true);
     m_muteButton->setFixedSize(24, 24);
     m_muteButton->setToolTip(tr("Mute"));
@@ -1032,16 +1033,16 @@ QWidget *MainWindow::createLeftArea() {
     auto *controlLayout = new QHBoxLayout(controlRow);
     controlLayout->setContentsMargins(8, 0, 8, 8);
     controlLayout->setSpacing(8);
-    m_playButton = new QPushButton(QString());
+    m_playButton = new ControlBarButton;
     m_playButton->setToolTip(tr("Play/Pause"));
     m_playButton->setFixedSize(36, 36);
-    m_stopButton = new QPushButton(QString());
+    m_stopButton = new ControlBarButton;
     m_stopButton->setToolTip(tr("Stop"));
     m_stopButton->setFixedSize(36, 36);
-    m_prevButton = new QPushButton(QString());
+    m_prevButton = new ControlBarButton;
     m_prevButton->setToolTip(tr("Previous File"));
     m_prevButton->setFixedSize(36, 36);
-    m_nextButton = new QPushButton(QString());
+    m_nextButton = new ControlBarButton;
     m_nextButton->setToolTip(tr("Next File"));
     m_nextButton->setFixedSize(36, 36);
     m_timeLabel = new QLabel(QStringLiteral("00:00 / 00:00"));
@@ -1053,14 +1054,14 @@ QWidget *MainWindow::createLeftArea() {
                           kTimeLabelSlackPx;
         m_timeLabel->setFixedWidth(width);
     }
-    m_trackButton = new QPushButton(QString());
+    m_trackButton = new ControlBarButton;
     m_trackButton->setToolTip(tr("Select Track"));
     m_trackButton->setFixedSize(36, 36);
     m_trackButton->hide();
-    m_settingsButton = new QPushButton(QString());
+    m_settingsButton = new ControlBarButton;
     m_settingsButton->setToolTip(tr("Settings"));
     m_settingsButton->setFixedSize(36, 36);
-    m_playlistToggle = new QPushButton(QString());
+    m_playlistToggle = new ControlBarButton;
     m_playlistToggle->setToolTip(tr("Show/Hide Playlist"));
     m_playlistToggle->setFixedSize(36, 36);
     m_playlistToggle->setCheckable(true);
@@ -5560,7 +5561,7 @@ void MainWindow::rebuildControlBarButtons() {
             continue;
         if (!toolIsRenderable(tool))
             continue; // N173：绑定落空 / 隐藏不建按钮，m_customToolButtons 不留空位
-        auto *button = new QPushButton(QString());
+        auto *button = new ControlBarButton;
         // icon / tooltip 非空即覆盖，空值回退 barIcon 与名字末段；checked 落按钮
         // 激活态，disabled 置灰
         const std::optional<ScriptActionSpec::ScriptAction> action = boundAction(tool);

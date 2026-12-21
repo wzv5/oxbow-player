@@ -1258,7 +1258,6 @@ void SettingsDialog::buildUi() {
         form->setContentsMargins(0, 0, 0, 0);
         form->setHorizontalSpacing(8);
         form->setVerticalSpacing(8);
-        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
 
         for (const auto &itemRef : cat.items) {
             const SettingItem *item = &itemRef;

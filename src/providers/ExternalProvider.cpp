@@ -661,7 +661,6 @@ class ExternalSettingsPage : public ProviderSettingsPage {
         layout->setContentsMargins(0, 0, 0, 0);
         auto *form = new QFormLayout;
         form->setContentsMargins(0, 0, 0, 0);
-        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
 
         m_pathEdit = new QLineEdit;
         auto *row = new QHBoxLayout;

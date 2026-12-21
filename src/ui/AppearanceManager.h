@@ -19,7 +19,7 @@ class AppearanceManager {
   public:
     AppearanceManager();
 
-    // 套用两个原始取值：样式——当前不是带跳转代理的同名样式即重套（N152：启动期
+    // 套用两个原始取值：样式——当前不是带归一化代理的同名样式即重套（N152：启动期
     // Auto 档同名也要包一次代理，运行期同名且已包代理才跳过），配色无条件
     // setColorScheme（Unknown 即系统跟随）；配色必须排在样式之后——setStyle 会
     // 重置应用调色板
@@ -112,6 +112,7 @@ class AppearanceManager {
     }
 
     QString m_platformDefaultStyle; // 构造时捕获的平台默认样式名
-    // N152：当前服役的滑条跳转代理；样式被替换时 setStyle 删旧代理，QPointer 自动归空
+    // N227：当前生效的样式提示归一化代理；样式被替换时 setStyle 删旧代理，
+    // QPointer 自动归空
     QPointer<QStyle> m_styleProxy;
 };

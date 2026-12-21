@@ -370,6 +370,8 @@ add_library(oxbowcore MODULE
     src/ui/CacheStatusOsd.h
     src/ui/ChapterSlider.cpp
     src/ui/ChapterSlider.h
+    src/ui/ControlBarButton.cpp
+    src/ui/ControlBarButton.h
     src/ui/CustomToolListDialog.cpp
     src/ui/CustomToolListDialog.h
     src/ui/ExtensionFilterEdit.cpp

@@ -160,7 +160,6 @@ class ScriptListSettingsPage : public ProviderSettingsPage {
         layout->setContentsMargins(0, 0, 0, 0);
         auto *form = new QFormLayout;
         form->setContentsMargins(0, 0, 0, 0);
-        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
 
         // 可编辑下拉：首项恒为空串（取不到通道时等同普通输入框）
         m_idCombo = new QComboBox;
