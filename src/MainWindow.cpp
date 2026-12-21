@@ -4397,13 +4397,13 @@ void MainWindow::applyPlayIcon(bool paused) {
 }
 
 // 控制行与静音 / 开关 / 齿轮图标按当前调色板重灌——图标内容不随调色板自绘，故初值与
-// 外观事件共用这一出口，幂等。开关钮 On 态取 HighlightedText：勾选态底色是样式的
-// Highlight，图标取其配套前景。首行守卫兜住控件树建成前到达的样式事件
+// 外观事件共用这一出口，幂等。开关钮 On 态取 checkedIconTint：勾选底与 HighlightedText
+// 无固定配套，按真实绘制路径实测取色。首行守卫兜住控件树建成前到达的样式事件
 void MainWindow::retintIcons() {
     if (!m_playButton)
         return;
     const QColor tint = palette().color(QPalette::WindowText);
-    const QColor onTint = palette().color(QPalette::HighlightedText);
+    const QColor onTint = m_appearance->checkedIconTint();
     applyPlayIcon(m_playIconPaused);
     m_stopButton->setIcon(Ui::themedIcon(App::iconStop(), tint));
     m_prevButton->setIcon(Ui::themedIcon(App::iconSkipPrevious(), tint));
@@ -4413,7 +4413,7 @@ void MainWindow::retintIcons() {
     m_playlistToggle->setIcon(Ui::themedIcon(App::iconFormatListBulleted(), tint, onTint));
     applyMuteState(m_muteAction->isChecked());
     // N168：按表位重染，含当前隐藏的按钮；N173：工具按钮可被脚本置成 checkable，
-    // 与列表开关同取 On 态配套前景
+    // 与列表开关同取 checkedIconTint
     for (int i = 0; i < m_customToolButtons.size(); ++i)
         m_customToolButtons.at(i)->setIcon(
             Ui::themedIcon(m_customToolIconNames.at(i), tint, onTint));
@@ -5581,10 +5581,10 @@ void MainWindow::rebuildControlBarButtons() {
         button->setFixedSize(36, 36);
         button->setIconSize(QSize(24, 24));
         button->setFocusPolicy(Qt::NoFocus);
-        // 双色染色与列表开关同理：绑定动作可把按钮置成 checkable，On 态配套前景
-        // 才压得住勾选底色；非 checkable 按钮取不到 QIcon::On，多传一参无副作用
+        // 绑定动作可把按钮置成 checkable，与列表开关同取 checkedIconTint；非 checkable
+        // 按钮取不到 QIcon::On，多传一参无副作用
         button->setIcon(Ui::themedIcon(iconName, palette().color(QPalette::WindowText),
-                                       palette().color(QPalette::HighlightedText)));
+                                       m_appearance->checkedIconTint()));
         connect(button, &QAbstractButton::pressed, this, &MainWindow::resetFocusBaseline);
         connect(button, &QPushButton::clicked, this, [this, tool] { runTool(tool); });
         (tool.barSide == BarSide::Right ? m_rightToolBar : m_leftToolBar)->addButton(button);

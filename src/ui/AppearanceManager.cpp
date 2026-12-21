@@ -2,6 +2,7 @@
 
 #include "AppearanceManager.h"
 
+#include "ControlBarButton.h"
 #include "Logging.h"
 
 namespace {
@@ -34,6 +35,69 @@ class NormalizedStyleProxy : public QProxyStyle {
 
 } // namespace
 
+// N176：勾选态前景取色器。宿主用静置的真实 ControlBarButton，测量与真实按钮共用
+// paintEvent（含 macOS 自绘分支）；调色板随应用事件自动重解析，故缓存键直接存
+// 样式名与宿主调色板（皆 COW，稳态零分配），不另接外观事件。
+class CheckedTintProbe {
+  public:
+    // 尺寸与控制栏可勾选按钮同构（36×36、图标位 24）；不设常量，改它必须连真实按钮一起改
+    CheckedTintProbe() {
+        m_probe.setCheckable(true);
+        m_probe.setChecked(true);
+        m_probe.setFixedSize(36, 36);
+        m_probe.setIconSize(QSize(24, 24));
+    }
+
+    QColor tint() {
+        const QString styleName = QApplication::style()->objectName();
+        const QPalette pal = m_probe.palette();
+        if (m_style == styleName && m_palette == pal && m_value.isValid())
+            return m_value;
+        m_style = styleName;
+        m_palette = pal;
+        m_value = AppearanceManager::pickIconTint(measure(), pal);
+        return m_value;
+    }
+
+  private:
+    // 先垫 Window 底再 render：WinUI 那族填充自带 alpha，垫底才得到屏幕上的合成色；
+    // 只取中心 1/2 内 alpha≥200 的像素，避开描边与圆角的抗锯齿混色。
+    QColor measure() {
+        QPixmap pixmap(36, 36);
+        pixmap.fill(m_probe.palette().color(QPalette::Window));
+        {
+            QPainter painter(&pixmap);
+            m_probe.render(&painter);
+        }
+        const QImage image = pixmap.toImage();
+        const int low = 36 / 4;
+        const int high = 36 - low;
+        long long sumRed = 0, sumGreen = 0, sumBlue = 0;
+        int solid = 0, total = 0;
+        for (int y = low; y < high; ++y) {
+            for (int x = low; x < high; ++x) {
+                const QRgb rgb = image.pixel(x, y);
+                ++total;
+                if (qAlpha(rgb) < 200)
+                    continue;
+                sumRed += qRed(rgb);
+                sumGreen += qGreen(rgb);
+                sumBlue += qBlue(rgb);
+                ++solid;
+            }
+        }
+        if (solid * 2 <= total)
+            return QColor();
+        return QColor(qRound(sumRed / double(solid)), qRound(sumGreen / double(solid)),
+                      qRound(sumBlue / double(solid)));
+    }
+
+    ControlBarButton m_probe;
+    QString m_style;
+    QPalette m_palette;
+    QColor m_value;
+};
+
 QStringList AppearanceManager::availableStyles() { return QStyleFactory::keys(); }
 
 QString AppearanceManager::resolveStyle(const QString &raw, const QStringList &available,
@@ -56,7 +120,10 @@ Qt::ColorScheme AppearanceManager::resolveColorScheme(const QString &raw) {
 }
 
 AppearanceManager::AppearanceManager()
-    : m_platformDefaultStyle(QApplication::style()->objectName()) {}
+    : m_platformDefaultStyle(QApplication::style()->objectName()),
+      m_checkedTint(std::make_unique<CheckedTintProbe>()) {}
+
+AppearanceManager::~AppearanceManager() = default;
 
 void AppearanceManager::apply(const QString &styleRaw, const QString &colorSchemeRaw) {
     const QString target = resolveStyle(styleRaw, availableStyles(), m_platformDefaultStyle);
@@ -76,3 +143,16 @@ void AppearanceManager::apply(const QString &styleRaw, const QString &colorSchem
     }
     QGuiApplication::styleHints()->setColorScheme(resolveColorScheme(colorSchemeRaw));
 }
+
+QColor AppearanceManager::pickIconTint(const QColor &bg, const QPalette &pal) {
+    const QColor highlighted = pal.color(QPalette::HighlightedText);
+    const QColor windowText = pal.color(QPalette::WindowText);
+    if (!bg.isValid())
+        return windowText;
+    const int bgGray = qGray(bg.rgb());
+    const int onDiff = qAbs(bgGray - qGray(highlighted.rgb()));
+    const int offDiff = qAbs(bgGray - qGray(windowText.rgb()));
+    return onDiff >= offDiff ? highlighted : windowText;
+}
+
+QColor AppearanceManager::checkedIconTint() { return m_checkedTint->tint(); }

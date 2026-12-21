@@ -15,15 +15,26 @@
 // 派生自动保持浅色系；若改读 colorScheme() 提示，会出现"令牌变暗、界面仍浅"
 // 的劈叉。中性色一律 Base → Text 线性混合，深色端点落在两极中间档；语义色只
 // 保留色相基准，暗色下向白提亮到可读档。全部纯函数、绘制时现取、无缓存。
+class CheckedTintProbe;
+
 class AppearanceManager {
   public:
     AppearanceManager();
+    ~AppearanceManager();
 
     // 套用两个原始取值：样式——当前不是带归一化代理的同名样式即重套（N152：启动期
     // Auto 档同名也要包一次代理，运行期同名且已包代理才跳过），配色无条件
     // setColorScheme（Unknown 即系统跟随）；配色必须排在样式之后——setStyle 会
     // 重置应用调色板
     void apply(const QString &styleRaw, const QString &colorSchemeRaw);
+
+    // N176：勾选态图标前景的全仓唯一来源（列表开关与可勾选工具钮的 onTint）。勾选底
+    // 由样式或 N227 自绘，与调色板角色无固定配套，按按钮真实绘制路径实测取得
+    QColor checkedIconTint();
+
+    // 挑前景判据单点：|qGray| 差大者胜，相等取 HighlightedText；bg 无效回 WindowText。
+    // 公开仅为单测直取，生产取色一律走 checkedIconTint
+    static QColor pickIconTint(const QColor &bg, const QPalette &pal);
 
     // 可用样式清单：QStyleFactory::keys() 原样顺序，设置目录与解析共用
     static QStringList availableStyles();
@@ -115,4 +126,7 @@ class AppearanceManager {
     // N227：当前生效的样式提示归一化代理；样式被替换时 setStyle 删旧代理，
     // QPointer 自动归空
     QPointer<QStyle> m_styleProxy;
+
+    // N176：取色器定义在 .cpp（含测量宿主），头文件不引控件依赖
+    std::unique_ptr<CheckedTintProbe> m_checkedTint;
 };

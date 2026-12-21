@@ -781,6 +781,10 @@ if(OXBOW_BUILD_TESTS)
         src/playbackreport/ReporterSwitchCatalog.cpp
         src/playbackreport/ReporterSwitchCatalog.h
 
+        src/ui/AppearanceManager.cpp
+        src/ui/AppearanceManager.h
+        src/ui/ControlBarButton.cpp
+        src/ui/ControlBarButton.h
         src/ui/ExtensionFilterEdit.cpp
         src/ui/ExtensionFilterEdit.h
         src/ui/FilterListWidget.cpp
@@ -904,6 +908,7 @@ if(OXBOW_BUILD_TESTS)
     oxbow_add_test(SrtAssembler)
     oxbow_add_test(WindowPlacementState)
     oxbow_add_test(MiniAspectTracker)
+    oxbow_add_test(AppearanceIconTint)
     oxbow_add_test(ShimOptions)
     # crypt 两套件与特性同进退；FileByteStream 是通用传输，不受门禁影响
     if(OXBOW_WITH_RCLONE_CRYPT)
