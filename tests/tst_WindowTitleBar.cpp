@@ -32,6 +32,7 @@ class TestWindowTitleBar : public QObject {
     void maximizeGlyphFollowsWindowState();
     // N156：最大化钮 NC 命中矩形只在 Normal 态给出；按下回灌态可读写、随形态作废
     void maximizeButtonNativeState();
+    void titleDoubleClickBehavior();
 
   private:
     // 按钮无句柄暴露，经 tooltip 找回（tooltip 即文案单源）
@@ -169,6 +170,45 @@ void TestWindowTitleBar::maximizeButtonNativeState() {
     QVERIFY(bar.maximizeButtonDown());
     bar.setMode(WindowTitleBar::Mode::Mini);
     QVERIFY(!bar.maximizeButtonDown());
+}
+
+void TestWindowTitleBar::titleDoubleClickBehavior() {
+    QWidget host;
+    WindowTitleBar bar(&host);
+    bar.resize(400, 32);
+    bar.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&bar));
+    QSignalSpy maximize(&bar, &WindowTitleBar::maximizeRestoreRequested);
+    QSignalSpy close(&bar, &WindowTitleBar::closeRequested);
+    // 纵坐标取标题栏高度中线；高度由 setFixedHeight 固定，随形态变化
+    const auto titlePoint = [&bar] { return QPoint(100, bar.minimumSize().height() / 2); };
+    const auto iconPoint = [&bar] { return QPoint(16, bar.minimumSize().height() / 2); };
+
+    bar.setMode(WindowTitleBar::Mode::Floating);
+    QTest::mouseDClick(&bar, Qt::LeftButton, Qt::NoModifier, titlePoint());
+    QCOMPARE(maximize.count(), 1);
+    QCOMPARE(close.count(), 0);
+    // Floating 不绘图标，图标位置也算标题区：双击发 maximizeRestoreRequested，不发 closeRequested
+    QTest::mouseDClick(&bar, Qt::LeftButton, Qt::NoModifier, iconPoint());
+    QCOMPARE(maximize.count(), 2);
+    QCOMPARE(close.count(), 0);
+    // 关闭钮会拦截双击，不触发标题栏双击：maximizeRestoreRequested 不增加
+    QAbstractButton *closeButton = buttonByTip(bar, QStringLiteral("Close"));
+    QTest::mouseDClick(closeButton, Qt::LeftButton, Qt::NoModifier, closeButton->rect().center());
+    QCOMPARE(maximize.count(), 2);
+
+    bar.setMode(WindowTitleBar::Mode::Normal);
+    QTest::mouseDClick(&bar, Qt::LeftButton, Qt::NoModifier, titlePoint());
+    QCOMPARE(maximize.count(), 3);
+    const int closeBefore = close.count();
+    QTest::mouseDClick(&bar, Qt::LeftButton, Qt::NoModifier, iconPoint());
+    QCOMPARE(close.count(), closeBefore + 1);
+    QCOMPARE(maximize.count(), 3);
+
+    bar.setMode(WindowTitleBar::Mode::Mini);
+    QTest::mouseDClick(&bar, Qt::LeftButton, Qt::NoModifier, titlePoint());
+    QCOMPARE(maximize.count(), 3);
+    QCOMPARE(close.count(), closeBefore + 1);
 }
 
 QTEST_MAIN(TestWindowTitleBar)

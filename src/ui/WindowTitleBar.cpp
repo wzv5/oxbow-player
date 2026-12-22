@@ -464,7 +464,11 @@ void WindowTitleBar::mouseReleaseEvent(QMouseEvent *event) {
 }
 
 void WindowTitleBar::mouseDoubleClickEvent(QMouseEvent *event) {
-    // 仅 Normal 态双击最大化·还原；Mini 无动作、Floating 不接双击（退出走按钮）
+    // Floating 分支直接返回，不落回基类：QWidget 默认会把双击转成普通左键按下，重新开启拖动
+    if (event->button() == Qt::LeftButton && m_mode == Mode::Floating) {
+        emit maximizeRestoreRequested();
+        return;
+    }
     if (event->button() == Qt::LeftButton && m_mode == Mode::Normal) {
         if (iconRect().contains(event->position().toPoint())) {
             emit closeRequested();

@@ -46,8 +46,7 @@ class WindowTitleBar : public QWidget {
 
   signals:
     void minimizeRequested();
-    // Normal 态的双击 / 按钮与 Floating 态的退出全屏按钮同发——语义分流
-    // （最大化·还原 / toggleFullscreen）由 MainWindow 按当前态决定
+    // 最大化·还原请求；全屏下由主窗转成退出全屏
     void maximizeRestoreRequested();
     void closeRequested();
     void menuRequested(const QPoint &globalPos);
