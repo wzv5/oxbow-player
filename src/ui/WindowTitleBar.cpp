@@ -142,7 +142,9 @@ class WindowTitleBar::TitleBarButton : public QAbstractButton {
 
     // Linux：freedesktop 图标主题的 window-*-symbolic（桌面正宗单色
     // SVG、裸 glyph）。Qt 不自动着色（QIconLoaderEngine 原样渲染 SVG 填色），按
-    // glyphColor 手动着色以跟主题 / 失活 / 关闭红底白叉；主题缺该名字时 null，回退自绘
+    // glyphColor 手动着色以跟主题 / 失活 / 关闭红底白叉；主题缺该名字或栅格化
+    // 无可见内容（空图/全透明，如某些主题的 url() paint server 写法 QtSvg 不渲染）
+    // 时回退自绘
     bool drawThemeGlyph(QPainter &p, const QPointF &c, const QColor &color) {
         const QString name = themeIconName();
         if (name.isEmpty())
@@ -151,10 +153,25 @@ class WindowTitleBar::TitleBarButton : public QAbstractButton {
         if (icon.isNull())
             return false;
         const qreal dpr = p.device()->devicePixelRatio();
-        const int px = qRound(kThemeGlyphPx * dpr);
-        const QPixmap pm = icon.pixmap(px, px);
-        QPixmap tinted(px, px);
-        tinted.setDevicePixelRatio(dpr);
+        const QPixmap pm = icon.pixmap(QSize(kThemeGlyphPx, kThemeGlyphPx), dpr);
+        if (pm.isNull())
+            return false;
+        // QIcon 非空不保证渲染出可见内容（如 QtSvg 不支持的 paint server 写法
+        // 渲成全透明图），扫 alpha 才算数
+        const QImage image = pm.toImage();
+        bool visible = false;
+        for (int y = 0; y < image.height() && !visible; ++y) {
+            for (int x = 0; x < image.width(); ++x) {
+                if (qAlpha(image.pixel(x, y)) > 0) {
+                    visible = true;
+                    break;
+                }
+            }
+        }
+        if (!visible)
+            return false;
+        QPixmap tinted(pm.size());
+        tinted.setDevicePixelRatio(pm.devicePixelRatio());
         tinted.fill(Qt::transparent);
         QPainter tp(&tinted);
         tp.setCompositionMode(QPainter::CompositionMode_Source);
@@ -162,7 +179,11 @@ class WindowTitleBar::TitleBarButton : public QAbstractButton {
         tp.setCompositionMode(QPainter::CompositionMode_DestinationIn);
         tp.drawPixmap(0, 0, pm);
         tp.end();
-        p.drawPixmap(QPointF(c.x() - kThemeGlyphPx / 2.0, c.y() - kThemeGlyphPx / 2.0), tinted);
+        // 按取图实际逻辑尺寸居中：Qt 可能返回小于请求尺寸的栅格档位，写死
+        // 16 对齐会把小图画偏
+        const QSizeF logicalSize = QSizeF(tinted.size()) / tinted.devicePixelRatio();
+        p.drawPixmap(QPointF(c.x() - logicalSize.width() / 2.0, c.y() - logicalSize.height() / 2.0),
+                     tinted);
         return true;
     }
     QString themeIconName() const {
