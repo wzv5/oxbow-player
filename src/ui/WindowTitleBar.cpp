@@ -66,7 +66,8 @@ class WindowTitleBar::TitleBarButton : public QAbstractButton {
                 glyphColor = kCloseGlyphWhite;
             }
         } else if (hover) {
-            p.fillRect(rect(), AppearanceManager::titleBarButtonHoverBackground(pal));
+            p.fillRect(rect(), AppearanceManager::titleBarButtonHoverBackground(
+                                   m_bar->hostStatePalette(pal)));
         }
         const QPointF c = QPointF(width(), height()) / 2.0;
         drawGlyph(p, c, glyphColor);
@@ -385,15 +386,25 @@ QRect WindowTitleBar::titleRect() const {
 
 QRect WindowTitleBar::iconRect() const { return QRect(8, (height() - 16) / 2, 16, 16); }
 
+QPalette WindowTitleBar::hostStatePalette(const QPalette &p) const {
+    // 当前颜色组按 widget 所属窗口定，wid 浮窗恒不激活；按宿主激活态取色须强制组（N229）
+    QPalette q = p;
+    q.setCurrentColorGroup(m_hostWindow && m_hostWindow->isActiveWindow() ? QPalette::Active
+                                                                          : QPalette::Inactive);
+    return q;
+}
+
 QColor WindowTitleBar::titleForeground(const QPalette &p) const {
     const bool active = m_hostWindow && m_hostWindow->isActiveWindow();
-    return active ? AppearanceManager::titleBarForeground(p)
-                  : AppearanceManager::titleBarInactiveForeground(p);
+    const QPalette q = hostStatePalette(p);
+    return active ? AppearanceManager::titleBarForeground(q)
+                  : AppearanceManager::titleBarInactiveForeground(q);
 }
 
 void WindowTitleBar::paintEvent(QPaintEvent *) {
-    // 背景不画——容器透明，透出主窗 paintEvent 的整窗底色
     QPainter p(this);
+    // 系统擦除用本窗口组的底色，浮窗形态下须覆盖为宿主组 Window 色
+    p.fillRect(rect(), hostStatePalette(palette()).color(QPalette::Window));
     const int left = m_mode == Mode::Normal ? 8 + 16 + 8 : 8; // Normal 先画图标
     if (m_mode == Mode::Normal && !m_icon.isNull()) {
         const QRect ir = iconRect();

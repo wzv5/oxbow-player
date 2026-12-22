@@ -77,6 +77,7 @@ class WindowTitleBar : public QWidget {
     QRect titleRect() const;
     // 宿主图标矩形（仅 Normal 态绘制；单击弹系统菜单、双击关闭）
     QRect iconRect() const;
+    QPalette hostStatePalette(const QPalette &p) const;
     QColor titleForeground(const QPalette &p) const;
     // 最大化钮 tooltip 按宿主窗口态刷新（tooltip 是缓存文案，无法绘制时现取）；
     // 仅 Normal 态生效，形态收口与 WindowStateChange 两处共用
