@@ -231,9 +231,9 @@ class MpvController : public QObject, public MpvApiPort {
     void tracksChanged(const QString &path, const QList<TrackInfo> &tracks);
     // N15：章节列表
     void chaptersChanged(const QString &path, const QList<ChapterInfo> &chapters);
-    // N87：mpv 内建 console 脚本的开关状态（观察 user-data/mpv/console/open）。为真期间
-    // 主窗让出全部键盘。该属性在 console 首次写入前不存在，观察注册成功但不推初值，故
-    // 初值判据是"未收到推送即 false"，装配期不得读它
+    // N87 / N204：键盘让位是否生效。mpv 内建 console 开关位与 uosc 菜单位任一开启即
+    // true，全关闭才 false，主窗不感知来源。两属性均在所属脚本首次写入前不存在，
+    // 观察注册成功但不推初值，初值判据是"未收到推送即 false"，装配期不得读它
     void consoleOpenChanged(bool open);
     // N88：mpv fullscreen 属性的镜像推送（FLAG，注册即推初值）。初值（含 mpv.conf
     // 写 fullscreen=yes 的启动即全屏）与外部写入（终端 / IPC / 默认键 f）同走本信号，
@@ -284,6 +284,8 @@ class MpvController : public QObject, public MpvApiPort {
     class EventThread; // 事件专用线程（定义见 .cpp）
 
     void handlePropertyChange(const mpv_event *event);
+    // N204：两源布尔翻转后重算让位状态，变化才发 consoleOpenChanged（仅事件线程）
+    void updateInputYielded();
     // N60 §2.2：屏障读的 reply 分派（事件线程就地解析并释放 node 后发射）
     void handleBarrierReply(const mpv_event *event);
     // B18：生命周期事件分派（均在事件线程执行）
@@ -335,5 +337,9 @@ class MpvController : public QObject, public MpvApiPort {
     // 仅事件线程读写，无需加锁
     QElapsedTimer m_timePosCoarseClock;
     qint64 m_lastTimePosCoarseMs = -1;
+    // N204：两源状态与已发射的让位状态，仅事件线程读写
+    bool m_consoleOpen = false;
+    bool m_uoscMenuOpen = false;
+    bool m_inputYielded = false;
     EventThread *m_eventThread = nullptr; // 随进程存活，不经 delete（与宿主同生命周期）
 };

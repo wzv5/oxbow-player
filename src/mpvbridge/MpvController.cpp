@@ -96,6 +96,8 @@ enum ObservedProperty {
     PropVolumeMax,
     // N87：console 开关状态
     PropConsoleOpen,
+    // N204：uosc 菜单开合位
+    PropUoscMenu,
     // N88：fullscreen 镜像
     PropFullscreen,
     // N93：track-list 重回观察——运行期增删轨道只有 observe
@@ -476,6 +478,10 @@ MpvController::MpvController(mpv_handle *mpv, QObject *parent) : QObject(parent)
     // N87：console 脚本的开关位。属性在 console.lua 首次写入前不存在，观察注册成功但无
     // 初值可推（NONE 不发射），故插件侧按"未收到推送即 false"处理
     mpv_observe_property(m_mpv, PropConsoleOpen, "user-data/mpv/console/open", MPV_FORMAT_FLAG);
+    // N204：uosc 菜单开合位。uosc 以节点写该属性（开菜单为非空类型串，关菜单写 nil
+    // 即节点 NONE）；按 STRING 观察拿到的是节点序列化文本（nil 成 "null"），故观察
+    // NODE。首次开菜单前属性不存在，无初值可推
+    mpv_observe_property(m_mpv, PropUoscMenu, "user-data/uosc/menu/type", MPV_FORMAT_NODE);
     // N88：fullscreen 镜像。普通属性，注册即推初值（client.h "You always get an
     // initial change notification"），与 console 位"无初值可推"的口径相反
     mpv_observe_property(m_mpv, PropFullscreen, "fullscreen", MPV_FORMAT_FLAG);
@@ -1274,6 +1280,16 @@ void MpvController::handleBarrierReply(const mpv_event *event) {
     emit pushBarrierResult(gen, ok, items);
 }
 
+// N204：console 位与 uosc 菜单位任一开启即让位；主窗的开/关臂对来源无感知，
+// 翻转才发 consoleOpenChanged。仅事件线程执行
+void MpvController::updateInputYielded() {
+    const bool yielded = m_consoleOpen || m_uoscMenuOpen;
+    if (yielded == m_inputYielded)
+        return;
+    m_inputYielded = yielded;
+    emit consoleOpenChanged(yielded);
+}
+
 void MpvController::handlePropertyChange(const mpv_event *event) {
     auto *prop = static_cast<mpv_event_property *>(event->data);
     if (!prop)
@@ -1313,8 +1329,21 @@ void MpvController::handlePropertyChange(const mpv_event *event) {
         break;
     case PropConsoleOpen:
         // NONE 是"属性尚未诞生"的常态，不发射——接收侧初值本就是 false，无须第二条兜底
-        if (prop->format == MPV_FORMAT_FLAG && prop->data)
-            emit consoleOpenChanged(*static_cast<int *>(prop->data) != 0);
+        if (prop->format == MPV_FORMAT_FLAG && prop->data) {
+            m_consoleOpen = *static_cast<int *>(prop->data) != 0;
+            updateInputYielded();
+        }
+        break;
+    case PropUoscMenu:
+        // N204：uosc 写 nil 后属性仍在、节点为 NONE；只有非空字符串节点算开启
+        if (prop->format == MPV_FORMAT_NODE && prop->data) {
+            const auto *node = static_cast<const mpv_node *>(prop->data);
+            m_uoscMenuOpen =
+                node->format == MPV_FORMAT_STRING && node->u.string && node->u.string[0] != '\0';
+        } else {
+            m_uoscMenuOpen = false;
+        }
+        updateInputYielded();
         break;
     case PropFullscreen:
         // N88：镜像推送（含注册即推的首值）。只认 FLAG 且有载荷；NONE（属性暂不可用）
