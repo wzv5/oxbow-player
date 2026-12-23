@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.1.9] - 2026-12-23
+
+### Added
+
+- **Multiple Open**: a new option under **Settings → Basic** for files opened from outside the player in the running instance: open a new window, replace the default list and play, or add to the default list.
+- Double-clicking the title bar in fullscreen now exits fullscreen.
+- When a uosc menu is open, keyboard input is handed back to mpv so menu search and navigation work again.
+
+### Changed
+
+- Playback-state tracking now updates on a coarse heartbeat, and the subtitle browser no longer recomputes rows while hidden, cutting background work during playback.
+- On macOS, control bar buttons and the mute button are drawn with the native style again.
+- Settings forms now have the same layout on all platforms: labels are left-aligned, the form is top-left aligned, and fields fill the available width.
+
+### Fixed
+
+- The fullscreen title bar keeps active colors for its text, buttons and background instead of looking inactive.
+- Theme icons that rasterize as fully transparent (such as elementary symbolic icons) fall back to the built-in glyphs, so title bar control buttons no longer appear blank.
+- Checked-state icons now pick their foreground from the real button background, keeping them readable on light Fusion palettes.
+
 ## [0.1.8] - 2026-12-18
 
 ### Added
