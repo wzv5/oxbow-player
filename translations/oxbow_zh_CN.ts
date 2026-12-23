@@ -942,13 +942,13 @@
 <context>
     <name>DirProvider</name>
     <message>
-        <location filename="../src/providers/DirProvider.cpp" line="237"/>
+        <location filename="../src/providers/DirProvider.cpp" line="236"/>
         <source>No directory bound.</source>
         <translation>没有绑定目录。</translation>
     </message>
     <message>
-        <location filename="../src/providers/DirProvider.cpp" line="167"/>
-        <location filename="../src/providers/DirProvider.cpp" line="246"/>
+        <location filename="../src/providers/DirProvider.cpp" line="166"/>
+        <location filename="../src/providers/DirProvider.cpp" line="245"/>
         <source>Directory does not exist: %1</source>
         <translation>目录不存在：%1</translation>
     </message>
@@ -968,22 +968,22 @@
         <translation>仅文件（包含子目录）</translation>
     </message>
     <message>
-        <location filename="../src/providers/DirProvider.cpp" line="160"/>
+        <location filename="../src/providers/DirProvider.cpp" line="159"/>
         <source>Please select a bound directory.</source>
         <translation>请选择绑定目录。</translation>
     </message>
     <message>
-        <location filename="../src/providers/DirProvider.cpp" line="164"/>
+        <location filename="../src/providers/DirProvider.cpp" line="163"/>
         <source>Local directory playlists do not support network or stream paths.</source>
         <translation>本地目录播放列表不支持网络或流路径。</translation>
     </message>
     <message>
-        <location filename="../src/providers/DirProvider.cpp" line="250"/>
+        <location filename="../src/providers/DirProvider.cpp" line="249"/>
         <source>Directory is not readable: %1</source>
         <translation>目录不可读：%1</translation>
     </message>
     <message>
-        <location filename="../src/providers/DirProvider.cpp" line="343"/>
+        <location filename="../src/providers/DirProvider.cpp" line="342"/>
         <source>Subdirectory is not readable, skipped: %1</source>
         <translation>子目录不可读，跳过：%1</translation>
     </message>
@@ -996,32 +996,32 @@
 <context>
     <name>DirSettingsPage</name>
     <message>
-        <location filename="../src/providers/DirProvider.cpp" line="67"/>
+        <location filename="../src/providers/DirProvider.cpp" line="66"/>
         <source>Browse…</source>
         <translation>浏览…</translation>
     </message>
     <message>
-        <location filename="../src/providers/DirProvider.cpp" line="70"/>
+        <location filename="../src/providers/DirProvider.cpp" line="69"/>
         <source>Path</source>
         <translation>路径</translation>
     </message>
     <message>
-        <location filename="../src/providers/DirProvider.cpp" line="76"/>
+        <location filename="../src/providers/DirProvider.cpp" line="75"/>
         <source>Browse Mode</source>
         <translation>浏览模式</translation>
     </message>
     <message>
-        <location filename="../src/providers/DirProvider.cpp" line="81"/>
+        <location filename="../src/providers/DirProvider.cpp" line="80"/>
         <source>Space-separated file extensions; leave empty for no filter</source>
         <translation>空格分割的文件扩展名，留空不过滤</translation>
     </message>
     <message>
-        <location filename="../src/providers/DirProvider.cpp" line="79"/>
+        <location filename="../src/providers/DirProvider.cpp" line="78"/>
         <source>Filter</source>
         <translation>过滤器</translation>
     </message>
     <message>
-        <location filename="../src/providers/DirProvider.cpp" line="124"/>
+        <location filename="../src/providers/DirProvider.cpp" line="123"/>
         <source>Select Directory</source>
         <translation>选择目录</translation>
     </message>
@@ -1137,27 +1137,27 @@
 <context>
     <name>ExternalSettingsPage</name>
     <message>
-        <location filename="../src/providers/ExternalProvider.cpp" line="669"/>
+        <location filename="../src/providers/ExternalProvider.cpp" line="668"/>
         <source>Browse…</source>
         <translation>浏览…</translation>
     </message>
     <message>
-        <location filename="../src/providers/ExternalProvider.cpp" line="672"/>
+        <location filename="../src/providers/ExternalProvider.cpp" line="671"/>
         <source>Supports m3u and txt playlist formats, or an http(s) URL</source>
         <translation>支持 m3u 和 txt 播放列表格式，或 http(s) URL</translation>
     </message>
     <message>
-        <location filename="../src/providers/ExternalProvider.cpp" line="671"/>
+        <location filename="../src/providers/ExternalProvider.cpp" line="670"/>
         <source>Path</source>
         <translation>路径</translation>
     </message>
     <message>
-        <location filename="../src/providers/ExternalProvider.cpp" line="685"/>
+        <location filename="../src/providers/ExternalProvider.cpp" line="684"/>
         <source>Select Playlist</source>
         <translation>选择播放列表</translation>
     </message>
     <message>
-        <location filename="../src/providers/ExternalProvider.cpp" line="686"/>
+        <location filename="../src/providers/ExternalProvider.cpp" line="685"/>
         <source>Playlist files (*.m3u *.m3u8 *.txt);;All files (*)</source>
         <translation>播放列表文件 (*.m3u *.m3u8 *.txt);;所有文件 (*)</translation>
     </message>
@@ -1375,7 +1375,7 @@
     </message>
     <message>
         <location filename="../src/providers/JellyfinProvider.cpp" line="369"/>
-        <location filename="../src/providers/JellyfinProvider.cpp" line="886"/>
+        <location filename="../src/providers/JellyfinProvider.cpp" line="885"/>
         <source>Enter the server URL.</source>
         <translation>请输入服务器 URL。</translation>
     </message>
@@ -1388,7 +1388,7 @@
         <location filename="../src/providers/JellyfinProvider.cpp" line="398"/>
         <location filename="../src/providers/JellyfinProvider.cpp" line="622"/>
         <location filename="../src/providers/JellyfinProvider.cpp" line="697"/>
-        <location filename="../src/providers/JellyfinProvider.cpp" line="881"/>
+        <location filename="../src/providers/JellyfinProvider.cpp" line="880"/>
         <source>HTTP client is not available.</source>
         <translation>HTTP client 不可用。</translation>
     </message>
@@ -1408,17 +1408,17 @@
         <translation>等待批准超时。</translation>
     </message>
     <message>
-        <location filename="../src/providers/JellyfinProvider.cpp" line="892"/>
+        <location filename="../src/providers/JellyfinProvider.cpp" line="891"/>
         <source>Server is reachable.</source>
         <translation>服务器可访问。</translation>
     </message>
     <message>
-        <location filename="../src/providers/JellyfinProvider.cpp" line="900"/>
+        <location filename="../src/providers/JellyfinProvider.cpp" line="899"/>
         <source>Credentials rejected by the server.</source>
         <translation>凭据被服务器拒绝。</translation>
     </message>
     <message>
-        <location filename="../src/providers/JellyfinProvider.cpp" line="903"/>
+        <location filename="../src/providers/JellyfinProvider.cpp" line="902"/>
         <source>Credentials are valid.</source>
         <translation>凭据有效。</translation>
     </message>
@@ -1459,48 +1459,48 @@
 <context>
     <name>JellyfinSettingsPage</name>
     <message>
-        <location filename="../src/providers/JellyfinProvider.cpp" line="801"/>
+        <location filename="../src/providers/JellyfinProvider.cpp" line="800"/>
         <source>URL</source>
         <translation>URL</translation>
     </message>
     <message>
-        <location filename="../src/providers/JellyfinProvider.cpp" line="808"/>
+        <location filename="../src/providers/JellyfinProvider.cpp" line="807"/>
         <source>Test</source>
         <translation>测试</translation>
     </message>
     <message>
-        <location filename="../src/providers/JellyfinProvider.cpp" line="815"/>
+        <location filename="../src/providers/JellyfinProvider.cpp" line="814"/>
         <source>Space-separated file extensions; leave empty for no filter</source>
         <translation>空格分割的文件扩展名，留空不过滤</translation>
     </message>
     <message>
-        <location filename="../src/providers/JellyfinProvider.cpp" line="813"/>
+        <location filename="../src/providers/JellyfinProvider.cpp" line="812"/>
         <source>Filter</source>
         <translation>过滤器</translation>
     </message>
     <message>
-        <location filename="../src/providers/JellyfinProvider.cpp" line="872"/>
-        <location filename="../src/providers/JellyfinProvider.cpp" line="874"/>
+        <location filename="../src/providers/JellyfinProvider.cpp" line="871"/>
+        <location filename="../src/providers/JellyfinProvider.cpp" line="873"/>
         <source>Test Result</source>
         <translation>测试结果</translation>
     </message>
     <message>
-        <location filename="../src/providers/JellyfinProvider.cpp" line="935"/>
+        <location filename="../src/providers/JellyfinProvider.cpp" line="934"/>
         <source>Signed In</source>
         <translation>已登录</translation>
     </message>
     <message>
-        <location filename="../src/providers/JellyfinProvider.cpp" line="935"/>
+        <location filename="../src/providers/JellyfinProvider.cpp" line="934"/>
         <source>Not Signed In</source>
         <translation>未登录</translation>
     </message>
     <message>
-        <location filename="../src/providers/JellyfinProvider.cpp" line="936"/>
+        <location filename="../src/providers/JellyfinProvider.cpp" line="935"/>
         <source>Sign Out</source>
         <translation>退出登录</translation>
     </message>
     <message>
-        <location filename="../src/providers/JellyfinProvider.cpp" line="936"/>
+        <location filename="../src/providers/JellyfinProvider.cpp" line="935"/>
         <source>Quick Connect…</source>
         <translation>快速连接…</translation>
     </message>
@@ -1509,29 +1509,29 @@
     <name>ListSettingsDialog</name>
     <message>
         <location filename="../src/ui/ListSettingsDialog.cpp" line="12"/>
-        <location filename="../src/ui/ListSettingsDialog.cpp" line="99"/>
-        <location filename="../src/ui/ListSettingsDialog.cpp" line="106"/>
-        <location filename="../src/ui/ListSettingsDialog.cpp" line="115"/>
+        <location filename="../src/ui/ListSettingsDialog.cpp" line="97"/>
+        <location filename="../src/ui/ListSettingsDialog.cpp" line="104"/>
+        <location filename="../src/ui/ListSettingsDialog.cpp" line="113"/>
         <source>Playlist Settings</source>
         <translation>播放列表设置</translation>
     </message>
     <message>
-        <location filename="../src/ui/ListSettingsDialog.cpp" line="24"/>
+        <location filename="../src/ui/ListSettingsDialog.cpp" line="22"/>
         <source>Playlist Name</source>
         <translation>播放列表名称</translation>
     </message>
     <message>
-        <location filename="../src/ui/ListSettingsDialog.cpp" line="61"/>
+        <location filename="../src/ui/ListSettingsDialog.cpp" line="59"/>
         <source>Playlist Type</source>
         <translation>播放列表类型</translation>
     </message>
     <message>
-        <location filename="../src/ui/ListSettingsDialog.cpp" line="99"/>
+        <location filename="../src/ui/ListSettingsDialog.cpp" line="97"/>
         <source>Playlist name cannot be empty.</source>
         <translation>播放列表名称不能为空。</translation>
     </message>
     <message>
-        <location filename="../src/ui/ListSettingsDialog.cpp" line="107"/>
+        <location filename="../src/ui/ListSettingsDialog.cpp" line="105"/>
         <source>This name is already used by another playlist.</source>
         <translation>该名称已被其他播放列表使用。</translation>
     </message>
@@ -1557,38 +1557,38 @@
 <context>
     <name>MainWindow</name>
     <message>
-        <location filename="../src/MainWindow.cpp" line="972"/>
+        <location filename="../src/MainWindow.cpp" line="1037"/>
         <source>Play/Pause</source>
         <translation>播放/暂停</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="975"/>
-        <location filename="../src/MainWindow.cpp" line="1731"/>
+        <location filename="../src/MainWindow.cpp" line="1040"/>
+        <location filename="../src/MainWindow.cpp" line="1774"/>
         <source>Stop</source>
         <translation>停止</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="978"/>
+        <location filename="../src/MainWindow.cpp" line="1043"/>
         <source>Previous File</source>
         <translation>上一个文件</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="981"/>
+        <location filename="../src/MainWindow.cpp" line="1046"/>
         <source>Next File</source>
         <translation>下一个文件</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="993"/>
+        <location filename="../src/MainWindow.cpp" line="1058"/>
         <source>Select Track</source>
         <translation>选择轨道</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="997"/>
+        <location filename="../src/MainWindow.cpp" line="1062"/>
         <source>Settings</source>
         <translation>设置</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="1000"/>
+        <location filename="../src/MainWindow.cpp" line="1065"/>
         <source>Show/Hide Playlist</source>
         <translation>显示/隐藏播放列表</translation>
     </message>
@@ -1603,20 +1603,20 @@
         <translation>播放(&amp;P)</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5098"/>
-        <location filename="../src/MainWindow.cpp" line="5220"/>
+        <location filename="../src/MainWindow.cpp" line="5199"/>
+        <location filename="../src/MainWindow.cpp" line="5321"/>
         <source>Video</source>
         <translation>视频</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5105"/>
-        <location filename="../src/MainWindow.cpp" line="5228"/>
+        <location filename="../src/MainWindow.cpp" line="5206"/>
+        <location filename="../src/MainWindow.cpp" line="5329"/>
         <source>Audio</source>
         <translation>音频</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5110"/>
-        <location filename="../src/MainWindow.cpp" line="5236"/>
+        <location filename="../src/MainWindow.cpp" line="5211"/>
+        <location filename="../src/MainWindow.cpp" line="5337"/>
         <source>Subtitle</source>
         <translation>字幕</translation>
     </message>
@@ -1646,311 +1646,311 @@
         <translation>帮助(&amp;H)</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="1619"/>
+        <location filename="../src/MainWindow.cpp" line="1672"/>
         <source>Pause</source>
         <translation>暂停</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="1619"/>
+        <location filename="../src/MainWindow.cpp" line="1672"/>
         <source>Play</source>
         <translation>播放</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="4316"/>
+        <location filename="../src/MainWindow.cpp" line="4482"/>
         <source>Unknown File</source>
         <translation>未知文件</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="2130"/>
+        <location filename="../src/MainWindow.cpp" line="2179"/>
         <source>Open File</source>
         <translation>打开文件</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="951"/>
+        <location filename="../src/MainWindow.cpp" line="1016"/>
         <source>Mute</source>
         <translation>静音</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="1133"/>
+        <location filename="../src/MainWindow.cpp" line="1198"/>
         <source>Mute: On</source>
         <translation>静音: 开启</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="1133"/>
+        <location filename="../src/MainWindow.cpp" line="1198"/>
         <source>Mute: Off</source>
         <translation>静音: 关闭</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5653"/>
+        <location filename="../src/MainWindow.cpp" line="5754"/>
         <source>Video Filters</source>
         <translation>视频滤镜</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5654"/>
+        <location filename="../src/MainWindow.cpp" line="5755"/>
         <source>Audio Filters</source>
         <translation>音频滤镜</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5125"/>
-        <location filename="../src/MainWindow.cpp" line="5241"/>
+        <location filename="../src/MainWindow.cpp" line="5226"/>
+        <location filename="../src/MainWindow.cpp" line="5342"/>
         <source>Secondary Subtitle</source>
         <translation>第二字幕</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="3242"/>
+        <location filename="../src/MainWindow.cpp" line="3368"/>
         <source>Aspect Ratio</source>
         <translation>画面比例</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="1277"/>
+        <location filename="../src/MainWindow.cpp" line="1342"/>
         <source>&amp;About</source>
         <translation>关于(&amp;A)</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="1225"/>
+        <location filename="../src/MainWindow.cpp" line="1290"/>
         <source>Always on Top: On</source>
         <translation>置顶: 开启</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="1225"/>
+        <location filename="../src/MainWindow.cpp" line="1290"/>
         <source>Always on Top: Off</source>
         <translation>置顶: 关闭</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="1282"/>
+        <location filename="../src/MainWindow.cpp" line="1347"/>
         <source>Check for Updates…</source>
         <translation>检查更新…</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="1287"/>
+        <location filename="../src/MainWindow.cpp" line="1352"/>
         <source>Install Optional Dependencies…</source>
         <translation>安装可选依赖…</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="2130"/>
+        <location filename="../src/MainWindow.cpp" line="2179"/>
         <source>Media files (%1);;All files (*)</source>
         <translation>媒体文件 (%1);;所有文件 (*)</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="2142"/>
+        <location filename="../src/MainWindow.cpp" line="2191"/>
         <source>Open URL</source>
         <translation>打开链接</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="2169"/>
+        <location filename="../src/MainWindow.cpp" line="2265"/>
         <source>No screenshot available</source>
         <translation>屏幕截图不可用</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="2178"/>
+        <location filename="../src/MainWindow.cpp" line="2274"/>
         <source>Screenshot copied to clipboard</source>
         <translation>屏幕截图已复制到剪切板</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="2227"/>
+        <location filename="../src/MainWindow.cpp" line="2323"/>
         <source>Save Screenshot</source>
         <translation>保存屏幕截图</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="2256"/>
+        <location filename="../src/MainWindow.cpp" line="2352"/>
         <source>Failed to save screenshot</source>
         <translation>保存屏幕截图失败</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="2259"/>
+        <location filename="../src/MainWindow.cpp" line="2355"/>
         <source>Screenshot saved</source>
         <translation>屏幕截图已保存</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="2418"/>
-        <location filename="../src/MainWindow.cpp" line="4337"/>
+        <location filename="../src/MainWindow.cpp" line="2512"/>
+        <location filename="../src/MainWindow.cpp" line="4504"/>
         <source>Seek: %1</source>
         <translation>进度跳转: %1</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="3295"/>
+        <location filename="../src/MainWindow.cpp" line="3421"/>
         <source>Custom Aspect Ratio</source>
         <translation>自定义画面比例</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="3296"/>
+        <location filename="../src/MainWindow.cpp" line="3422"/>
         <source>Aspect ratio (e.g. 16:9, 2.35:1 or 1.85):</source>
         <translation>画面比例（如 16:9、2.35:1 或 1.85）：</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="3325"/>
+        <location filename="../src/MainWindow.cpp" line="3451"/>
         <source>Invalid aspect ratio</source>
         <translation>无效的画面比例</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="3326"/>
+        <location filename="../src/MainWindow.cpp" line="3452"/>
         <source>Enter a positive ratio up to 10, as w:h or a decimal (e.g. 16:9 or 2.35).</source>
         <translation>请输入不超过 10 的正数比例，格式为 w:h 或小数（例如 16:9 或 2.35）。</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="4227"/>
+        <location filename="../src/MainWindow.cpp" line="4376"/>
         <source>Volume: %1%</source>
         <translation>音量: %1%</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="4331"/>
-        <location filename="../src/MainWindow.cpp" line="4336"/>
+        <location filename="../src/MainWindow.cpp" line="4498"/>
+        <location filename="../src/MainWindow.cpp" line="4503"/>
         <source>+%1s</source>
         <translation>+%1秒</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="4331"/>
-        <location filename="../src/MainWindow.cpp" line="4336"/>
+        <location filename="../src/MainWindow.cpp" line="4498"/>
+        <location filename="../src/MainWindow.cpp" line="4503"/>
         <source>%1s</source>
         <translation>%1秒</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="4333"/>
+        <location filename="../src/MainWindow.cpp" line="4500"/>
         <source>Seek: %1 / %2</source>
         <translation>进度跳转: %1 / %2</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="4354"/>
+        <location filename="../src/MainWindow.cpp" line="4521"/>
         <source>Speed: %1x</source>
         <translation>播放速度: %1倍</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="4359"/>
+        <location filename="../src/MainWindow.cpp" line="4526"/>
         <source>Speed: 1x</source>
         <translation>播放速度: 1倍</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5138"/>
+        <location filename="../src/MainWindow.cpp" line="5239"/>
         <source>Add Subtitle…</source>
         <translation>添加字幕…</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5138"/>
+        <location filename="../src/MainWindow.cpp" line="5239"/>
         <source>Add Audio…</source>
         <translation>添加音频…</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5171"/>
+        <location filename="../src/MainWindow.cpp" line="5272"/>
         <source>None</source>
         <translation>无</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5258"/>
+        <location filename="../src/MainWindow.cpp" line="5359"/>
         <source>Video: </source>
         <translation>视频: </translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5261"/>
-        <location filename="../src/MainWindow.cpp" line="5335"/>
+        <location filename="../src/MainWindow.cpp" line="5362"/>
+        <location filename="../src/MainWindow.cpp" line="5436"/>
         <source>Audio: </source>
         <translation>音频: </translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5264"/>
-        <location filename="../src/MainWindow.cpp" line="5362"/>
+        <location filename="../src/MainWindow.cpp" line="5365"/>
+        <location filename="../src/MainWindow.cpp" line="5463"/>
         <source>Subtitle: </source>
         <translation>字幕: </translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5278"/>
+        <location filename="../src/MainWindow.cpp" line="5379"/>
         <source>Subtitle: None</source>
         <translation>字幕: 无</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5287"/>
+        <location filename="../src/MainWindow.cpp" line="5388"/>
         <source>Secondary Subtitle: </source>
         <translation>第二字幕: </translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5292"/>
+        <location filename="../src/MainWindow.cpp" line="5393"/>
         <source>Secondary Subtitle: None</source>
         <translation>第二字幕: 无</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5315"/>
+        <location filename="../src/MainWindow.cpp" line="5416"/>
         <source>Subtitle files (%1);;All files (*)</source>
         <translation>字幕文件 (%1);;所有文件 (*)</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5316"/>
+        <location filename="../src/MainWindow.cpp" line="5417"/>
         <source>Audio files (%1);;All files (*)</source>
         <translation>音频文件 (%1);;所有文件 (*)</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5324"/>
+        <location filename="../src/MainWindow.cpp" line="5425"/>
         <source>Add Audio</source>
         <translation>添加音频</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5332"/>
+        <location filename="../src/MainWindow.cpp" line="5433"/>
         <source>Failed to add audio: %1</source>
         <translation>添加音频失败：%1</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5340"/>
+        <location filename="../src/MainWindow.cpp" line="5441"/>
         <source>Add Subtitle</source>
         <translation>添加字幕</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5357"/>
+        <location filename="../src/MainWindow.cpp" line="5458"/>
         <source>Failed to add subtitle: %1</source>
         <translation>添加字幕失败：%1</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5517"/>
+        <location filename="../src/MainWindow.cpp" line="5618"/>
         <source>Failed to run tool &quot;%1&quot;: %2</source>
         <translation>运行工具 &quot;%1&quot; 失败：%2</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5852"/>
+        <location filename="../src/MainWindow.cpp" line="5953"/>
         <source>The bookmarked file no longer exists on disk.</source>
         <translation>已加书签的文件在磁盘上已不存在。</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5884"/>
-        <location filename="../src/MainWindow.cpp" line="5934"/>
+        <location filename="../src/MainWindow.cpp" line="5985"/>
+        <location filename="../src/MainWindow.cpp" line="6035"/>
         <source>The playlist this bookmark belongs to no longer exists.</source>
         <translation>此书签所属的播放列表已不存在。</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5939"/>
+        <location filename="../src/MainWindow.cpp" line="6040"/>
         <source>Failed to load the playlist.</source>
         <translation>加载播放列表失败。</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5942"/>
+        <location filename="../src/MainWindow.cpp" line="6043"/>
         <source>The bookmarked item could not be found in its playlist.</source>
         <translation>已加书签的项目在其播放列表中无法找到。</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="5967"/>
+        <location filename="../src/MainWindow.cpp" line="6068"/>
         <source>Bookmark Jump</source>
         <translation>书签跳转</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="6048"/>
-        <location filename="../src/MainWindow.cpp" line="6056"/>
-        <location filename="../src/MainWindow.cpp" line="6061"/>
+        <location filename="../src/MainWindow.cpp" line="6150"/>
+        <location filename="../src/MainWindow.cpp" line="6158"/>
+        <location filename="../src/MainWindow.cpp" line="6163"/>
         <source>This item does not support bookmarks.</source>
         <translation>该项目不支持书签。</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="6077"/>
+        <location filename="../src/MainWindow.cpp" line="6179"/>
         <source>Bookmark %1</source>
         <translation>书签 %1</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="6077"/>
+        <location filename="../src/MainWindow.cpp" line="6179"/>
         <source>Bookmark </source>
         <translation>书签 </translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="6090"/>
+        <location filename="../src/MainWindow.cpp" line="6192"/>
         <source>Bookmark added: [%1] %2</source>
         <translation>已添加书签: [%1] %2</translation>
     </message>
     <message>
-        <location filename="../src/MainWindow.cpp" line="6101"/>
+        <location filename="../src/MainWindow.cpp" line="6203"/>
         <source>Closing…</source>
         <translation>正在关闭…</translation>
     </message>
@@ -2193,24 +2193,213 @@ The file will be written anyway.</source>
 <context>
     <name>Oxbow</name>
     <message>
-        <location filename="../src/plugin.cpp" line="84"/>
+        <location filename="../src/plugin.cpp" line="86"/>
         <source>Script Interface Unavailable</source>
         <translation>脚本接口不可用</translation>
     </message>
     <message>
-        <location filename="../src/plugin.cpp" line="85"/>
+        <location filename="../src/plugin.cpp" line="87"/>
         <source>Another script named &quot;oxbow&quot; is loaded, so this instance is registered as &quot;%1&quot; and messages addressed to &quot;oxbow&quot; do not reach it. Remove the conflicting script from the scripts directory.</source>
         <translation>另一个名为“oxbow”的脚本已加载，因此此实例注册为“%1”，发往“oxbow”的消息无法到达它。请从脚本目录中移除冲突的脚本。</translation>
     </message>
     <message>
-        <location filename="../src/plugin.cpp" line="558"/>
+        <location filename="../src/plugin.cpp" line="515"/>
+        <source>Could Not Open Files</source>
+        <translation>无法打开文件</translation>
+    </message>
+    <message>
+        <location filename="../src/plugin.cpp" line="516"/>
+        <source>An existing instance is running but did not respond to the open request. The files were not opened.</source>
+        <translation>已有实例正在运行，但未响应打开请求。文件未打开。</translation>
+    </message>
+    <message>
+        <location filename="../src/plugin.cpp" line="676"/>
         <source>Video Renderer unavailable</source>
         <translation>视频渲染器不可用</translation>
     </message>
     <message>
-        <location filename="../src/plugin.cpp" line="559"/>
+        <location filename="../src/plugin.cpp" line="677"/>
         <source>Failed to initialize the selected Video Renderer &quot;%1&quot;.</source>
         <translation>初始化所选视频渲染器“%1”失败。</translation>
+    </message>
+</context>
+<context>
+    <name>PlaylistPropertiesDialog</name>
+    <message>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="19"/>
+        <source>Properties</source>
+        <translation>属性</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="175"/>
+        <source>File Path</source>
+        <translation>文件路径</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="179"/>
+        <source>File Name</source>
+        <translation>文件名</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="181"/>
+        <source>Display Name</source>
+        <translation>显示名</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="183"/>
+        <source>Format</source>
+        <translation>文件格式</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="185"/>
+        <source>File Size</source>
+        <translation>文件大小</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="189"/>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="375"/>
+        <source>Created</source>
+        <translation>创建时间</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="194"/>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="380"/>
+        <source>Modified</source>
+        <translation>修改时间</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="197"/>
+        <source>Duration</source>
+        <translation>总时长</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="214"/>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="235"/>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="256"/>
+        <source>Default</source>
+        <translation>默认</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="214"/>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="235"/>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="256"/>
+        <source>Yes</source>
+        <translation>是</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="216"/>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="237"/>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="258"/>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="291"/>
+        <source>Title</source>
+        <translation>标题</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="218"/>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="239"/>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="260"/>
+        <source>Language</source>
+        <translation>语言</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="220"/>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="241"/>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="262"/>
+        <source>Codec</source>
+        <translation>编码</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="222"/>
+        <source>Resolution</source>
+        <translation>分辨率</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="224"/>
+        <source>Frame Rate</source>
+        <translation>帧率</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="226"/>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="247"/>
+        <source>Bitrate</source>
+        <translation>码率</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="229"/>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="250"/>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="265"/>
+        <source>Size</source>
+        <translation>大小</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="243"/>
+        <source>Channels</source>
+        <translation>通道数</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="245"/>
+        <source>Sample Rate</source>
+        <translation>采样率</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="293"/>
+        <source>Album</source>
+        <translation>专辑</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="295"/>
+        <source>Author</source>
+        <translation>作者</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="297"/>
+        <source>Released</source>
+        <translation>发行时间</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="299"/>
+        <source>General</source>
+        <translation>常规</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="301"/>
+        <source>Video #%1</source>
+        <translation>视频 #%1</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="303"/>
+        <source>Audio #%1</source>
+        <translation>音频 #%1</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="305"/>
+        <source>Subtitle #%1</source>
+        <translation>字幕 #%1</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="306"/>
+        <source>Tags</source>
+        <translation>标签</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="313"/>
+        <source>Chapters</source>
+        <translation>章节</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="331"/>
+        <source>Reading metadata...</source>
+        <translation>正在读取元数据 ...</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="366"/>
+        <source>Name</source>
+        <translation>名称</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/PlaylistPropertiesDialog.cpp" line="370"/>
+        <source>Path</source>
+        <translation>路径</translation>
     </message>
 </context>
 <context>
@@ -2224,447 +2413,302 @@ The file will be written anyway.</source>
 <context>
     <name>PlaylistWidget</name>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3937"/>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3959"/>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3980"/>
-        <source>Default</source>
-        <translation>默认</translation>
-    </message>
-    <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="2332"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="2610"/>
         <source>…and %1 more</source>
         <translation></translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="90"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="146"/>
         <source>Locate Playing Item</source>
         <translation>定位正在播放的项目</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="93"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="149"/>
         <source>Search</source>
         <translation>搜索</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="1178"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="1386"/>
         <source>The playlist you were playing was changed externally. Remote entries have been adopted into the default playlist and may contain access credentials.</source>
         <translation>正在播放的列表已被外部更改。远程条目已并入默认播放列表，其中可能包含访问凭据。</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="1185"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="1393"/>
         <source>An invalid playback address was detected and removed. Playback has been stopped.</source>
         <translation>检测到无效的播放地址并已将其移除。播放已停止。</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="2184"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="2464"/>
         <source>Playlist Notice</source>
         <translation>播放列表通知</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="2242"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="2520"/>
         <source>Playback has been stopped.</source>
         <translation>播放已停止。</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="2334"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="2612"/>
         <source>Enumeration Warnings</source>
         <translation>枚举警告</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3767"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4048"/>
         <source>&lt;Load failed&gt;</source>
         <translation>&lt;加载失败&gt;</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3819"/>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4165"/>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4424"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4309"/>
         <source>Properties</source>
         <translation>属性</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3897"/>
-        <source>File Path</source>
-        <translation>文件路径</translation>
-    </message>
-    <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3904"/>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4355"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4240"/>
         <source>Display Name</source>
         <translation>显示名</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3906"/>
-        <source>Format</source>
-        <translation>文件格式</translation>
-    </message>
-    <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3908"/>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4358"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4243"/>
         <source>File Size</source>
         <translation>文件大小</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3912"/>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4154"/>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4356"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4241"/>
         <source>Created</source>
         <translation>创建时间</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3917"/>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4159"/>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4357"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4242"/>
         <source>Modified</source>
         <translation>修改时间</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3920"/>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4359"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4244"/>
         <source>Duration</source>
         <translation>总时长</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3937"/>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3959"/>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3980"/>
-        <source>Yes</source>
-        <translation>是</translation>
-    </message>
-    <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3939"/>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3961"/>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3982"/>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4015"/>
-        <source>Title</source>
-        <translation>标题</translation>
-    </message>
-    <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3941"/>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3963"/>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3984"/>
-        <source>Language</source>
-        <translation>语言</translation>
-    </message>
-    <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3943"/>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3965"/>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3986"/>
-        <source>Codec</source>
-        <translation>编码</translation>
-    </message>
-    <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3946"/>
-        <source>Resolution</source>
-        <translation>分辨率</translation>
-    </message>
-    <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3948"/>
-        <source>Frame Rate</source>
-        <translation>帧率</translation>
-    </message>
-    <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3950"/>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3971"/>
-        <source>Bitrate</source>
-        <translation>码率</translation>
-    </message>
-    <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3953"/>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3974"/>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3989"/>
-        <source>Size</source>
-        <translation>大小</translation>
-    </message>
-    <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3967"/>
-        <source>Channels</source>
-        <translation>通道数</translation>
-    </message>
-    <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3969"/>
-        <source>Sample Rate</source>
-        <translation>采样率</translation>
-    </message>
-    <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4017"/>
-        <source>Album</source>
-        <translation>专辑</translation>
-    </message>
-    <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4019"/>
-        <source>Author</source>
-        <translation>作者</translation>
-    </message>
-    <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4021"/>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4360"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4245"/>
         <source>Released</source>
         <translation>发行时间</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4023"/>
-        <source>General</source>
-        <translation>常规</translation>
-    </message>
-    <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4025"/>
-        <source>Video #%1</source>
-        <translation>视频 #%1</translation>
-    </message>
-    <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4027"/>
-        <source>Audio #%1</source>
-        <translation>音频 #%1</translation>
-    </message>
-    <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4029"/>
-        <source>Subtitle #%1</source>
-        <translation>字幕 #%1</translation>
-    </message>
-    <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4030"/>
-        <source>Tags</source>
-        <translation>标签</translation>
-    </message>
-    <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4037"/>
-        <source>Chapters</source>
-        <translation>章节</translation>
-    </message>
-    <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4055"/>
-        <source>Reading metadata...</source>
-        <translation>正在读取元数据 ...</translation>
-    </message>
-    <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4145"/>
-        <source>Name</source>
-        <translation>名称</translation>
-    </message>
-    <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4149"/>
-        <source>Path</source>
-        <translation>路径</translation>
-    </message>
-    <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4251"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4136"/>
         <source>New Playlist</source>
         <translation>新建播放列表</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4343"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4228"/>
         <source>Add URL…</source>
         <translation>添加链接…</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4512"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4397"/>
         <source>Add URL</source>
         <translation>添加链接</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4610"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4495"/>
         <source>Delete playlist &quot;%1&quot;?</source>
         <translation>删除播放列表 &quot;%1&quot;？</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4831"/>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4877"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4716"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4762"/>
         <source>Some items were skipped because they use transit URLs</source>
         <translation>某些条目因使用转接 URL 而被跳过</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4890"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4775"/>
         <source>Playlist (*.pls)</source>
         <translation>播放列表 (*.pls)</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4891"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4776"/>
         <source>Winamp Playlist (*.m3u *.m3u8)</source>
         <translation>Winamp 播放列表 (*.m3u *.m3u8)</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4900"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4785"/>
         <source>Export Playlist As</source>
         <translation>导出播放列表</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4943"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4828"/>
         <source>Failed to export playlist file</source>
         <translation>导出播放列表文件失败</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4959"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4844"/>
         <source>Import Playlist</source>
         <translation>导入播放列表</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4960"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4845"/>
         <source>Playlist Files (*.pls *.m3u *.m3u8);;All Files (*)</source>
         <translation>播放列表文件 (*.pls *.m3u *.m3u8);;所有文件 (*)</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4973"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4858"/>
         <source>Failed to read playlist file</source>
         <translation>读取播放列表文件失败</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4978"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4863"/>
         <source>No entries found in the selected playlist file</source>
         <translation>所选播放列表文件中未找到任何条目</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4261"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4146"/>
         <source>Move Forward</source>
         <translation>向前移动</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4262"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4147"/>
         <source>Move Backward</source>
         <translation>向后移动</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4350"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4235"/>
         <source>Original Order</source>
         <translation>原始顺序</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4404"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4289"/>
         <source>Clear Current Playlist</source>
         <translation>清空当前播放列表</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4414"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4299"/>
         <source>Copy Contents to New Playlist</source>
         <translation>复制内容到新播放列表</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4417"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4302"/>
         <source>Import Playlist…</source>
         <translation>导入播放列表…</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4419"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4304"/>
         <source>Export Playlist As…</source>
         <translation>导出播放列表…</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4422"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4307"/>
         <source>Reveal in File Explorer</source>
         <translation>在文件资源管理器中显示</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4423"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4308"/>
         <source>Copy Path</source>
         <translation>复制路径</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4342"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4227"/>
         <source>Add Files…</source>
         <translation>添加文件…</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4346"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4231"/>
         <source>Sort</source>
         <translation>排序</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="3902"/>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4351"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4236"/>
         <source>File Name</source>
         <translation>文件名</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="2238"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="2516"/>
         <source>Entries from playlist %1 are no longer valid and have been removed from the default playlist.</source>
         <translation>来自播放列表 %1 的条目已失效，并已从默认播放列表中移除。</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4253"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4138"/>
         <source>Duplicate Playlist</source>
         <translation>复制播放列表</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4254"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4139"/>
         <source>Delete Playlist</source>
         <translation>删除播放列表</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4266"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4151"/>
         <source>Playlist Settings…</source>
         <translation>播放列表设置…</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4352"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4237"/>
         <source>File Name (Numeric)</source>
         <translation>文件名（数字化）</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4353"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4238"/>
         <source>Extension</source>
         <translation>扩展名</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4392"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4277"/>
         <source>Ascending</source>
         <translation>正序</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4393"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4278"/>
         <source>Descending</source>
         <translation>反序</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4402"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4287"/>
         <source>Remove</source>
         <translation>移除</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4403"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4288"/>
         <source>Remove Selected</source>
         <translation>移除选中</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4406"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4291"/>
         <source>Remove Invalid</source>
         <translation>移除失效项</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4407"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4292"/>
         <source>Remove Duplicates</source>
         <translation>移除重复项</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4409"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4294"/>
         <source>Refresh</source>
         <translation>刷新</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4503"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4388"/>
         <source>Add Files</source>
         <translation>添加文件</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4503"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4388"/>
         <source>Media files (%1);;All files (*)</source>
         <translation>媒体文件 (%1);;所有文件 (*)</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4609"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4494"/>
         <source>Confirm</source>
         <translation>确认</translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4675"/>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4772"/>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4851"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4560"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4657"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4736"/>
         <source>Playlist </source>
         <translation>播放列表 </translation>
     </message>
     <message>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4676"/>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4773"/>
-        <location filename="../src/playlist/PlaylistWidget.cpp" line="4852"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4561"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4658"/>
+        <location filename="../src/playlist/PlaylistWidget.cpp" line="4737"/>
         <source>Playlist %1</source>
         <translation>播放列表 %1</translation>
     </message>
@@ -2725,17 +2769,17 @@ The file will be written anyway.</source>
         <translation>已跳过无法解密的文件名：%1</translation>
     </message>
     <message>
-        <location filename="../src/providers/RcloneCryptProvider.cpp" line="516"/>
+        <location filename="../src/providers/RcloneCryptProvider.cpp" line="515"/>
         <source>Encrypted directory must be set</source>
         <translation>必须设置加密目录</translation>
     </message>
     <message>
-        <location filename="../src/providers/RcloneCryptProvider.cpp" line="519"/>
+        <location filename="../src/providers/RcloneCryptProvider.cpp" line="518"/>
         <source>Encrypted directory must be a local path</source>
         <translation>加密目录必须是一个本地路径</translation>
     </message>
     <message>
-        <location filename="../src/providers/RcloneCryptProvider.cpp" line="609"/>
+        <location filename="../src/providers/RcloneCryptProvider.cpp" line="608"/>
         <source>Unsupported filename encoding: %1</source>
         <translation>不支持的文件名编码：%1</translation>
     </message>
@@ -2748,98 +2792,98 @@ The file will be written anyway.</source>
 <context>
     <name>RcloneCryptSettingsPage</name>
     <message>
-        <location filename="../src/providers/RcloneCryptProvider.cpp" line="350"/>
+        <location filename="../src/providers/RcloneCryptProvider.cpp" line="349"/>
         <source>Browse…</source>
         <translation>浏览…</translation>
     </message>
     <message>
-        <location filename="../src/providers/RcloneCryptProvider.cpp" line="351"/>
+        <location filename="../src/providers/RcloneCryptProvider.cpp" line="350"/>
         <source>Browse for encrypted directory</source>
         <translation>浏览加密目录</translation>
     </message>
     <message>
-        <location filename="../src/providers/RcloneCryptProvider.cpp" line="353"/>
-        <location filename="../src/providers/RcloneCryptProvider.cpp" line="430"/>
+        <location filename="../src/providers/RcloneCryptProvider.cpp" line="352"/>
+        <location filename="../src/providers/RcloneCryptProvider.cpp" line="429"/>
         <source>Encrypted Directory</source>
         <translation>加密目录</translation>
     </message>
     <message>
-        <location filename="../src/providers/RcloneCryptProvider.cpp" line="359"/>
+        <location filename="../src/providers/RcloneCryptProvider.cpp" line="358"/>
         <source>Browse Mode</source>
         <translation>浏览模式</translation>
     </message>
     <message>
-        <location filename="../src/providers/RcloneCryptProvider.cpp" line="363"/>
+        <location filename="../src/providers/RcloneCryptProvider.cpp" line="362"/>
         <source>Password</source>
         <translation>密码</translation>
     </message>
     <message>
-        <location filename="../src/providers/RcloneCryptProvider.cpp" line="366"/>
+        <location filename="../src/providers/RcloneCryptProvider.cpp" line="365"/>
         <source>Salt</source>
         <translation>盐</translation>
     </message>
     <message>
-        <location filename="../src/providers/RcloneCryptProvider.cpp" line="369"/>
+        <location filename="../src/providers/RcloneCryptProvider.cpp" line="368"/>
         <source>Standard</source>
         <translation>标准</translation>
     </message>
     <message>
-        <location filename="../src/providers/RcloneCryptProvider.cpp" line="370"/>
+        <location filename="../src/providers/RcloneCryptProvider.cpp" line="369"/>
         <source>Obfuscate</source>
         <translation>混淆</translation>
     </message>
     <message>
-        <location filename="../src/providers/RcloneCryptProvider.cpp" line="371"/>
+        <location filename="../src/providers/RcloneCryptProvider.cpp" line="370"/>
         <source>Off</source>
         <translation>关闭</translation>
     </message>
     <message>
-        <location filename="../src/providers/RcloneCryptProvider.cpp" line="372"/>
+        <location filename="../src/providers/RcloneCryptProvider.cpp" line="371"/>
         <source>Filename Encryption</source>
         <translation>文件名加密</translation>
     </message>
     <message>
-        <location filename="../src/providers/RcloneCryptProvider.cpp" line="375"/>
+        <location filename="../src/providers/RcloneCryptProvider.cpp" line="374"/>
         <source>base32</source>
         <translation></translation>
     </message>
     <message>
-        <location filename="../src/providers/RcloneCryptProvider.cpp" line="376"/>
+        <location filename="../src/providers/RcloneCryptProvider.cpp" line="375"/>
         <source>base64</source>
         <translation></translation>
     </message>
     <message>
-        <location filename="../src/providers/RcloneCryptProvider.cpp" line="377"/>
+        <location filename="../src/providers/RcloneCryptProvider.cpp" line="376"/>
         <source>Filename Encoding</source>
         <translation>文件名编码</translation>
     </message>
     <message>
-        <location filename="../src/providers/RcloneCryptProvider.cpp" line="379"/>
+        <location filename="../src/providers/RcloneCryptProvider.cpp" line="378"/>
         <source>Encrypt directory names</source>
         <translation>加密目录名</translation>
     </message>
     <message>
-        <location filename="../src/providers/RcloneCryptProvider.cpp" line="383"/>
+        <location filename="../src/providers/RcloneCryptProvider.cpp" line="382"/>
         <source>Suffix</source>
         <translation>后缀名</translation>
     </message>
     <message>
-        <location filename="../src/providers/RcloneCryptProvider.cpp" line="385"/>
+        <location filename="../src/providers/RcloneCryptProvider.cpp" line="384"/>
         <source>Fail on undecryptable names (strict names)</source>
         <translation>无法解密的名称即报错（严格名称）</translation>
     </message>
     <message>
-        <location filename="../src/providers/RcloneCryptProvider.cpp" line="388"/>
+        <location filename="../src/providers/RcloneCryptProvider.cpp" line="387"/>
         <source>Deliver zeroed block on MAC failure (pass bad blocks)</source>
         <translation>MAC 校验失败时输出全零块（放行坏块）</translation>
     </message>
     <message>
-        <location filename="../src/providers/RcloneCryptProvider.cpp" line="394"/>
+        <location filename="../src/providers/RcloneCryptProvider.cpp" line="393"/>
         <source>Space-separated file extensions; leave empty for no filter</source>
         <translation>空格分割的文件扩展名，留空不过滤</translation>
     </message>
     <message>
-        <location filename="../src/providers/RcloneCryptProvider.cpp" line="392"/>
+        <location filename="../src/providers/RcloneCryptProvider.cpp" line="391"/>
         <source>Filter</source>
         <translation>过滤器</translation>
     </message>
@@ -2880,17 +2924,17 @@ The file will be written anyway.</source>
 <context>
     <name>ScriptListSettingsPage</name>
     <message>
-        <location filename="../src/providers/ScriptListProvider.cpp" line="172"/>
+        <location filename="../src/providers/ScriptListProvider.cpp" line="171"/>
         <source>ID</source>
         <translation></translation>
     </message>
     <message>
-        <location filename="../src/providers/ScriptListProvider.cpp" line="175"/>
+        <location filename="../src/providers/ScriptListProvider.cpp" line="174"/>
         <source>Bind a list created by a script; see docs/script-interface.md</source>
         <translation>绑定由脚本创建的列表；参见 docs/script-interface.md</translation>
     </message>
     <message>
-        <location filename="../src/providers/ScriptListProvider.cpp" line="189"/>
+        <location filename="../src/providers/ScriptListProvider.cpp" line="188"/>
         <source>The data source id may only contain letters, digits, dots, dashes and underscores, and must be 1 to 64 characters long.</source>
         <translation>数据源 ID 只能包含字母、数字、点、短横线和下划线，且长度必须为 1 到 64 个字符。</translation>
     </message>
@@ -2898,568 +2942,588 @@ The file will be written anyway.</source>
 <context>
     <name>SettingsDialog</name>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="290"/>
-        <location filename="../src/ui/SettingsDialog.cpp" line="313"/>
-        <location filename="../src/ui/SettingsDialog.cpp" line="331"/>
-        <location filename="../src/ui/SettingsDialog.cpp" line="817"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="291"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="314"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="349"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="840"/>
         <source>Auto</source>
         <translation>自动</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="322"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="323"/>
         <source>System</source>
         <translation>系统</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="323"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="324"/>
         <source>Light</source>
         <translation>浅色</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="324"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="325"/>
         <source>Dark</source>
         <translation>深色</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="348"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="366"/>
         <source>Custom (do not override)</source>
         <translation>自定义（不干涉）</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="349"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="367"/>
         <source>No Loop</source>
         <translation>不循环</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="353"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="371"/>
         <source>Loop One</source>
         <translation>单个循环</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="357"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="375"/>
         <source>Loop Playlist</source>
         <translation>列表循环</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="394"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="412"/>
         <source>Loudness Normalization (Streaming, -14 LUFS)</source>
         <translation>响度均衡（流媒体，-14 LUFS）</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="397"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="415"/>
         <source>Loudness Normalization (EBU R128, -23 LUFS)</source>
         <translation>响度均衡（EBU R128，-23 LUFS）</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="400"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="418"/>
         <source>Resample 48k</source>
         <translation>重采样 48k</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="403"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="421"/>
         <source>Dynamic Range Compression</source>
         <translation>动态范围压缩</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="404"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="422"/>
         <source>DRC</source>
         <translation>动态范围压缩</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="406"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="424"/>
         <source>Volume Boost (+6 dB)</source>
         <translation>音量放大（+6 dB）</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="407"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="425"/>
         <source>VolumeBoost</source>
         <translation>音量放大</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="256"/>
-        <location filename="../src/ui/SettingsDialog.cpp" line="409"/>
-        <location filename="../src/ui/SettingsDialog.cpp" line="440"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="257"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="427"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="458"/>
         <source>Custom</source>
         <translation>自定义</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="253"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="254"/>
         <source>Built-in</source>
         <translation>内置</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="334"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="333"/>
+        <source>Open a new window</source>
+        <translation>打开新窗口</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/SettingsDialog.cpp" line="337"/>
+        <source>Replace the default list and play</source>
+        <translation>替换默认列表并开始播放</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/SettingsDialog.cpp" line="340"/>
+        <source>Add to the default list</source>
+        <translation>添加到默认列表</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/SettingsDialog.cpp" line="352"/>
         <source>Window Embedding</source>
         <translation>窗口嵌入</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="337"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="355"/>
         <source>OpenGL</source>
         <translation></translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="416"/>
-        <location filename="../src/ui/SettingsDialog.cpp" line="417"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="434"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="435"/>
         <source>Deinterlace</source>
         <translation>反交错</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="419"/>
-        <location filename="../src/ui/SettingsDialog.cpp" line="420"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="437"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="438"/>
         <source>Denoise</source>
         <translation>降噪</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="422"/>
-        <location filename="../src/ui/SettingsDialog.cpp" line="423"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="440"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="441"/>
         <source>Sharpen</source>
         <translation>锐化</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="425"/>
-        <location filename="../src/ui/SettingsDialog.cpp" line="426"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="443"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="444"/>
         <source>Deband</source>
         <translation>去色带</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="428"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="446"/>
         <source>Rotate 90°</source>
         <translation>旋转 90°</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="429"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="447"/>
         <source>Rotate90</source>
         <translation>旋转90度</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="431"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="449"/>
         <source>Flip Horizontally</source>
         <translation>水平翻转</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="432"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="450"/>
         <source>FlipH</source>
         <translation>水平翻转</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="434"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="452"/>
         <source>Flip Vertically</source>
         <translation>垂直翻转</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="435"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="453"/>
         <source>FlipV</source>
         <translation>垂直翻转</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="437"/>
-        <location filename="../src/ui/SettingsDialog.cpp" line="438"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="455"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="456"/>
         <source>Scale</source>
         <translation>缩放</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="447"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="465"/>
         <source>Daily</source>
         <translation>每天</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="448"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="466"/>
         <source>Every 7 Days</source>
         <translation>每7天</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="457"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="475"/>
         <source>Ignore</source>
         <translation></translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="460"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="478"/>
         <source>Strict</source>
         <translation></translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="488"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="506"/>
         <source>Basic</source>
         <translation>基础</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="491"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="509"/>
         <source>Language</source>
         <translation>语言</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="496"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="514"/>
         <source>Takes effect after restart</source>
         <translation>重启生效</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="499"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="517"/>
         <source>Interface Style</source>
         <translation>界面风格</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="504"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="522"/>
         <source>Color Scheme</source>
         <translation>颜色方案</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="509"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="527"/>
         <source>Only some styles (such as Fusion) follow this setting; others ignore it silently</source>
         <translation>仅部分样式（如 Fusion）支持此设置；其他样式会静默忽略</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="513"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="531"/>
         <source>Wheel Step</source>
         <translation>滚轮步长</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="519"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="537"/>
         <source>Arrow Key Step</source>
         <translation>方向键步长</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="526"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="544"/>
         <source>Recursive Depth Limit</source>
         <translation>递归深度</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="542"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="560"/>
         <source>Controls the plugin&apos;s own OSD only; mpv&apos;s built-in OSD is unaffected</source>
         <translation>仅用于控制插件自己的 OSD；不影响 mpv 内置 OSD</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="547"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="564"/>
+        <source>Multiple Open</source>
+        <translation>多重打开</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/SettingsDialog.cpp" line="570"/>
         <source>Show mpv menu-data in the Tools menu</source>
         <translation>在工具菜单中显示 mpv menu-data</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="554"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="577"/>
         <source>Forward mouse events to mpv</source>
         <translation>向 mpv 转发鼠标事件</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="559"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="582"/>
         <source>When enabled, the plugin&apos;s built-in mouse actions are unavailable and no plugin overlays are shown in fullscreen</source>
         <translation>启用后，插件内置的鼠标操作将不可用，并且全屏时不会显示插件浮窗</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="566"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="589"/>
         <source>Safe Mode</source>
         <translation>安全模式</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="570"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="593"/>
         <source>Skip loading the plugin when mpv is started with unsupported options</source>
         <translation>当 mpv 使用不支持的选项启动时跳过加载插件</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="577"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="600"/>
         <source>Playback</source>
         <translation>播放</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="590"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="613"/>
         <source>Show thumbnail on hover</source>
         <translation>悬停时显示缩略图</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="594"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="617"/>
         <source>Shows a preview frame while hovering the progress bar; not available for remote sources</source>
         <translation>悬停进度条时显示预览帧；远程源不可用</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="604"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="627"/>
         <source>Video Renderer</source>
         <translation>视频渲染器</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="609"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="632"/>
         <source>OpenGL reduces image quality and performance; restart to apply changes</source>
         <translation>OpenGL 会降低画质和性能；重启生效</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="633"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="656"/>
         <source>Max Volume</source>
         <translation>音量上限</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="642"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="665"/>
         <source>Louder Volume Curve</source>
         <translation>更响亮的音量曲线</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="646"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="669"/>
         <source>Uses a quadratic volume curve instead of mpv&apos;s cubic one to match MPC-HC&apos;s volume scale; the slider&apos;s range is rescaled so its top still matches Max Volume</source>
         <translation>使用二次曲线代替 mpv 的三次曲线，与 MPC-HC 一致；滑块量程会随之重算，顶端仍对应“音量上限”</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="675"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="698"/>
         <source>Check for Updates</source>
         <translation>检查更新</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="692"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="715"/>
         <source>Applies to playlist and metadata requests only; playback is governed by the mpv-side option below</source>
         <translation>仅用于播放列表和元数据请求，播放由下方的 mpv 侧选项控制</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="740"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="763"/>
         <source>External Tools</source>
         <translation>外部工具</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="743"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="766"/>
         <source>MediaInfo Library</source>
         <translation>MediaInfo 库</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="747"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="770"/>
         <source>Path changes take effect after restart</source>
         <translation>路径更改在重启后生效</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="751"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="774"/>
         <source>FFmpeg Executable</source>
         <translation>FFmpeg 可执行文件</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="761"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="784"/>
         <source>AI</source>
         <translation></translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="764"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="787"/>
         <source>ASR Mode</source>
         <translation>语音识别模式</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="769"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="792"/>
         <source>Built-in mode uses whisper</source>
         <translation>内置模式使用 whisper</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="771"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="794"/>
         <source>Custom ASR Command</source>
         <translation>自定义语音识别命令</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="775"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="798"/>
         <source>Only used in Custom mode; ${wav_file} is replaced with the audio file path; subtitles go to stdout in UTF-8 as SRT blocks or whisper timestamp lines, streamed or all at once; runs in the configuration directory without a shell</source>
         <translation>仅在自定义模式下使用；${wav_file} 会替换为音频文件路径；字幕以 UTF-8 写入 stdout，格式为 SRT 块或 whisper 时间戳行，可流式输出或一次性输出；在配置目录中运行，不使用 shell</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="785"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="808"/>
         <source>Translation Mode</source>
         <translation>翻译模式</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="790"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="813"/>
         <source>Built-in mode uses llama.cpp with the Hy-MT3 model</source>
         <translation>内置模式使用 llama.cpp 和 Hy-MT3 模型</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="794"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="817"/>
         <source>Translation API Endpoint</source>
         <translation>翻译 API 端点</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="802"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="825"/>
         <source>Translation API Key</source>
         <translation>翻译 API Key</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="809"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="832"/>
         <source>Translation Model</source>
         <translation>翻译模型</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="818"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="841"/>
         <source>Translation Target Language</source>
         <translation>翻译目标语言</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="824"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="847"/>
         <source>Translation Prompt</source>
         <translation>翻译提示词</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="1354"/>
-        <location filename="../src/ui/SettingsDialog.cpp" line="1355"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="1376"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="1377"/>
         <source>Reset this setting</source>
         <translation>重置此设置</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="1758"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="1780"/>
         <source>This category has uncommitted changes</source>
         <translation>此类别有未提交的更改</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="1782"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="1804"/>
         <source>Reset to Default</source>
         <translation>重置为默认值</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="1783"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="1805"/>
         <source>Discard Changes</source>
         <translation>放弃更改</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="2104"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="2126"/>
         <source>The mpv configuration directory is not writable, so these changes apply to this session only and are not saved.</source>
         <translation>mpv 配置目录不可写，因此这些更改仅适用于当前会话，不会被保存。</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="580"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="603"/>
         <source>Loop Playback</source>
         <translation>循环播放</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="243"/>
-        <location filename="../src/ui/SettingsDialog.cpp" line="446"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="244"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="464"/>
         <source>Off</source>
         <translation>关闭</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="244"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="245"/>
         <source>mpv overlay</source>
         <translation></translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="245"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="246"/>
         <source>mpv show-text</source>
         <translation></translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="395"/>
-        <location filename="../src/ui/SettingsDialog.cpp" line="398"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="413"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="416"/>
         <source>Loudness</source>
         <translation>响度均衡</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="401"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="419"/>
         <source>Resample</source>
         <translation>重采样</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="518"/>
-        <location filename="../src/ui/SettingsDialog.cpp" line="525"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="536"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="543"/>
         <source>For adjusting volume</source>
         <translation>用于调整音量</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="531"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="549"/>
         <source>For directory enumeration including subdirectories</source>
         <translation>用于包含子目录的目录枚举</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="537"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="555"/>
         <source>OSD Mode</source>
         <translation>OSD 模式</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="600"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="623"/>
         <source>Video</source>
         <translation>视频</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="613"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="636"/>
         <source>Hardware Decoding</source>
         <translation>硬件解码</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="618"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="641"/>
         <source>Video Filters</source>
         <translation>视频滤镜</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="621"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="644"/>
         <source>To use video filters, set Hardware Decoding to a copy mode (auto-copy) or no; changing it during playback may require stop and play to take effect</source>
         <translation>要使用视频滤镜，请将“硬件解码”设置为 copy 模式（auto-copy）或 no；可能需要停止播放后重新播放才能生效</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="630"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="653"/>
         <source>Audio</source>
         <translation>音频</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="654"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="677"/>
         <source>Audio Filters</source>
         <translation>音频滤镜</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="657"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="680"/>
         <source>loudnorm works internally at 192 kHz in dynamic mode and raises the output sample rate; add aresample=48000 when a fixed rate is needed</source>
         <translation>loudnorm 在动态模式下内部以 192 kHz 运行，并会提高输出采样率；若需要固定采样率，请添加 aresample=48000</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="671"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="694"/>
         <source>Network</source>
         <translation>网络</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="681"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="704"/>
         <source>Remote Request Timeout</source>
         <translation>远程请求超时</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="686"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="709"/>
         <source>Ignore HTTPS Certificate Errors</source>
         <translation>忽略 HTTPS 证书错误</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="701"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="724"/>
         <source>Ignore HTTPS Certificate Errors (mpv side)</source>
         <translation>忽略 HTTPS 证书错误（mpv 侧）</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="712"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="735"/>
         <source>Enable youtube-dl hook script</source>
         <translation>启用 youtube-dl hook 脚本</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="722"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="745"/>
         <source>Playback Reporting</source>
         <translation>播放上报</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="725"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="748"/>
         <source>Report playback to Jellyfin</source>
         <translation>向 Jellyfin 报告播放状态</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="731"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="754"/>
         <source>Sends watch position to the signed-in Jellyfin server so resume points and watched marks stay up to date</source>
         <translation>将观看位置发送到已登录的 Jellyfin 服务器，以便继续播放点和已观看标记保持最新</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="798"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="821"/>
         <source>Only used in Custom mode; OpenAI-compatible endpoint, either a base URL or a full path</source>
         <translation>仅在自定义模式下使用；兼容 OpenAI 的端点，可以是基础 URL 或完整路径</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="806"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="829"/>
         <source>Only used in Custom mode</source>
         <translation>仅在自定义模式下使用</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="813"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="836"/>
         <source>Only used in Custom mode; empty means the request omits the model field</source>
         <translation>仅在自定义模式下使用；留空表示请求中省略 model 字段</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="828"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="851"/>
         <source>Placeholders: {target_lang} and {source_text}; adjust the prompt to suit your model</source>
         <translation>占位符：{target_lang} 和 {source_text}；调整提示词以适配你的模型</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="1170"/>
-        <location filename="../src/ui/SettingsDialog.cpp" line="2094"/>
-        <location filename="../src/ui/SettingsDialog.cpp" line="2103"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="1193"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="2116"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="2125"/>
         <source>Settings</source>
         <translation>设置</translation>
     </message>
     <message>
-        <location filename="../src/ui/SettingsDialog.cpp" line="2095"/>
+        <location filename="../src/ui/SettingsDialog.cpp" line="2117"/>
         <source>Failed to apply the following mpv options: %1
 These values were not written to mpv.conf.</source>
         <translation>应用以下 mpv 选项失败：%1
@@ -3590,33 +3654,33 @@ These values were not written to mpv.conf.</source>
         <translation>搜索</translation>
     </message>
     <message>
-        <location filename="../src/ui/SubtitleBrowserDialog.cpp" line="386"/>
+        <location filename="../src/ui/SubtitleBrowserDialog.cpp" line="389"/>
         <source>No usable text subtitle track</source>
         <translation>没有可用的文本字幕轨道</translation>
     </message>
     <message>
-        <location filename="../src/ui/SubtitleBrowserDialog.cpp" line="402"/>
+        <location filename="../src/ui/SubtitleBrowserDialog.cpp" line="405"/>
         <source>Loading subtitles</source>
         <translation>正在加载字幕</translation>
     </message>
     <message>
-        <location filename="../src/ui/SubtitleBrowserDialog.cpp" line="462"/>
+        <location filename="../src/ui/SubtitleBrowserDialog.cpp" line="465"/>
         <source>This source is not available</source>
         <translation>此源不可用</translation>
     </message>
     <message>
-        <location filename="../src/ui/SubtitleBrowserDialog.cpp" line="385"/>
-        <location filename="../src/ui/SubtitleBrowserDialog.cpp" line="453"/>
+        <location filename="../src/ui/SubtitleBrowserDialog.cpp" line="388"/>
+        <location filename="../src/ui/SubtitleBrowserDialog.cpp" line="456"/>
         <source>Only local media and local subtitle files are supported</source>
         <translation>仅支持本地媒体和本地字幕文件</translation>
     </message>
     <message>
-        <location filename="../src/ui/SubtitleBrowserDialog.cpp" line="456"/>
+        <location filename="../src/ui/SubtitleBrowserDialog.cpp" line="459"/>
         <source>FFmpeg not found. Set its path in Settings, under External Tools.</source>
         <translation>未找到 FFmpeg。请在“设置 &gt; 外部工具”下设置其路径。</translation>
     </message>
     <message>
-        <location filename="../src/ui/SubtitleBrowserDialog.cpp" line="459"/>
+        <location filename="../src/ui/SubtitleBrowserDialog.cpp" line="462"/>
         <source>Failed to extract subtitles</source>
         <translation>提取字幕失败</translation>
     </message>
@@ -3634,36 +3698,36 @@ These values were not written to mpv.conf.</source>
 <context>
     <name>TaskbarIntegration</name>
     <message>
-        <location filename="../src/platform/TaskbarIntegration.cpp" line="398"/>
+        <location filename="../src/platform/TaskbarIntegration.cpp" line="392"/>
         <source>Paused</source>
         <translation>已暂停</translation>
     </message>
     <message>
-        <location filename="../src/platform/TaskbarIntegration.cpp" line="398"/>
+        <location filename="../src/platform/TaskbarIntegration.cpp" line="392"/>
         <source>Playing</source>
         <translation>正在播放</translation>
     </message>
     <message>
-        <location filename="../src/platform/TaskbarIntegration.cpp" line="460"/>
-        <location filename="../src/platform/TaskbarIntegration.cpp" line="490"/>
+        <location filename="../src/platform/TaskbarIntegration.cpp" line="454"/>
+        <location filename="../src/platform/TaskbarIntegration.cpp" line="484"/>
         <source>Previous</source>
         <translation>上一个</translation>
     </message>
     <message>
-        <location filename="../src/platform/TaskbarIntegration.cpp" line="462"/>
-        <location filename="../src/platform/TaskbarIntegration.cpp" line="492"/>
+        <location filename="../src/platform/TaskbarIntegration.cpp" line="456"/>
+        <location filename="../src/platform/TaskbarIntegration.cpp" line="486"/>
         <source>Play</source>
         <translation>播放</translation>
     </message>
     <message>
-        <location filename="../src/platform/TaskbarIntegration.cpp" line="462"/>
-        <location filename="../src/platform/TaskbarIntegration.cpp" line="492"/>
+        <location filename="../src/platform/TaskbarIntegration.cpp" line="456"/>
+        <location filename="../src/platform/TaskbarIntegration.cpp" line="486"/>
         <source>Pause</source>
         <translation>暂停</translation>
     </message>
     <message>
-        <location filename="../src/platform/TaskbarIntegration.cpp" line="463"/>
-        <location filename="../src/platform/TaskbarIntegration.cpp" line="493"/>
+        <location filename="../src/platform/TaskbarIntegration.cpp" line="457"/>
+        <location filename="../src/platform/TaskbarIntegration.cpp" line="487"/>
         <source>Next</source>
         <translation>下一个</translation>
     </message>
@@ -3730,83 +3794,83 @@ These values were not written to mpv.conf.</source>
         <translation>仅文件（包含子目录）</translation>
     </message>
     <message>
-        <location filename="../src/providers/WebDavProvider.cpp" line="238"/>
+        <location filename="../src/providers/WebDavProvider.cpp" line="237"/>
         <source>Please enter a directory URL.</source>
         <translation>请输入目录 URL。</translation>
     </message>
     <message>
-        <location filename="../src/providers/WebDavProvider.cpp" line="244"/>
+        <location filename="../src/providers/WebDavProvider.cpp" line="243"/>
         <source>Directory URL must be a valid http(s) URL.</source>
         <translation>目录 URL 必须是有效的 http(s) URL。</translation>
     </message>
     <message>
-        <location filename="../src/providers/WebDavProvider.cpp" line="247"/>
+        <location filename="../src/providers/WebDavProvider.cpp" line="246"/>
         <source>Directory URL must not embed credentials; use the username and password fields instead.</source>
         <translation>目录 URL 不能内嵌用户凭证，使用“用户名”和“密码”字段代替。</translation>
     </message>
     <message>
-        <location filename="../src/providers/WebDavProvider.cpp" line="329"/>
+        <location filename="../src/providers/WebDavProvider.cpp" line="328"/>
         <source>HTTP client is not available.</source>
         <translation>HTTP client 不可用。</translation>
     </message>
     <message>
-        <location filename="../src/providers/WebDavProvider.cpp" line="341"/>
+        <location filename="../src/providers/WebDavProvider.cpp" line="340"/>
         <source>Invalid WebDAV directory URL: %1</source>
         <translation>WebDAV 目录 URL 无效：%1</translation>
     </message>
     <message>
-        <location filename="../src/providers/WebDavProvider.cpp" line="412"/>
-        <location filename="../src/providers/WebDavProvider.cpp" line="424"/>
+        <location filename="../src/providers/WebDavProvider.cpp" line="411"/>
+        <location filename="../src/providers/WebDavProvider.cpp" line="423"/>
         <source>Subdirectory enumeration failed, skipped: %1</source>
         <translation>子目录枚举失败，跳过：%1</translation>
     </message>
     <message>
-        <location filename="../src/providers/WebDavProvider.cpp" line="650"/>
+        <location filename="../src/providers/WebDavProvider.cpp" line="649"/>
         <source>Malformed WebDAV response (invalid XML).</source>
         <translation>畸形的 WebDAV 响应（XML 无效）。</translation>
     </message>
     <message>
-        <location filename="../src/providers/WebDavProvider.cpp" line="653"/>
+        <location filename="../src/providers/WebDavProvider.cpp" line="652"/>
         <source>Unsupported URL scheme, skipped: %1 (total %2)</source>
         <translation></translation>
     </message>
     <message>
-        <location filename="../src/providers/WebDavProvider.cpp" line="665"/>
+        <location filename="../src/providers/WebDavProvider.cpp" line="664"/>
         <source>Request canceled: %1</source>
         <translation>请求已取消：%1</translation>
     </message>
     <message>
-        <location filename="../src/providers/WebDavProvider.cpp" line="668"/>
+        <location filename="../src/providers/WebDavProvider.cpp" line="667"/>
         <source>Response too large, skipped: %1</source>
         <translation>响应体太大，跳过：%1</translation>
     </message>
     <message>
-        <location filename="../src/providers/WebDavProvider.cpp" line="671"/>
+        <location filename="../src/providers/WebDavProvider.cpp" line="670"/>
         <source>Authentication failed (401): %1</source>
         <translation></translation>
     </message>
     <message>
-        <location filename="../src/providers/WebDavProvider.cpp" line="674"/>
+        <location filename="../src/providers/WebDavProvider.cpp" line="673"/>
         <source>Access denied (403): %1</source>
         <translation></translation>
     </message>
     <message>
-        <location filename="../src/providers/WebDavProvider.cpp" line="676"/>
+        <location filename="../src/providers/WebDavProvider.cpp" line="675"/>
         <source>Not found (404): %1</source>
         <translation></translation>
     </message>
     <message>
-        <location filename="../src/providers/WebDavProvider.cpp" line="678"/>
+        <location filename="../src/providers/WebDavProvider.cpp" line="677"/>
         <source>Server error (HTTP %1): %2</source>
         <translation></translation>
     </message>
     <message>
-        <location filename="../src/providers/WebDavProvider.cpp" line="682"/>
+        <location filename="../src/providers/WebDavProvider.cpp" line="681"/>
         <source>Unexpected response (HTTP %1): %2</source>
         <translation></translation>
     </message>
     <message>
-        <location filename="../src/providers/WebDavProvider.cpp" line="685"/>
+        <location filename="../src/providers/WebDavProvider.cpp" line="684"/>
         <source>Request failed (network error): %1</source>
         <translation></translation>
     </message>
@@ -3819,32 +3883,32 @@ These values were not written to mpv.conf.</source>
 <context>
     <name>WebDavSettingsPage</name>
     <message>
-        <location filename="../src/providers/WebDavProvider.cpp" line="120"/>
+        <location filename="../src/providers/WebDavProvider.cpp" line="119"/>
         <source>URL</source>
         <translation>URL</translation>
     </message>
     <message>
-        <location filename="../src/providers/WebDavProvider.cpp" line="122"/>
+        <location filename="../src/providers/WebDavProvider.cpp" line="121"/>
         <source>Username</source>
         <translation>用户名</translation>
     </message>
     <message>
-        <location filename="../src/providers/WebDavProvider.cpp" line="125"/>
+        <location filename="../src/providers/WebDavProvider.cpp" line="124"/>
         <source>Password</source>
         <translation>密码</translation>
     </message>
     <message>
-        <location filename="../src/providers/WebDavProvider.cpp" line="131"/>
+        <location filename="../src/providers/WebDavProvider.cpp" line="130"/>
         <source>Browse Mode</source>
         <translation>浏览模式</translation>
     </message>
     <message>
-        <location filename="../src/providers/WebDavProvider.cpp" line="136"/>
+        <location filename="../src/providers/WebDavProvider.cpp" line="135"/>
         <source>Space-separated file extensions; leave empty for no filter</source>
         <translation>空格分割的文件扩展名，留空不过滤</translation>
     </message>
     <message>
-        <location filename="../src/providers/WebDavProvider.cpp" line="134"/>
+        <location filename="../src/providers/WebDavProvider.cpp" line="133"/>
         <source>Filter</source>
         <translation>过滤器</translation>
     </message>
@@ -3852,33 +3916,33 @@ These values were not written to mpv.conf.</source>
 <context>
     <name>WindowTitleBar</name>
     <message>
-        <location filename="../src/ui/WindowTitleBar.cpp" line="243"/>
+        <location filename="../src/ui/WindowTitleBar.cpp" line="265"/>
         <source>Menu</source>
         <translation>菜单</translation>
     </message>
     <message>
-        <location filename="../src/ui/WindowTitleBar.cpp" line="245"/>
+        <location filename="../src/ui/WindowTitleBar.cpp" line="267"/>
         <source>Minimize</source>
         <translation>最小化</translation>
     </message>
     <message>
-        <location filename="../src/ui/WindowTitleBar.cpp" line="247"/>
-        <location filename="../src/ui/WindowTitleBar.cpp" line="352"/>
+        <location filename="../src/ui/WindowTitleBar.cpp" line="269"/>
+        <location filename="../src/ui/WindowTitleBar.cpp" line="374"/>
         <source>Maximize</source>
         <translation>最大化</translation>
     </message>
     <message>
-        <location filename="../src/ui/WindowTitleBar.cpp" line="249"/>
+        <location filename="../src/ui/WindowTitleBar.cpp" line="271"/>
         <source>Exit Full Screen</source>
         <translation>退出全屏</translation>
     </message>
     <message>
-        <location filename="../src/ui/WindowTitleBar.cpp" line="251"/>
+        <location filename="../src/ui/WindowTitleBar.cpp" line="273"/>
         <source>Close</source>
         <translation>关闭</translation>
     </message>
     <message>
-        <location filename="../src/ui/WindowTitleBar.cpp" line="352"/>
+        <location filename="../src/ui/WindowTitleBar.cpp" line="374"/>
         <source>Restore</source>
         <translation>还原</translation>
     </message>

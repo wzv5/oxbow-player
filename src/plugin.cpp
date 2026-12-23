@@ -512,10 +512,10 @@ static int run(mpv_handle *handle, const QStringList &launchFiles) {
             const bool failed = role == StartupRole::Failed;
             if (failed)
                 QMessageBox::warning(
-                    nullptr, QCoreApplication::translate("Oxbow", "Open Request Failed"),
+                    nullptr, QCoreApplication::translate("Oxbow", "Could Not Open Files"),
                     QCoreApplication::translate(
-                        "Oxbow", "An existing instance is running but did not acknowledge "
-                                 "the open request. The files were not opened."));
+                        "Oxbow", "An existing instance is running but did not respond "
+                                 "to the open request. The files were not opened."));
             OXBOW_LOG_INFO() << (failed ? "existing instance did not acknowledge, exiting"
                                         : "open request forwarded to existing instance, exiting");
             delete channel;
