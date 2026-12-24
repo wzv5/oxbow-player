@@ -5,9 +5,6 @@
 
 #include "pch.h"
 
-#include <filesystem>
-#include <shlwapi.h> // FTA_OpenIsSafe
-
 #include "Constants.h" // App::defaultMediaExtensions
 
 #include <mpv/client.h> // MPV_EXPORT
@@ -40,6 +37,31 @@ HKEY tokenRoot() {
     return root;
 }
 
+const wchar_t *rootName(HKEY root) { return root == HKEY_LOCAL_MACHINE ? L"HKLM" : L"HKCU"; }
+
+// 关联诊断统一写 stdout：真控制台用宽字符直写避开代码页乱码，重定向写 UTF-8 并即时 flush。
+// 不接 Logging（它写 stderr 且带 OutputDebugString），GUI 宿主无控制台时 stdout 自然丢弃（N231）
+void writeLogLine(const std::wstring &text) {
+    std::wstring line = L"[oxbow] " + text;
+    const HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+    DWORD mode = 0;
+    if (out && out != INVALID_HANDLE_VALUE && GetConsoleMode(out, &mode)) {
+        line += L"\r\n";
+        WriteConsoleW(out, line.c_str(), static_cast<DWORD>(line.size()), nullptr, nullptr);
+        return;
+    }
+    const int len = WideCharToMultiByte(CP_UTF8, 0, line.c_str(), static_cast<int>(line.size()),
+                                        nullptr, 0, nullptr, nullptr);
+    if (len > 0) {
+        std::string utf8(static_cast<size_t>(len), '\0');
+        WideCharToMultiByte(CP_UTF8, 0, line.c_str(), static_cast<int>(line.size()), utf8.data(),
+                            len, nullptr, nullptr);
+        fwrite(utf8.data(), 1, utf8.size(), stdout);
+    }
+    fputc('\n', stdout);
+    fflush(stdout);
+}
+
 // 按需扩容：关联命令串写死绝对路径，长路径部署不能截断
 std::filesystem::path selfPath() {
     std::wstring buf(MAX_PATH, L'\0');
@@ -54,13 +76,23 @@ std::filesystem::path selfPath() {
 bool writeValue(HKEY root, const wchar_t *subKey, const wchar_t *name, DWORD type, const void *data,
                 DWORD size) {
     HKEY key = nullptr;
-    if (RegCreateKeyExW(root, subKey, 0, nullptr, REG_OPTION_NON_VOLATILE, KEY_WRITE, nullptr, &key,
-                        nullptr) != ERROR_SUCCESS)
+    const LSTATUS createStatus = RegCreateKeyExW(root, subKey, 0, nullptr, REG_OPTION_NON_VOLATILE,
+                                                 KEY_WRITE, nullptr, &key, nullptr);
+    if (createStatus != ERROR_SUCCESS) {
+        writeLogLine(L"Failed to create registry key: " + std::wstring(rootName(root)) + L"\\" +
+                     subKey + L" (error " + std::to_wstring(createStatus) + L")");
         return false;
+    }
     const LSTATUS status =
         RegSetValueExW(key, name, 0, type, static_cast<const BYTE *>(data), size);
     RegCloseKey(key);
-    return status == ERROR_SUCCESS;
+    if (status != ERROR_SUCCESS) {
+        writeLogLine(L"Failed to set registry value: " + std::wstring(rootName(root)) + L"\\" +
+                     subKey + L"\\" + (name ? name : L"(Default)") + L" (error " +
+                     std::to_wstring(status) + L")");
+        return false;
+    }
+    return true;
 }
 
 bool writeString(HKEY root, const std::wstring &subKey, const wchar_t *name,
@@ -73,16 +105,23 @@ bool writeDword(HKEY root, const std::wstring &subKey, const wchar_t *name, DWOR
     return writeValue(root, subKey.c_str(), name, REG_DWORD, &value, sizeof(value));
 }
 
-// 幂等：缺键不算失败，已删净的环境再卸一次照样成功
+// 幂等：缺键或父键缺失不算失败，已删净的环境再卸一次照样成功
 bool deleteTree(HKEY root, const wchar_t *subKey) {
     const LSTATUS status = RegDeleteTreeW(root, subKey);
-    return status == ERROR_SUCCESS || status == ERROR_FILE_NOT_FOUND ||
-           status == ERROR_PATH_NOT_FOUND;
+    if (status == ERROR_SUCCESS || status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND)
+        return true;
+    writeLogLine(L"Failed to delete registry key: " + std::wstring(rootName(root)) + L"\\" +
+                 subKey + L" (error " + std::to_wstring(status) + L")");
+    return false;
 }
 
 bool deleteValue(HKEY root, const wchar_t *subKey, const wchar_t *name) {
     const LSTATUS status = RegDeleteKeyValueW(root, subKey, name);
-    return status == ERROR_SUCCESS || status == ERROR_FILE_NOT_FOUND;
+    if (status == ERROR_SUCCESS || status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND)
+        return true;
+    writeLogLine(L"Failed to delete registry value: " + std::wstring(rootName(root)) + L"\\" +
+                 subKey + L"\\" + name + L" (error " + std::to_wstring(status) + L")");
+    return false;
 }
 
 // 注册与反注册共用同一套 ProgID 拼法
@@ -93,7 +132,8 @@ std::wstring progIdOf(const QString &ext) {
 // 一步失败立刻收手：半套键面（部分类型换了图标、部分没有）比整套缺失更难收，整轮作废后
 // 由调用方按反注册清掉
 bool writeKeys(HKEY root) {
-    const std::filesystem::path exe = selfPath();
+    // 打开命令恒指 GUI 宿主：经 oxbow.com 注册时进程自路径带 .com，归一扩展名写 oxbow.exe（N231）
+    const std::filesystem::path exe = selfPath().replace_extension(L".exe");
     const std::wstring exeQuoted = L'"' + exe.wstring() + L'"';
     // 命令串带 -- 终止符（N211）：文件名以 -- 开头也不会被当成选项吞掉
     const std::wstring command = exeQuoted + L" -- \"%L\"";
@@ -166,18 +206,37 @@ bool deleteKeys(HKEY root) {
 
 bool registerAssoc(bool unregister) {
     const HKEY root = tokenRoot();
+    const std::wstring scope = rootName(root);
+    if (unregister)
+        writeLogLine(L"Unregistering Oxbow Player file associations (" + scope + L")...");
+    else
+        writeLogLine(L"Registering Oxbow Player file associations (" + scope + L")...");
+
     bool ok = true;
     if (unregister) {
         ok = deleteKeys(root);
     } else if (!writeKeys(root)) {
         // 写失败即按反注册清掉这一轮可能落下的键面，退出码照旧报失败
+        writeLogLine(L"Cleaning up partially written keys...");
         deleteKeys(root);
         ok = false;
     }
 
     // 不发这个，资源管理器要等下次登录才换图标
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
-    return ok;
+    if (!ok) {
+        writeLogLine(unregister ? L"Unregistration failed." : L"Registration failed.");
+        return false;
+    }
+    if (unregister) {
+        writeLogLine(L"Oxbow Player file associations unregistered successfully (" + scope + L").");
+    } else {
+        writeLogLine(L"Oxbow Player file associations registered successfully (" + scope + L").");
+        writeLogLine(L"Note: The oxbow binary has not been copied or moved. Please keep it in the "
+                     L"current directory.");
+        writeLogLine(L"If you move it, simply run oxbow-register.bat again to re-register.");
+    }
+    return true;
 }
 
 } // namespace

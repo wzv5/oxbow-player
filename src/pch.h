@@ -13,6 +13,7 @@
 #include <dwmapi.h>
 #include <qt_windows.h>
 #include <shlobj.h>
+#include <shlwapi.h>
 #include <shobjidl.h> // N127：ITaskbarList3 / THUMBBUTTON / THBN_CLICKED
 #endif
 
@@ -183,6 +184,7 @@
 #include <cstring>
 #include <deque>
 #include <expected>
+#include <filesystem>
 #include <functional>
 #include <limits>
 #include <memory>

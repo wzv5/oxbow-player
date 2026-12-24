@@ -72,6 +72,18 @@ extern "C" OXBOW_SHIM_EXPORT OXBOW_SHIM_KEEP int oxbow_shim_version(void) { retu
 
 // —— 模块加载与符号查找的平台收口 ——
 
+// loader 原文：POSIX 取 dlerror、Windows 取错误码；两者都只在下一次调用前有效，
+// 调用方须在失败后立刻取，中间不插别的 API
+static std::string loaderError() {
+#if defined(_WIN32)
+    const DWORD code = GetLastError(); // 只报码，不翻译成文案
+    return code ? ": win32 error " + std::to_string(code) : std::string();
+#else
+    const char *err = dlerror(); // 取用即清掉这条错误
+    return err && *err ? std::string(": ") + err : std::string();
+#endif
+}
+
 #if defined(_WIN32)
 using LibHandle = HMODULE;
 // 显式旗标整表替换默认搜索序，system32 必须在列否则系统依赖不可解析（N214）
@@ -85,16 +97,29 @@ static void *lookupSymbol(LibHandle lib, const char *name) {
 
 using AssocFn = int (*)(int);
 
+// 关联诊断写 stdout：GUI 镜像无控制台落点时自然丢弃。不走 fail() 的 MessageBox——安装器只看
+// 退出码，弹模态框会把安装卡死（N231）
+static void writeAssocError(const std::string &message) {
+    const std::string line = "[oxbow] error: " + message + "\n";
+    fwrite(line.data(), 1, line.size(), stdout);
+    fflush(stdout);
+}
+
 // 注册开关的落点（N212）：只加载核心调 oxbow_assoc，libmpv 与 pfn_* 槽都不碰、不建 mpv
-// 句柄——关联不该要求播放栈可用。失败静默返回非零：GUI 子系统没有控制台输出，安装器只看
-// 退出码，弹模态框会把安装卡死
+// 句柄——关联不该要求播放栈可用
 static int runAssoc(bool unregister) {
     const LibHandle core = loadModule(L"oxbowcore.dll");
-    if (!core)
+    if (!core) {
+        const std::string detail = loaderError(); // 紧接失败点取 GetLastError
+        writeAssocError("failed to load oxbowcore.dll" + detail);
         return 1;
+    }
     const auto assoc = reinterpret_cast<AssocFn>(lookupSymbol(core, "oxbow_assoc"));
-    if (!assoc)
+    if (!assoc) {
+        const std::string detail = loaderError();
+        writeAssocError("oxbowcore.dll does not export oxbow_assoc" + detail);
         return 1;
+    }
     return assoc(unregister ? 1 : 0);
 }
 #else
@@ -102,18 +127,6 @@ using LibHandle = void *;
 static LibHandle loadModule(const char *name, int flags) { return dlopen(name, flags); }
 static void *lookupSymbol(LibHandle lib, const char *name) { return dlsym(lib, name); }
 #endif
-
-// loader 原文：POSIX 取 dlerror、Windows 取错误码；两者都只在下一次调用前有效，
-// 调用方须在失败后立刻取，中间不插别的 API
-static std::string loaderError() {
-#if defined(_WIN32)
-    const DWORD code = GetLastError(); // 只报码，不翻译成文案
-    return code ? ": win32 error " + std::to_string(code) : std::string();
-#else
-    const char *err = dlerror(); // 取用即清掉这条错误
-    return err && *err ? std::string(": ") + err : std::string();
-#endif
-}
 
 // 核心必需而 shim 不用的名字：加载核心前先查，缺席即指名报错；其余名字缺席落 null 槽，
 // 由核心入口校验
