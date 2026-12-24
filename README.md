@@ -109,6 +109,14 @@ You can also [build from source](#building-from-source), without the release pac
 Download the latest prebuilt package: <https://github.com/wzv5/oxbow-player/releases/latest>. Standalone packages by platform:
 
 - **Windows**
+  - Via [Scoop](https://scoop.sh):
+
+    ```powershell
+    scoop bucket add wzv5 https://github.com/wzv5/ScoopBucket
+    scoop install wzv5/oxbow-player
+    ```
+
+    Configuration and optional dependencies stay in `$dir\portable_config`, persisted by Scoop across updates.
   - `oxbow-windows-x64-setup.exe`: installer. Configuration and optional dependencies go to `%LOCALAPPDATA%\oxbow-player`.
   - `oxbow-windows-x64-portable.7z`: portable package. Extract and run; configuration and optional dependencies stay in `portable_config\` inside the extracted folder. To register file associations, run `oxbow-register.bat` in that folder.
 - **macOS**

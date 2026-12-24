@@ -109,6 +109,14 @@ Oxbow Player 专注于改善日常使用体验，界面**精简、高效、不�
 下载最新预编译包：<https://github.com/wzv5/oxbow-player/releases/latest>。各平台的独立包：
 
 - **Windows**
+  - 通过 [Scoop](https://scoop.sh) 安装：
+
+    ```powershell
+    scoop bucket add wzv5 https://github.com/wzv5/ScoopBucket
+    scoop install wzv5/oxbow-player
+    ```
+
+    配置与可选依赖落在 `$dir\portable_config`，由 Scoop 在更新时保留。
   - `oxbow-windows-x64-setup.exe`：安装器。配置与可选依赖落 `%LOCALAPPDATA%\oxbow-player`。
   - `oxbow-windows-x64-portable.7z`：便携包。解压即用，配置与可选依赖落包内 `portable_config\`；需要文件关联时运行目录内的 `oxbow-register.bat`。
 - **macOS**
