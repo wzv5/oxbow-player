@@ -49,7 +49,8 @@
 //
 // 【播放会话桥】镜像、身份、挂起 seek、正播标记、回刷对账、队列下发、步进决策。
 //   不得创建 / 删除 tab 或改列表模型。
-//   主要符号：playingPos / playedThisSession、applyPlayingPos、clearPlayingTarget、
+//   主要符号：playingPos / playingQueueCount /
+//   playedThisSession、applyPlayingPos、clearPlayingTarget、
 //   recordPlaybackProgress、startPlayback、appendToPlayingQueue / removeFromPlayingQueue /
 //   clearPlayingQueue、armPendingSeek / discardPendingSeek / runPendingSeekIfReady、
 //   setPlaylist / onPushBarrier、resolveMemoryEntityIndex、markPlayingTab / playingTabIndex、
@@ -442,6 +443,11 @@ void PlaylistWidget::clearPlayingTarget() {
 }
 
 int PlaylistWidget::playingPos() const { return m_playingPos; }
+
+int PlaylistWidget::playingQueueCount() const {
+    const int pt = playingTabIndex();
+    return pt >= 0 ? int(queueEntitiesOf(pt).size()) : m_playingPos + 1;
+}
 
 bool PlaylistWidget::playedThisSession() const { return m_playedThisSession; }
 
@@ -2079,10 +2085,10 @@ void PlaylistWidget::step(bool next) {
         m_mpv->propertyString(QStringLiteral("loop-file")) != QLatin1String("inf") &&
         m_mpv->propertyString(QStringLiteral("loop-playlist")) == QLatin1String("inf");
 
-    // 播放/暂停态：按镜像与播放 tab 的队列根长度判界（count 与主窗标题总数同式）
+    // 播放/暂停态：按镜像与播放 tab 的队列根长度判界
     if (m_playingPos >= 0) {
         const int pt = playingTabIndex();
-        const int count = pt >= 0 ? int(queueEntitiesOf(pt).size()) : m_playingPos + 1;
+        const int count = playingQueueCount();
         if (!(loop || (next ? m_playingPos < count - 1 : m_playingPos > 0)))
             return;
         m_mpv->command({next ? QStringLiteral("playlist-next") : QStringLiteral("playlist-prev")});

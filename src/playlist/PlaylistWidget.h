@@ -174,6 +174,8 @@ class PlaylistWidget : public QTabWidget {
 
     // ——N120：播放会话桥（镜像与喂入的唯一决口；主窗不得绕行直写）——
     int playingPos() const;
+    // N233：标题总数与步进判界共用的队列总长度；播放 tab 不可辨时按 playingPos + 1 兜底
+    int playingQueueCount() const;
     bool playedThisSession() const;
     // 唯一的播放项镜像写点：写 m_playingPos、置 played 标志并驱动身份生命周期、
     // 续播记忆与正播归位

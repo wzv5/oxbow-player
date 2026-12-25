@@ -4361,9 +4361,7 @@ void MainWindow::setNowPlayingTitle(int pos, int total, const QString &name) {
 void MainWindow::refreshWindowTitle() {
     if (m_closing || m_playlist->playingPos() < 0)
         return;
-    const int pt = m_playlist->playingTabIndex();
-    const int total =
-        pt >= 0 ? int(m_playlist->queueEntitiesOf(pt).size()) : m_playlist->playingPos() + 1;
+    const int total = m_playlist->playingQueueCount();
     setNowPlayingTitle(m_playlist->playingPos(), total, playingDisplayName());
 }
 
@@ -4377,9 +4375,7 @@ void MainWindow::updateNowPlayingUi() {
     if (m_playlist->playingPos() < 0)
         return; // 停止态无"正在播放"可言
     QString name = playingDisplayName();
-    const int pt = m_playlist->playingTabIndex();
-    const int total =
-        pt >= 0 ? int(m_playlist->queueEntitiesOf(pt).size()) : m_playlist->playingPos() + 1;
+    const int total = m_playlist->playingQueueCount();
     if (!name.isEmpty())
         setNowPlayingTitle(m_playlist->playingPos(), total, name);
     else
