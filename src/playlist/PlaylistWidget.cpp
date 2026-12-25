@@ -47,14 +47,14 @@
 //   startMetaScan / onMetaScanFinished、finishCanceled、abandonJob、setBusy、
 //   flushPendingTab、setListsEnabled、armOverlay。
 //
-// 【播放会话桥】镜像、身份、挂起 seek、正播标记、回刷对账、队列下发。
+// 【播放会话桥】镜像、身份、挂起 seek、正播标记、回刷对账、队列下发、步进决策。
 //   不得创建 / 删除 tab 或改列表模型。
 //   主要符号：playingPos / playedThisSession、applyPlayingPos、clearPlayingTarget、
 //   recordPlaybackProgress、startPlayback、appendToPlayingQueue / removeFromPlayingQueue /
 //   clearPlayingQueue、armPendingSeek / discardPendingSeek / runPendingSeekIfReady、
-//   setPlaylist / onPushBarrier、markPlayingTab / playingTabIndex、recordPlayback /
-//   clearResumeProgress、revealPlayingItem、appendToDefaultTab、runFourStep、
-//   syncAfterRefresh、removeRowsLocal / executeRemoval。
+//   setPlaylist / onPushBarrier、resolveMemoryEntityIndex、markPlayingTab / playingTabIndex、
+//   stepPrev / stepNext / step、recordPlayback / clearResumeProgress、revealPlayingItem、
+//   appendToDefaultTab、runFourStep、syncAfterRefresh、removeRowsLocal / executeRemoval。
 //
 // 【右键菜单与属性】菜单构建 / 分派、属性对话框薄包装。
 //   不得改列表内容，既有动作除外。
@@ -446,8 +446,8 @@ int PlaylistWidget::playingPos() const { return m_playingPos; }
 bool PlaylistWidget::playedThisSession() const { return m_playedThisSession; }
 
 // N120：镜像、身份、续播与归位的唯一写点。
-// 顺序论证：record / reveal 先于主窗的导航 / 轨道按钮刷新——两者只写本类记忆与
-// 显示层，不改 playingPos 与队列内容，导航 / 轨道按钮只读这两者，故等价
+// 顺序论证：record / reveal 先于主窗的轨道按钮刷新——两者只写本类记忆与
+// 显示层，不改 playingPos 与队列内容，轨道按钮只读这两者，故等价
 void PlaylistWidget::applyPlayingPos(int pos, double timePos) {
     const bool wasPlaying = m_playingPos >= 0;
     const bool switched = pos != m_playingPos; // 实际换条目（值不变 mpv 不推送）
@@ -1377,7 +1377,7 @@ void PlaylistWidget::setPlaylist(const QVariantList &items) {
     // 排序 / 移除走四步式时 resolveResumeRow 无命中，表现为"操作后播放直接停掉"。
     // N45：重建结果落在队列根层的实体序上（rebuildMemoryAfterAdopt 内部换算）
     rebuildMemoryAfterAdopt(def, newCurrent ? def->row(newCurrent) : -1);
-    emit contentsChanged();    // A17：条目数已变，刷新导航启停
+    emit contentsChanged();    // A17：条目数已变
     emit playingListAdopted(); // N25：镜像已重新一致，MainWindow 刷新标题/OSD 正播名
     // N55 §3.5：收编告知——跨列表收编且被收编项中存在远端项才弹（全本地收编免告知；
     // 命令行启动 prevPlayingTab 恒为 0，不告知）。文案只述"远端项已收编、可能含访问
@@ -1870,8 +1870,8 @@ int PlaylistWidget::resolveResumeRow(int tabIndex) const {
     return idx < 0 ? -1 : entityIndexToRow(viewAt(tabIndex), idx);
 }
 
-// N45：记忆定位内核——序号校验优先（含重复项场景的精确恢复），序号失效按路径
-// 取首命中；一律在队列根层的实体序列上进行。队列根层不在缓存（未加载）返回 -1
+// N45：记忆定位出口——一律在队列根层实体序上求解（mpv 侧语义的调用点取本值，
+// 不得用行序充数）；层未加载时实体表为空，结果为 -1
 int PlaylistWidget::resumeEntityIndexOf(int tabIndex) const {
     const PlaylistListView *list = viewAt(tabIndex);
     if (!list)
@@ -1879,20 +1879,22 @@ int PlaylistWidget::resumeEntityIndexOf(int tabIndex) const {
     const Memory mem = list->memory();
     if (mem.lastPos < 0 && mem.lastPath.isEmpty())
         return -1;
-    const Level *lvl = list->findLevel(list->queueRootIds());
-    if (!lvl)
-        return -1;
-    const int n = int(lvl->entities.size());
-    // ① 序号处路径校验：一致则信任序号（含重复项场景的精确恢复）
+    return resolveMemoryEntityIndex(queueEntitiesOf(tabIndex), mem);
+}
+
+// N232：记忆寻位内核（无命中返回 -1）
+int PlaylistWidget::resolveMemoryEntityIndex(const PlaylistEntity::List &entities,
+                                             const Memory &mem) {
+    const int n = int(entities.size());
+    // 序号处先校验 key：一致才信任序号，避免重复项场景跳错
     if (mem.lastPos >= 0 && mem.lastPos < n) {
-        if (const PlaylistEntity *entity = lvl->entities.at(mem.lastPos).entity.get();
+        if (const PlaylistEntity *entity = entities.at(mem.lastPos).get();
             entity && entity->key() == mem.lastPath)
             return mem.lastPos;
     }
-    // ② 序号失效：按路径取第一个命中
     if (!mem.lastPath.isEmpty()) {
         for (int i = 0; i < n; ++i) {
-            if (const PlaylistEntity *entity = lvl->entities.at(i).entity.get();
+            if (const PlaylistEntity *entity = entities.at(i).get();
                 entity && entity->key() == mem.lastPath)
                 return i;
         }
@@ -2061,6 +2063,63 @@ void PlaylistWidget::markPlayingTab(int tabIndex) {
             old->item(i)->setData(PlayingRole, false);
     }
     m_playingUuid = targetUuid;
+}
+
+// N232：上一/下一个文件入口；边界在类内静默返回，不透传给 mpv
+void PlaylistWidget::stepPrev() { step(false); }
+
+void PlaylistWidget::stepNext() { step(true); }
+
+// N232：步进内核。循环判据触发时现读 mpv 属性，只认 inf（force 或有限次数不算）；
+// 被拦截分支在 markPlayingTab 之前返回，保证零副作用
+void PlaylistWidget::step(bool next) {
+    if (!m_mpv)
+        return;
+    const bool loop =
+        m_mpv->propertyString(QStringLiteral("loop-file")) != QLatin1String("inf") &&
+        m_mpv->propertyString(QStringLiteral("loop-playlist")) == QLatin1String("inf");
+
+    // 播放/暂停态：按镜像与播放 tab 的队列根长度判界（count 与主窗标题总数同式）
+    if (m_playingPos >= 0) {
+        const int pt = playingTabIndex();
+        const int count = pt >= 0 ? int(queueEntitiesOf(pt).size()) : m_playingPos + 1;
+        if (!(loop || (next ? m_playingPos < count - 1 : m_playingPos > 0)))
+            return;
+        m_mpv->command({next ? QStringLiteral("playlist-next") : QStringLiteral("playlist-prev")});
+        // 步进隐含开始播放（A9/A14）：暂停态下新条目继承 pause=yes，显式恢复播放
+        m_mpv->setProperty(QStringLiteral("pause"), false);
+        // 始终选中正在播放的列表（A9；N19 忙时排队）
+        if (pt >= 0 && currentIndex() != pt)
+            requestTab(pt);
+        return;
+    }
+
+    // 停止态：按当前浏览层判界——放行后 markPlayingTab 锚定的正是该层，
+    // 故守卫纯读，target 算定后才锚定
+    const int cur = currentIndex();
+    PlaylistListView *list = viewAt(cur);
+    if (!list)
+        return;
+    const PlaylistEntity::List entities = currentLayerEntitiesOf(cur);
+    if (entities.empty())
+        return;
+    const int size = int(entities.size());
+    // 不用 resumeEntityIndexOf：它固定查旧队列根，锚定前不对
+    int base = resolveMemoryEntityIndex(entities, list->memory());
+    if (base < 0)
+        base = 0;
+    int target = base + (next ? 1 : -1);
+    if (loop) {
+        if (target < 0)
+            target = size - 1;
+        else if (target >= size)
+            target = 0;
+    } else if (target < 0 || target >= size) {
+        return;
+    }
+    markPlayingTab(cur);
+    // entities 预取于锚定前；markPlayingTab 不改层缓存与实体表，与锚定后同源
+    emit playRequested(entities, cur, target, -1.0, PlayMode::Rebuild);
 }
 
 void PlaylistWidget::onItemDoubleClicked(QListWidgetItem *item) {
@@ -2819,7 +2878,7 @@ void PlaylistWidget::onLoadFinished(const JobContext &ctx,
             emit stopRequested();
             m_playingUuid = QUuid(); // 停播即清目标，停止态无在播列表
         }
-        emit contentsChanged(); // 占位行计入行数，导航启停需刷新
+        emit contentsChanged(); // 占位行计入行数，条目数已变
         return;                 // 忙时与遮罩由唯一出口第 ⑤ 步复位（本续作未起新任务）
     }
     if (v == JobVerdict::Cancelled) { // 枚举批次不可取消，此为 abandonJob 之外的防御路径
@@ -2967,7 +3026,7 @@ void PlaylistWidget::advanceTab(JobContext ctx, bool fromMetaScan) {
     }
     if (!fourStep)
         restorePlayingState(list, tab);
-    emit contentsChanged(); // 末位补发一次（该信号契约幂等，接收方只刷新导航启停）
+    emit contentsChanged(); // 末位补发一次（该信号契约幂等）
 }
 
 // 预读发起（N32）：任务只算不写，续作按实体注入（缓存唯一写点，只在 GUI 线程写）。
@@ -3562,7 +3621,7 @@ void PlaylistWidget::executeRemoval(const QList<int> &rowsIn) {
     }
 
     restoreMemoryPath(list, captured, hadMemory);
-    emit contentsChanged(); // A17：本地删/清条目数已变，刷新导航启停
+    emit contentsChanged(); // A17：本地删/清条目数已变
 }
 
 // N25：播放中 tab 的本地先行删行（供"删除选中"走逐行 playlist-remove 同步通道时用）。
@@ -3599,7 +3658,7 @@ void PlaylistWidget::removeRowsLocal(PlaylistListView *list, const QList<int> &r
     // removeRequested，会话由喂入侧 MainWindow::onRemoveRequested 的守卫开闭；
     // 来源失效清扫（applySourceRetired）故意不 emit——那支的 mpv 侧已被 stop 清空，
     // 再喂逐行 playlist-remove 打的是空队列（N55 §2.6 处置 4）
-    emit contentsChanged(); // A17：本地删行条目数已变，刷新导航启停
+    emit contentsChanged(); // A17：本地删行条目数已变
 }
 
 void PlaylistWidget::removeInvalidItems() {

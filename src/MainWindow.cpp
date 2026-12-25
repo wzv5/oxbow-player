@@ -81,13 +81,12 @@
 //   attachInstanceChannel、onMpvShutdown、PopupCloseWatch / CursorAutoHider /
 //   EdgeGestureWatch（文件内类）。
 //
-// 【播放控制与导航反应】用户意图、属性下发、动作启停、OSD / 图标反应。
+// 【播放控制与导航反应】用户意图、属性下发、OSD / 图标反应。
 //   不得写：列表模型与会话镜像（镜像归 PlaylistWidget）。
 //   主要符号：openFiles / openUrls / playFilesFromPaths、onInstanceRequest、
-//   locateInQueue、togglePause / stop / enterStoppedState、playlistPrev / playlistNext /
-//   stepStopped、seekReleased / seekRelative、onPlayRequested / onFilesAdded /
-//   onRemoveRequested / onClearRequested、updateNavigationActions、updateNowPlayingUi、
-//   applyPlayIcon、playingEntity / livePlayingEntity / playingListUuid。
+//   locateInQueue、togglePause / stop / enterStoppedState、seekReleased / seekRelative、
+//   onPlayRequested / onFilesAdded / onRemoveRequested / onClearRequested、
+//   updateNowPlayingUi、applyPlayIcon、playingEntity / livePlayingEntity / playingListUuid。
 //
 // 【窗口形态】全屏 / 小窗 / 几何 / nativeEvent / 覆盖浮窗。
 //   不得触碰：播放会话、列表模型。
@@ -130,7 +129,7 @@
 // 【工具与静态辅助】时间 / 格式 / 轨道取表等无状态函数。
 //   不得触碰任何成员状态。
 //   主要符号：formatTimePair、formatTrackText、trackBitrate、tracksOfType、
-//   trackFileFilter、trackExtensions、currentLoopMode、bindButton。
+//   trackFileFilter、trackExtensions、bindButton。
 // ============================================================================
 
 namespace {
@@ -1182,8 +1181,9 @@ void MainWindow::connectActions() {
 
     connect(act(AM::Id::PlayPause), &QAction::triggered, this, &MainWindow::togglePause);
     connect(act(AM::Id::Stop), &QAction::triggered, this, &MainWindow::stop);
-    connect(act(AM::Id::PrevFile), &QAction::triggered, this, &MainWindow::playlistPrev);
-    connect(act(AM::Id::NextFile), &QAction::triggered, this, &MainWindow::playlistNext);
+    // N232：上一/下一的决策与执行归播放列表（边界软禁用，动作恒启用不置灰）
+    connect(act(AM::Id::PrevFile), &QAction::triggered, m_playlist, &PlaylistWidget::stepPrev);
+    connect(act(AM::Id::NextFile), &QAction::triggered, m_playlist, &PlaylistWidget::stepNext);
     // N5：音量步进（动作快捷键 ↑/↓ 全局生效，菜单为可见入口）
     connect(act(AM::Id::VolumeUp), &QAction::triggered, this,
             [this] { changeVolume(m_volumeKeyStep); });
@@ -1695,16 +1695,12 @@ void MainWindow::connectController() {
     // 吞域与对账的保序前提系于"两者投进同一 GUI 队列、按投递序处理"，不得绕本窗转调
     connect(m_controller, &MpvController::pushBarrierResult, m_playlist,
             &PlaylistWidget::onPushBarrier);
-    // 播放态列表长度变化影响步进启停（A16）
-    connect(m_controller, &MpvController::playlistChanged, this,
-            [this](const QVariantList &) { updateNavigationActions(); });
     // N25：回刷差异收编后镜像重新与 mpv 序列一致，但 playlist-pos 值不变不再推送，
     // pos 推送时刻按旧镜像取的错名会挂到下一次切条目——收编即刷新一次标题与 OSD
     connect(m_playlist, &PlaylistWidget::playingListAdopted, this, &MainWindow::updateNowPlayingUi);
     connect(m_controller, &MpvController::playlistPosChanged, this, [this](int pos) {
         // 镜像、身份、续播与归位统一由 applyPlayingPos 写；本窗只做 UI 反应
         m_playlist->applyPlayingPos(pos, m_timePos);
-        updateNavigationActions(); // 播放/停止态切换与位置变化（A16）
         // 轨道子菜单启用态派生自正播实体（N96），而实体正是随本信号落定的：控件状态必须
         // 随其派生输入一起刷新。只靠 endFile 那次调用会停在"实体尚未更新"的瞬间，
         // 停止态能否复位就全押在 mpv 各属性推送的先后上（无依据）
@@ -1886,15 +1882,8 @@ void MainWindow::connectController() {
     connect(m_controller, &MpvController::videoSizeChanged, this, &MainWindow::applyVideoSize);
     connect(m_controller, &MpvController::preloadVideoSizeHint, this, &MainWindow::applyVideoSize,
             Qt::DirectConnection);
-    // 停止态步进以选中 tab 为基准，切换 tab 需刷新启停（A16）
-    connect(m_playlist, &QTabWidget::currentChanged, this,
-            [this](int) { updateNavigationActions(); });
-    // 条目数已变：刷新导航启停；播放中行号未变时 mpv 不推送 playlist-pos，
-    // 标题总数在这里按镜像重算
-    connect(m_playlist, &PlaylistWidget::contentsChanged, this, [this]() {
-        updateNavigationActions();
-        refreshWindowTitle();
-    });
+    // 播放中行号未变时 mpv 不推送 playlist-pos，标题总数在这里按镜像重算
+    connect(m_playlist, &PlaylistWidget::contentsChanged, this, &MainWindow::refreshWindowTitle);
     // mpv 侧退出：补保存会话后再结束事件循环（A6）
     connect(m_controller, &MpvController::mpvShutdown, this, &MainWindow::onMpvShutdown);
     // N87：console 开关 → 键盘让位（控制器观察 user-data/mpv/console/open）
@@ -2414,91 +2403,6 @@ void MainWindow::enterStoppedState() {
 }
 
 void MainWindow::stop() { enterStoppedState(); }
-
-void MainWindow::playlistPrev() {
-    if (m_playlist->playingPos() < 0) {
-        stepStopped(false);
-        return;
-    }
-    m_controller->command({QStringLiteral("playlist-prev")});
-    // 步进隐含开始播放（A9/A14）：暂停态下新条目继承 pause=yes，显式恢复播放
-    m_controller->setProperty(QStringLiteral("pause"), false);
-    // 始终选中正在播放的列表（A9；N19 忙时排队）
-    const int pt = m_playlist->playingTabIndex();
-    if (pt >= 0 && m_playlist->currentIndex() != pt)
-        m_playlist->requestTab(pt);
-}
-
-void MainWindow::playlistNext() {
-    if (m_playlist->playingPos() < 0) {
-        stepStopped(true);
-        return;
-    }
-    m_controller->command({QStringLiteral("playlist-next")});
-    // 同上（A9/A14）
-    m_controller->setProperty(QStringLiteral("pause"), false);
-    // 始终选中正在播放的列表（A9；N19 忙时排队）
-    const int pt = m_playlist->playingTabIndex();
-    if (pt >= 0 && m_playlist->currentIndex() != pt)
-        m_playlist->requestTab(pt);
-}
-
-// 停止态的上一个/下一个（A9/A16）：以当前选中列表为基准步进并开始播放。
-// 起点：有记忆取记忆项，否则第 0 项；列表循环开启时首尾互绕，非循环越界无动作。
-// N45 §2.9：先锚定队列根 = 当前浏览层，再按队列根层实体序步进
-void MainWindow::stepStopped(bool next) {
-    const int cur = m_playlist->currentIndex();
-    m_playlist->markPlayingTab(cur);
-    const PlaylistEntity::List entities = m_playlist->queueEntitiesOf(cur);
-    if (entities.empty())
-        return;
-    int base = m_playlist->resumeEntityIndexOf(cur);
-    if (base < 0 || base >= int(entities.size()))
-        base = 0;
-    int target = base + (next ? 1 : -1);
-    if (currentLoopMode() == QLatin1String("playlist")) {
-        if (target < 0)
-            target = int(entities.size()) - 1; // 首项上一个 → 绕尾项
-        else if (target >= int(entities.size()))
-            target = 0; // 尾项下一个 → 绕首项
-    } else if (target < 0 || target >= int(entities.size())) {
-        return;
-    }
-    onPlayRequested(entities, cur, target, -1.0);
-}
-
-// A16：上一/下一动作三路联动启停（矩阵见 specs/A16.md）。
-// 仅操作这两个动作，不得触碰其他动作的禁用逻辑（如全屏期导航器守卫）
-void MainWindow::updateNavigationActions() {
-    const bool loop = currentLoopMode() == QLatin1String("playlist");
-    QAction *prevAction = m_actions->action(ActionManager::Id::PrevFile);
-    QAction *nextAction = m_actions->action(ActionManager::Id::NextFile);
-
-    if (m_playlist->playingPos() >= 0) {
-        // 播放/暂停态：以 mpv 实际列表为准（长度取正在播放 tab 的镜像）
-        const int pt = m_playlist->playingTabIndex();
-        const int count =
-            pt >= 0 ? int(m_playlist->queueEntitiesOf(pt).size()) : m_playlist->playingPos() + 1;
-        prevAction->setEnabled(loop || m_playlist->playingPos() > 0);
-        nextAction->setEnabled(loop || m_playlist->playingPos() < count - 1);
-        return;
-    }
-
-    // 停止态：以当前选中 tab 为准；空列表无视 LOOP 双禁用。
-    // N45：基准按队列根层实体序（resumeEntityIndexOf）
-    const int cur = m_playlist->currentIndex();
-    const PlaylistEntity::List entities = m_playlist->queueEntitiesOf(cur);
-    if (entities.empty()) {
-        prevAction->setEnabled(false);
-        nextAction->setEnabled(false);
-        return;
-    }
-    int base = m_playlist->resumeEntityIndexOf(cur);
-    if (base < 0 || base >= int(entities.size()))
-        base = 0; // 与 stepStopped 起点归一规则一致
-    prevAction->setEnabled(loop || base > 0);
-    nextAction->setEnabled(loop || base < int(entities.size()) - 1);
-}
 
 void MainWindow::seekReleased() {
     m_seeking = false;
@@ -4733,8 +4637,6 @@ void MainWindow::onRemoveRequested(QList<int> rows) {
 void MainWindow::onClearRequested() { m_playlist->clearPlayingQueue(); }
 
 void MainWindow::onFilesAdded(const PlaylistEntity::List &entities) {
-    updateNavigationActions(); // 本地 tab 新增内容影响停止态步进（A16）；播放态由 playlistChanged
-                               // 兜底
     m_playlist->appendToPlayingQueue(entities);
 }
 
@@ -4749,15 +4651,6 @@ void MainWindow::applyLoopMode(const QString &mode) {
         m_controller->setProperty(QStringLiteral("loop-file"), QStringLiteral("no"));
         m_controller->setProperty(QStringLiteral("loop-playlist"), QStringLiteral("no"));
     }
-    updateNavigationActions(); // 循环模式切换立即刷新启停（A16）
-}
-
-QString MainWindow::currentLoopMode() const {
-    if (m_controller->propertyString(QStringLiteral("loop-file")) == QLatin1String("inf"))
-        return QStringLiteral("file");
-    if (m_controller->propertyString(QStringLiteral("loop-playlist")) == QLatin1String("inf"))
-        return QStringLiteral("playlist");
-    return QStringLiteral("none");
 }
 
 // R3：按需创建/唤起设置对话框（仿 ensureBookmarkEditor 生命周期）。
@@ -5065,8 +4958,6 @@ void MainWindow::restoreSettings() {
         settings.value(QStringLiteral("osdMode"), App::osdModeDefault()).toString());
     m_osd->setMode(osdMode);
     m_cacheOsd->setEnabled(osdMode != OsdController::Mode::Off);
-
-    updateNavigationActions(); // A16：启动恢复完成后的初始启停状态
 }
 
 void MainWindow::updateTimeDisplay() {

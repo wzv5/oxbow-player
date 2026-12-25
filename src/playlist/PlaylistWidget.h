@@ -191,6 +191,10 @@ class PlaylistWidget : public QTabWidget {
     void discardPendingSeek();
     void runPendingSeekIfReady(double duration);
 
+    // N232：上一/下一个文件入口；越界请求在类内静默拦截（软禁用），不透传给 mpv
+    void stepPrev();
+    void stepNext();
+
     // 当前 tab 中选中的行号，无选中项返回 -1
     int currentSelectedRow() const;
     // 转移“正在播放”同步目标到指定 tab（双击条目或会话恢复载入时调用）。
@@ -508,6 +512,10 @@ class PlaylistWidget : public QTabWidget {
     // 记录某 tab 的最后播放项与进度（仅非默认 tab 生效；纯内存，落盘发生在保存时）；
     // 记忆条目的路径随写入点自动采集（路径+序号双存，恢复时序号校验优先）
     void recordPlayback(int tabIndex, int pos, double seconds);
+    // N232：步进内核；守卫先于 markPlayingTab，被拦截分支零副作用
+    void step(bool next);
+    // N232：记忆寻位内核（序号处 key 校验优先，否则 lastPath 首命中），无命中 -1
+    static int resolveMemoryEntityIndex(const PlaylistEntity::List &entities, const Memory &mem);
     // N45：归位——显示层切回队列根层并滚动到正播项（不动 mpv 队列）。
     // 手动"定位到正在播放"与切曲归位（applyPlayingPos 换条目时调用）共用；
     // 忙时延后（m_pendingReveal，busy 结束补执行），在途期浏览路径不得被搬移
@@ -662,7 +670,7 @@ class PlaylistWidget : public QTabWidget {
     // 收集待删行号后统一执行的收尾：播放 tab 四步式后半段或本地直删
     void executeRemoval(const QList<int> &rows);
     // N25：播放 tab 的本地先行删行（走逐行 playlist-remove 同步通道时用）：
-    // 逆序删行 + 记忆复位 + 刷新导航，不含四步式的停止/重推
+    // 逆序删行 + 记忆复位，不含四步式的停止/重推
     void removeRowsLocal(PlaylistListView *list, const QList<int> &rows);
 
     // N55 §2.2：盖章落点共用——取列表的归属两件套（身份 + 当前提供者弱引用）对实体

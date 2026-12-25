@@ -141,8 +141,6 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     void openUrls(); // N131
     void togglePause();
     void stop();
-    void playlistPrev();
-    void playlistNext();
     void seekReleased();
     void setPlaylistVisible(bool visible);
     void setNavigatorVisible(bool visible);
@@ -284,11 +282,6 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     // seekTo（<0 归一为 0——负值 absolute 按手册语义是从文件末尾起）。startPlaying 为真
     // 先丢弃挂起 seek、收尾写 pause=no 并同步图标；为假保持当前暂停态。
     void locateInQueue(int index, double seekTo, bool startPlaying);
-    // 停止态的上一个/下一个步进（A9/A16）：以当前选中列表为基准并开始播放；
-    // 列表循环开启时首尾互绕，否则越界无动作
-    void stepStopped(bool next);
-    // A16：上一/下一动作三路联动启停（矩阵见 specs/A16.md）
-    void updateNavigationActions();
     // 进入停止状态：停止播放（保留列表）、复位播放按钮图标
     void enterStoppedState();
     // 两形态动作各剩一行，转投单一入口
@@ -459,7 +452,6 @@ class MainWindow : public QMainWindow, public WindowStateHost {
     void detachYieldFilter();
     // 循环模式："none" / "file" / "playlist"
     void applyLoopMode(const QString &mode);
-    QString currentLoopMode() const;
     // N166：控制栏时间串唯一出口
     static QString formatTimePair(double position, double duration);
     // N13：轨道文案与切换
