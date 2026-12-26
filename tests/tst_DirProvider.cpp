@@ -19,8 +19,6 @@
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
-#include <utility>
-
 #include "Constants.h"
 #include "ServiceRegistry.h"
 #include "TraversalPolicy.h"

@@ -10,9 +10,6 @@
 #include "WindowTraceDriver.h"
 #include "platform/PlatformUtil.h"
 
-#include <QAbstractEventDispatcher>
-#include <QScreen>
-
 namespace {
 
 // 阈值写死：这四条是判据的一部分，不是可调参数（可调就等于没有判据）

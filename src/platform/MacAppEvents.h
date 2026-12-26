@@ -1,10 +1,5 @@
 #pragma once
 
-#include <QObject>
-#include <QStringList>
-
-#include <functional>
-
 // mac 应用级事件（N139）：Finder 打开与 Cmd+Q 都落在 QApplication 上、与窗口无关，
 // 故独立成 qApp 级对象。打开请求在门控开启前只排队：目标尚未装配完，且 stream_cb
 // 未注册前不能开流（N52）

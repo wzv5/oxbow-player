@@ -812,7 +812,7 @@ if(OXBOW_BUILD_TESTS)
     )
     target_include_directories(oxbow_testlib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
                                                     ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    target_link_libraries(oxbow_testlib PUBLIC Qt6::Widgets Qt6::Concurrent Qt6::Network)
+    target_link_libraries(oxbow_testlib PUBLIC Qt6::Widgets Qt6::Concurrent Qt6::Network Qt6::OpenGLWidgets)
     target_precompile_headers(oxbow_testlib PRIVATE src/pch.h)
     # Version.cpp 以 OXBOW_BUILDING_TESTS 形态编：不吃每轮必变的 revision.h，否则测试库与
     # 全部测试 exe 逐轮重链
@@ -841,6 +841,11 @@ if(OXBOW_BUILD_TESTS)
     # 宏 PUBLIC：测试 exe 以 REUSE_FROM 复用本库 PCH，宏状态必须一致，PRIVATE 时宏不传播、
     # gch 因 _UNICODE 未定义被弃用
     target_compile_definitions(oxbow_testlib PUBLIC UNICODE _UNICODE)
+
+    if(OXBOW_PLATFORM STREQUAL "mac")
+        # macOS SDK 把 OpenGL 整族标为 deprecated；PCH 已含 Qt OpenGL 头，测试侧一并压掉
+        target_compile_definitions(oxbow_testlib PRIVATE GL_SILENCE_DEPRECATION)
+    endif()
 
     if(OXBOW_PLATFORM STREQUAL "win")
         target_link_libraries(oxbow_testlib PRIVATE ole32 shell32)

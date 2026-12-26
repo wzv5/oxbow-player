@@ -13,10 +13,6 @@
 #include <QSslConfiguration>
 #include <QtTest/QtTest>
 
-#include <atomic>
-#include <thread>
-#include <utility>
-
 #include "HttpClient.h"
 
 namespace {

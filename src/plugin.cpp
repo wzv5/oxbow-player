@@ -713,5 +713,9 @@ static int run(mpv_handle *handle, const QStringList &launchFiles) {
 
     // 只由 SHUTDOWN 收口（onMpvShutdown 内 exit()）：抢先返回会与拆核心互等死锁
     QApplication::exec();
+    // 交还 GUI 线程 current 的 GL context：进程退出时线程局部析构会在加载器拆除
+    // 阶段再调一次 wglMakeCurrent，AMD Windows 驱动在该时点访问冲突（N236）
+    if (QOpenGLContext *context = QOpenGLContext::currentContext())
+        context->doneCurrent();
     return 0;
 }

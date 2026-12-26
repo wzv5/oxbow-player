@@ -1,7 +1,5 @@
 #pragma once
 
-#include <QOpenGLContext>
-
 #include "VideoSurface.h"
 
 class GlVideoSurface final : public VideoSurface {

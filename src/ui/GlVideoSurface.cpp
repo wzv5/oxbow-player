@@ -4,15 +4,6 @@
 #include <mpv/render.h>
 #include <mpv/render_gl.h>
 
-#include <QOffscreenSurface>
-#include <QOpenGLBuffer>
-#include <QOpenGLContext>
-#include <QOpenGLExtraFunctions>
-#include <QOpenGLFunctions>
-#include <QOpenGLShaderProgram>
-#include <QOpenGLVertexArrayObject>
-#include <QOpenGLWidget>
-
 #include "Logging.h"
 #include "mpvbridge/MpvController.h"
 #include "ui/GlVideoSurface.h"
