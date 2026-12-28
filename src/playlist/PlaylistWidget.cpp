@@ -38,8 +38,10 @@
 //   不得触碰 mpv 队列与会话镜像。
 //   主要符号：showLayer、navigateDown / navigateUp、revealQueueRoot、rebuildRowsForLevel、
 //   buildSpecialRows、makeEntityRow、saveLayerSelection / restoreLayerSelection、
-//   sortLevelData、applyEntitiesToRows、makeItem / setItemEntity、restoreViewState、
-//   restorePlayingState、clearPlayingMarks。
+//   selectOnlyRow / resetSelectionToPlayingOrMemory / selectedRowsInOrder /
+//   selectionAnchorRow / applyCompletionSelection、
+//   sortLevelData、applyEntitiesToRows、makeItem / setItemEntity、syncPlayingMarks、
+//   clearPlayingMarks。
 //
 // 【异步加载与忙时】JobSlot、runJob、枚举 / 预读续作、遮罩、busy。
 //   不得直接改会话镜像，既有播放态归位除外。
@@ -53,13 +55,15 @@
 //   playedThisSession、applyPlayingPos、clearPlayingTarget、
 //   recordPlaybackProgress、startPlayback、appendToPlayingQueue / removeFromPlayingQueue /
 //   clearPlayingQueue、armPendingSeek / discardPendingSeek / runPendingSeekIfReady、
-//   setPlaylist / onPushBarrier、resolveMemoryEntityIndex、markPlayingTab / playingTabIndex、
-//   stepPrev / stepNext / step、recordPlayback / clearResumeProgress、revealPlayingItem、
-//   appendToDefaultTab、runFourStep、syncAfterRefresh、removeRowsLocal / executeRemoval。
+//   setPlaylist / onPushBarrier、resolveMemoryEntityIndex、playbackTargetEntityIndex、
+//   markPlayingTab / playingTabIndex、stepPrev / stepNext / step、activationTargetRow、
+//   recordPlayback / clearResumeProgress、revealPlayingItem、appendToDefaultTab、runFourStep、
+//   syncAfterRefresh、removeRowsLocal / executeRemoval。
 //
 // 【右键菜单与属性】菜单构建 / 分派、属性对话框薄包装。
 //   不得改列表内容，既有动作除外。
-//   主要符号：contextMenuEvent、showTabBarContextMenu / showListContextMenu、
+//   主要符号：contextMenuEvent、showTabBarContextMenu、
+//   singleMenuTarget / isRevealableTarget / selectedCopyPaths、showListContextMenu、
 //   showPropertiesDialog / showContainerPropertiesDialog。
 //
 // 【底栏与搜索】定位按钮、搜索、几何让位。
@@ -208,8 +212,9 @@ PlaylistListView *PlaylistWidget::createView(Playlist *list) {
     view->setAcceptDrops(false);
     // N5：列表集中创建点统一安装过滤器（ShortcutOverride 认领导航键）
     view->installEventFilter(this);
-    // 播放列表不允许多选（显式声明，锁定约束）
-    view->setSelectionMode(QAbstractItemView::SingleSelection);
+    // N237：ListMode 默认不绘制框选矩形、空白命中受限，开启后才可空白拉框选择
+    view->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    view->setSelectionRectVisible(true);
     // N26：委托绘制（时长经实体 key 查时长仓，兜底实体缓存元数据）。仓与委托共享，
     // 不指向面板成员——页面晚于成员销毁
     view->setItemDelegate(new PlaylistDelegate(m_duration, view));
@@ -690,7 +695,7 @@ void PlaylistWidget::buildSpecialRows(PlaylistListView *list, const QStringList 
 }
 
 // 整层行重建（视图侧）：行只引用 Level 持有的实体，所有权不动。
-// 播放标记不在此点亮——由调用方按 tab 角色走 restorePlayingState / 记忆选中
+// 播放标记不在此点亮：行重建不读 mpv 状态
 void PlaylistWidget::rebuildRowsForLevel(PlaylistListView *list, const Level &lvl,
                                          const QStringList &ids) {
     clearPlaceholder(list);
@@ -709,7 +714,9 @@ void PlaylistWidget::saveLayerSelection(PlaylistListView *list, const QStringLis
     Level *lvl = list->findLevel(ids); // 可写重载：只改本层簿记字段，不插新层
     if (!lvl)
         return;
-    const int row = list->currentRow();
+    // 锚点无效时清空旧记忆，切回不复活过期选中
+    const int row = selectionAnchorRow(list);
+    lvl->lastSelectedKey.clear();
     if (row < 0 || row >= list->count())
         return;
     if (isContainerRow(list->item(row)))
@@ -719,8 +726,12 @@ void PlaylistWidget::saveLayerSelection(PlaylistListView *list, const QStringLis
 }
 
 void PlaylistWidget::restoreLayerSelection(PlaylistListView *list, const Level &lvl) {
-    if (lvl.lastSelectedKey.isEmpty())
+    if (!list)
         return;
+    if (lvl.lastSelectedKey.isEmpty()) {
+        list->selectionModel()->clear();
+        return;
+    }
     for (int r = 0; r < list->count(); ++r) {
         QListWidgetItem *item = list->item(r);
         bool hit = false;
@@ -729,10 +740,112 @@ void PlaylistWidget::restoreLayerSelection(PlaylistListView *list, const Level &
         else if (const PlaylistEntity *entity = entityFromItem(item))
             hit = entity->key() == lvl.lastSelectedKey;
         if (hit) {
-            list->setCurrentItem(item);
-            list->scrollToItem(item, QListWidget::EnsureVisible);
+            selectOnlyRow(list, r, QAbstractItemView::EnsureVisible);
             return;
         }
+    }
+    list->selectionModel()->clear();
+}
+
+// 两参 ClearAndSelect 才能替换旧多选；单参重载在多选下会叠加选中
+void PlaylistWidget::selectOnlyRow(PlaylistListView *list, int row,
+                                   std::optional<QAbstractItemView::ScrollHint> hint) {
+    if (!list)
+        return;
+    if (row < 0 || row >= list->count()) {
+        list->selectionModel()->clear();
+        return;
+    }
+    list->setCurrentRow(row, QItemSelectionModel::ClearAndSelect);
+    if (hint)
+        list->scrollToItem(list->item(row), *hint);
+}
+
+void PlaylistWidget::resetSelectionToPlayingOrMemory(PlaylistListView *list) {
+    if (!list)
+        return;
+    const int tab = indexOf(list);
+    if (tab < 0)
+        return;
+    if (const int pr = playingRowOf(list); pr >= 0) {
+        selectOnlyRow(list, pr, QAbstractItemView::EnsureVisible);
+        return;
+    }
+    // 记忆是队列根实体序，非队列根显示层不查，防错映射到子层行
+    if (list->displayedIds() == list->queueRootIds()) {
+        if (const int mr = resolveResumeRow(tab); mr >= 0 && mr < list->count()) {
+            selectOnlyRow(list, mr, QAbstractItemView::EnsureVisible);
+            return;
+        }
+    }
+    list->selectionModel()->clear();
+}
+
+QList<int> PlaylistWidget::selectedRowsInOrder(const PlaylistListView *list) {
+    QList<int> rows;
+    if (!list || !list->selectionModel())
+        return rows;
+    // 占位行虽被清掉可选项，仍会进入 selection model，这里显式跳过
+    const auto indexes = list->selectionModel()->selectedRows(0);
+    rows.reserve(indexes.size());
+    for (const QModelIndex &index : indexes) {
+        const int r = index.row();
+        if (r < 0 || r >= list->count() || isPlaceholderRow(list->item(r)))
+            continue;
+        rows.append(r);
+    }
+    std::sort(rows.begin(), rows.end());
+    return rows;
+}
+
+int PlaylistWidget::selectionAnchorRow(const PlaylistListView *list) {
+    if (!list)
+        return -1;
+    const QList<int> rows = selectedRowsInOrder(list);
+    return !rows.isEmpty() ? rows.first() : list->currentRow();
+}
+
+void PlaylistWidget::applyCompletionSelection(PlaylistListView *list, int tab, Intent intent) {
+    if (!list)
+        return;
+    const auto restoreLayerOrClear = [this, list]() {
+        if (const Level *lvl = list->findLevel(list->browsePathIds()); lvl)
+            restoreLayerSelection(list, *lvl);
+        else
+            list->selectionModel()->clear();
+    };
+    switch (intent) {
+    case Intent::SwitchSource:
+        if (list->count() > 0)
+            selectOnlyRow(list, 0, QAbstractItemView::EnsureVisible);
+        else
+            list->selectionModel()->clear();
+        return;
+    case Intent::InitialLoad:
+        if (list->displayedIds() != list->queueRootIds()) {
+            // 子层首载按本层层记忆，不读队列根续播记忆
+            restoreLayerOrClear();
+            return;
+        }
+        if (tab == playingTabIndex()) {
+            resetSelectionToPlayingOrMemory(list);
+            return;
+        }
+        if (const int mr = resolveResumeRow(tab); mr >= 0 && mr < list->count()) {
+            selectOnlyRow(list, mr, QAbstractItemView::PositionAtCenter);
+            return;
+        }
+        restoreLayerOrClear();
+        return;
+    case Intent::Refresh:
+    case Intent::Reactivate:
+        // 子层行级换入已保住选中，不重置、不跳正播行
+        if (list->displayedIds() == list->queueRootIds())
+            resetSelectionToPlayingOrMemory(list);
+        return;
+    case Intent::Sort:
+        resetSelectionToPlayingOrMemory(list);
+        return;
     }
 }
 
@@ -748,10 +861,16 @@ void PlaylistWidget::showLayer(PlaylistListView *list) {
     const Level *lvl = list->findLevel(ids);
     if (lvl && lvl->loadError.isEmpty()) {
         rebuildRowsForLevel(list, *lvl, ids);
-        if (indexOf(list) == playingTabIndex() && ids == list->queueRootIds())
-            restorePlayingState(list, indexOf(list)); // 队列根层：标记与选中由归位权威出口重建
-        else
+        // 换层不继承旧层多选（rebuildRowsForLevel 已 clear），按层记忆恢复
+        if (indexOf(list) == playingTabIndex() && ids == list->queueRootIds()) {
+            syncPlayingMarks(list, indexOf(list));
+            if (const int pr = playingRowOf(list); pr >= 0)
+                selectOnlyRow(list, pr, QAbstractItemView::EnsureVisible);
+            else
+                restoreLayerSelection(list, *lvl);
+        } else {
             restoreLayerSelection(list, *lvl);
+        }
     } else if (lvl) {
         // 失败层：只剩骨架与占位行。切入失败层的常规渲染路径（切入不自动重试，
         // 变更记录 V1）；离开该层（回到上一级）即删条目，再钻进来按未加载重举
@@ -824,7 +943,7 @@ void PlaylistWidget::reactivateIfStale(PlaylistListView *list) {
 // （ensureLevel 插入空层即宣告已加载，与"调用方违约降级返回空结果"先例同味），
 // 调用方按已加载空层继续、不得再对该层发起枚举。根层缺失不在此列（整树未初载，
 // 根层调用合法），由调用方以 ids 非空 gate。
-// 有意不镜像 showLayer 命中分支的播放态还原（restorePlayingState）：守候只在层缺于
+// 有意不镜像 showLayer 命中分支的播放态还原（syncPlayingMarks）：守候只在层缺于
 // 缓存时进入，而"播放 tab 的队列根层缺于缓存"不可达——播放基准层随播放恒在缓存，
 // 其逐出必与停播 / 锚点作废 / 换源同点同步（N53 §2.2）；故此处只恢复层选中
 bool PlaylistWidget::wholeTreeMissingLevel(PlaylistListView *list, const QStringList &ids) {
@@ -942,7 +1061,7 @@ void PlaylistWidget::rebuildWholeTree(PlaylistListView *list, Level &rootLvl,
     }
 }
 
-// N45 §2.9 归位：浏览路径置为队列根层并滚动到正播项（restorePlayingState 的层级版）。
+// N45 归位：浏览路径置为队列根层并滚动到正播项
 // 播放中读队列根层时它恒在缓存（逐出必与归位同步，N53 §2.2），归位是同步的；
 // 层未在缓存（会话恢复早期）则仅归位状态，其载入完成即换入（onLoadFinished 的收尾补换入）
 void PlaylistWidget::revealQueueRoot(PlaylistListView *list) {
@@ -955,8 +1074,9 @@ void PlaylistWidget::revealQueueRoot(PlaylistListView *list) {
     const Level *lvl = list->findLevel(ids);
     if (lvl && lvl->loadError.isEmpty()) {
         rebuildRowsForLevel(list, *lvl, ids);
-        restorePlayingState(list, indexOf(list)); // 标记 + 选中 + 滚动一次完成
-        reactivateIfStale(list);                  // 队列根层元数据未预读时补排（与导航换入同判）
+        syncPlayingMarks(list, indexOf(list));
+        resetSelectionToPlayingOrMemory(list);
+        reactivateIfStale(list); // 队列根层元数据未预读时补排
     } else if (lvl) {
         // 失败层：兜底渲染骨架与占位行（仅当刚失败且仍停在层上时可达——刚失败时
         // 行已对齐会首行早退，此处为防御保留，N53 §2.4）
@@ -997,7 +1117,7 @@ const PlaylistEntity *PlaylistWidget::entityFromItem(const QListWidgetItem *item
 
 // 行实体的共享计数副本：跨嵌套事件循环（右键菜单 exec）持有，防收编重建致悬空。
 // 实体序 == 实体行序定位容器下标，并与行 EntityRole 交叉校验（不变式被破坏即拒绝）
-PlaylistEntity::Ptr PlaylistWidget::entityPtrAt(PlaylistListView *list, int row) const {
+PlaylistEntity::Ptr PlaylistWidget::entityPtrAt(const PlaylistListView *list, int row) const {
     if (!list || row < 0 || row >= list->count())
         return nullptr;
     const Level *lvl = list->findLevel(list->browsePathIds());
@@ -1020,7 +1140,7 @@ PlaylistEntity::Ptr PlaylistWidget::entityPtrAt(PlaylistListView *list, int row)
 // N47：行容器的按值副本——容器行按"容器序 == 容器行序"定位容器下标（占位 /
 // 上一级行不占位，与 entityPtrAt 同形），并与行 ContainerRole 交叉校验
 // （不变式被破坏即拒绝）；按值返回，跨菜单嵌套事件循环持有安全
-std::optional<PlaylistProvider::Container> PlaylistWidget::containerAt(PlaylistListView *list,
+std::optional<PlaylistProvider::Container> PlaylistWidget::containerAt(const PlaylistListView *list,
                                                                        int row) const {
     if (!list || row < 0 || row >= list->count())
         return std::nullopt;
@@ -1211,8 +1331,8 @@ void PlaylistWidget::setPlaylist(const QVariantList &items) {
                 ++entityIdx;
             }
             if (newPlaying >= 0 && newPlaying != oldPlaying) {
-                list->setCurrentItem(list->item(newPlaying));
-                list->scrollToItem(list->item(newPlaying), QListWidget::EnsureVisible);
+                // 单参 setCurrentItem 在多选下会叠加选中，须用替换单选出口
+                selectOnlyRow(list, newPlaying, QAbstractItemView::EnsureVisible);
             }
         }
         return;
@@ -1277,9 +1397,8 @@ void PlaylistWidget::setPlaylist(const QVariantList &items) {
         m_playingUuid = QUuid(); // 停播即清目标，停止态无在播列表
     }
 
-    // 记录收编前的选中行（单选）：推送无 current 项（如停止态外部编辑）时
-    // 整表替换会把界面选中清空（仅显示问题），沿用旧重建语义恢复
-    const int prevRow = def->currentRow();
+    // 整表替换会清空界面选中（仅显示问题），按收编前锚点恢复
+    const int prevAnchor = selectionAnchorRow(def);
     def->clear();
     // N45：收编重建＝直写默认 tab 队列根层（层在缓存即"已加载"，§2.5）：
     // 先清实体仓再随建行 push_back；条目集合已变，两类已读元数据一并失效
@@ -1367,14 +1486,11 @@ void PlaylistWidget::setPlaylist(const QVariantList &items) {
     if (auto *p = providerOfView(viewAt(0)))
         p->setSortRule({SortKey::None, p->sortRule().ascending}); // N57 §2.9：值对象复位
     if (newCurrent) {
-        def->setCurrentItem(newCurrent);
+        selectOnlyRow(def, def->row(newCurrent), QAbstractItemView::EnsureVisible);
         // 跟随滚动（N4）：正播项变动时最小位移滚入可见范围
-        def->scrollToItem(newCurrent, QListWidget::EnsureVisible);
-    } else if (!hasAnomaly && prevRow >= 0 && prevRow < def->count()) {
-        // 异常支不按旧位置设选：那一步剔过行，prevRow 这个下标已不指着收编前的同一条
-        // 目，按它设选等于把选中随手落到别处；而队列即将作废，此处也没有"接着播这一
-        // 行"的语义要护。非异常支的按位恢复是既有语义，不动
-        def->setCurrentRow(prevRow);
+    } else if (!hasAnomaly && prevAnchor >= 0 && prevAnchor < def->count()) {
+        // 异常支剔过行，prevAnchor 已不指收编前同一条目，按位设选会落到别处
+        selectOnlyRow(def, prevAnchor);
     }
     markPlayingTab(0); // B10：异 tab 转移清旧标记；同 tab 早退（默认 tab 自覆盖不误清）
     if (!hasPlayingItem())
@@ -1504,8 +1620,6 @@ PlaylistEntity::List PlaylistWidget::setDefaultTabFiles(const QStringList &files
     // N32：统一走 abandonJob（仅当在途批次的目标表即本表）
     if (m_job.target == list)
         abandonJob();
-    if (m_pendingLoad.list == list)
-        m_pendingLoad = PendingLoad{};
     // 内容由本函数直写即已就位：不置回会让下次切入默认 tab 误触发一次枚举，
     // 用提供者里的旧 m_urls 覆盖刚打开的文件。
     // N45：直写即层入缓存（根层；层在缓存即"已加载"，§2.5）
@@ -1559,8 +1673,6 @@ PlaylistWidget::AppendResult PlaylistWidget::appendToDefaultTab(const QStringLis
     // 在途批次先作废再执行，否则枚举收尾会用回推的旧内容覆盖刚追加的行
     if (m_busy) {
         abandonJob();
-        if (m_pendingLoad.list == list)
-            m_pendingLoad = PendingLoad{};
     }
     Level &lvl = list->ensureLevel(list->queueRootIds());
     lvl.loadError.clear();
@@ -1664,7 +1776,7 @@ void PlaylistWidget::restoreMemoryPath(PlaylistListView *list, const QString &ca
 // 新表里的某一项——按正播行重建记忆，使随后的四步式（排序 / 移除）恒有续播目标。
 // 优先用推送自带的 current 行；推送无 current 时退回正播路径出口（N61 §2.3 的
 // MpvController::currentPlayingPath，不再裸读 mpv 的 path 属性）定位
-// （与 restorePlayingState 同口径，经 matches 键级判等）。两者都定位不到即 mpv
+// （与 syncPlayingMarks 同口径，经 matches 键级判等）。两者都定位不到即 mpv
 // 未播，此时才作废记忆——与"不在播就不续播"同义，不是记忆缺失
 void PlaylistWidget::rebuildMemoryAfterAdopt(PlaylistListView *list, int playingRow) {
     if (!list)
@@ -1940,7 +2052,7 @@ void PlaylistWidget::onTabChanged(int index) {
     // 零请求，重试入口只剩手动刷新；层不在缓存（从未加载）才走首载
     if (!list->layerLoaded(list->browsePathIds()) &&
         list->levelErrorOf(list->browsePathIds()).isEmpty()) {
-        startLoadAsync(list);
+        startLoadAsync(list, Intent::InitialLoad);
         return;
     }
     // N45 §2.5：切 tab 按该 tab 的浏览路径换入对应层——命中缓存同步换入
@@ -2009,40 +2121,37 @@ void PlaylistWidget::activateTab(int index) {
         });
         return;
     }
-    // 切换到非播放 tab 时自动选中该 tab 记忆的最后播放项（N9：路径+序号解析）。
-    // N45 §2.8：记忆行只在"显示层 == 队列根层"时参与选中与滚动，其余情形由该层
-    // 自己的 lastSelectedKey 负责恢复（showLayer 换入时已完成）
-    const bool displayedIsQueueRoot = list->browsePathIds() == list->queueRootIds();
-    const int row = displayedIsQueueRoot ? resolveResumeRow(index) : -1;
-    if (row >= 0 && row < list->count()) {
-        list->setCurrentRow(row);
-        // 跟随滚动（N4）：currentChanged 到达时新 tab 尚未完成首次布局，
-        // 立即滚动会打在零尺寸视口上无效，推迟到事件循环下一拍
-        QTimer::singleShot(0, this, [this, uuid]() {
+    // 切 tab 只滚不改选：各 tab 的自选集留在各自视图中
+    const auto scrollAnchorRow = [this](PlaylistListView *l, int tab) {
+        int r = selectionAnchorRow(l);
+        if (!(r >= 0 && r < l->count()) && l->displayedIds() == l->queueRootIds())
+            r = resolveResumeRow(tab);
+        return (r >= 0 && r < l->count()) ? r : -1;
+    };
+    if (scrollAnchorRow(list, index) >= 0) {
+        // 跟随滚动（N4）：新 tab 尚未完成首次布局，立即滚动会打在零尺寸视口上；
+        // 落点在回调里现算——排队期间本表可能被回显重建或删行，捕获行号会失效
+        QTimer::singleShot(0, this, [this, uuid, scrollAnchorRow]() {
             const int tab = tabIndexOfList(uuid);
             if (tab < 0)
                 return;
-            if (PlaylistListView *l = viewAt(tab)) {
-                const int r = resolveResumeRow(tab);
-                if (r >= 0 && r < l->count() && l->currentRow() == r)
-                    l->scrollToItem(l->currentItem(), QListWidget::PositionAtCenter);
-            }
+            PlaylistListView *l = viewAt(tab);
+            if (!l)
+                return;
+            if (const int r = scrollAnchorRow(l, tab); r >= 0)
+                l->scrollToItem(l->item(r), QListWidget::PositionAtCenter);
         });
     }
 }
 
-int PlaylistWidget::currentSelectedRow() const {
-    const PlaylistListView *list = viewAt(currentIndex());
-    if (!list || list->selectedItems().isEmpty())
-        return -1;
-    return list->currentRow();
-}
-
-// N45：当前选中行的实体序——停止态起播的选中行回退用（mpv 侧语义一律实体序）
-int PlaylistWidget::currentSelectedEntityIndex() const {
+int PlaylistWidget::playbackTargetEntityIndex() const {
     PlaylistListView *list = viewAt(currentIndex());
-    if (!list || list->selectedItems().isEmpty())
+    if (!list)
         return -1;
+    for (const int r : selectedRowsInOrder(list)) {
+        if (const int idx = rowToEntityIndex(list, r); idx >= 0)
+            return idx;
+    }
     return rowToEntityIndex(list, list->currentRow());
 }
 
@@ -2171,13 +2280,31 @@ void PlaylistWidget::activateItem(QListWidgetItem *item, bool useResume) {
                        reuseQueue ? PlayMode::SwitchInQueue : PlayMode::Rebuild);
 }
 
-// 回车的落点：焦点在列表时该视图即当前页，焦点在 tab 条时（切 tab 后焦点常留在那里）
-// 取当前 tab 的视图——两种情形同一条路，选中行由 setCurrentRow 落过，无需焦点在场。
+// 回车的落点：焦点在列表或 tab 条都取当前 tab 视图，无需焦点在场。
 // N171：useResume 按播放态定——停止态带续播，正播 / 暂停态与双击同路（从头播）
 void PlaylistWidget::activateCurrentRow() {
     PlaylistListView *list = viewAt(currentIndex());
-    if (list)
-        activateItem(list->currentItem(), !hasPlayingItem());
+    if (!list)
+        return;
+    if (const int target = activationTargetRow(); target >= 0)
+        activateItem(list->item(target), !hasPlayingItem());
+}
+
+// 按行序取最小选中行（不限行类型）；空选中回退 current，因 Ctrl+左键取消最后一项后
+// current 仍留原行
+int PlaylistWidget::activationTargetRow() const {
+    PlaylistListView *list = viewAt(currentIndex());
+    if (!list)
+        return -1;
+    const QList<int> rows = selectedRowsInOrder(list);
+    if (!rows.isEmpty())
+        return rows.first();
+    if (const int cr = list->currentRow(); cr >= 0 && cr < list->count())
+        return cr; // 落在占位行时由 activateItem 的占位早退处理
+    for (int r = 0; r < list->count(); ++r)
+        if (isEntityRow(list->item(r)))
+            return r;
+    return -1;
 }
 
 // N19：程序化切 tab 统一入口。忙时目标非当前则排队（last-wins），空闲后补执行。
@@ -2427,27 +2554,9 @@ PlaylistWidget::ViewSnapshot PlaylistWidget::captureViewSnapshot(PlaylistListVie
     return snap;
 }
 
-// N30：记忆修正 + 选中与滚动，幂等（行是否换过都可调用）。
-// 播放表不在此滚动——滚动与选中由归位一次性完成，否则视觉跳两下
-void PlaylistWidget::restoreViewState(PlaylistListView *list, int tab, const ViewSnapshot &snap) {
-    if (!list)
-        return;
-    if (snap.selectFirst) {
-        if (list->count() > 0)
-            list->setCurrentRow(0); // 列表设置换源：选中首项，不播放
-        return;                     // 换源已清除记忆，无记忆可复；不得被 activateTab 覆盖
-    }
-    restoreMemoryPath(list, snap.memoryPath, snap.hadMemory);
-    if (tab >= 0 && tab == currentIndex() && tab != playingTabIndex())
-        activateTab(tab); // 非播放表：按记忆行选中并滚动
-}
-
-// N30：播放态归位——标记与播放表选中的唯一出口。行级换入不再 clear()，标记没有天然
-// 清除路径，故对每个未走四步式的分支在收尾末尾调用一次：在播且能定位即重建在正播行，
-// 否则清除本表全部标记。走了四步式的分支在此早退——stop 只是入队，此刻读到的
-// 正播路径与 idle-active 仍是发起前的值，按旧值判断会把"未重推"误判为在播
-// （正播路径自 N61 §2.3 起一律经 MpvController::currentPlayingPath，不再裸读 path）
-void PlaylistWidget::restorePlayingState(PlaylistListView *list, int tab) {
+// N30：播放标记同步——行级换入不清标记，故未走四步式的收尾须重建或清除本表标记。
+// 四步式在途时 stop 只是入队，mpv 属性仍是发起前的值，按它判断会把未重推误判为在播
+void PlaylistWidget::syncPlayingMarks(PlaylistListView *list, int tab) {
     if (!list || tab < 0)
         return;
     if (tab != playingTabIndex()) {
@@ -2456,7 +2565,7 @@ void PlaylistWidget::restorePlayingState(PlaylistListView *list, int tab) {
         return;
     }
     // N45 §2.9：播放标记随层状态归属队列根层——显示层非队列根层时行上本无标记
-    // 可重建（下次渲染队列根层时由本函数按 mpv 现状点亮），选中与滚动亦不归它管
+    // 可重建（下次渲染队列根层时由本函数按 mpv 现状点亮）
     if (list->browsePathIds() != list->queueRootIds())
         return;
     const bool idle = m_mpv ? m_mpv->propertyFlag(QStringLiteral("idle-active"), false) : true;
@@ -2472,23 +2581,9 @@ void PlaylistWidget::restorePlayingState(PlaylistListView *list, int tab) {
         }
     }
     clearPlayingMarks(list); // 先全清，再按定位结果单点重建
-    if (target < 0) {
-        // N30：定位失败（停止态 / 正播项已不在本表）不置标记，但选中仍需归属——
-        // restoreViewState 对播放表刻意不设选中（免与归位重复滚动），此处是它唯一的
-        // 补偿点。不可交 activateTab：其播放表分支只滚标记行不改选，而停止态标记
-        // 已清，故在此按记忆行直接设选并滚动，停止态刷新后仍可见上次播放项
-        if (tab == currentIndex()) {
-            if (const int row = resolveResumeRow(tab); row >= 0 && row < list->count()) {
-                list->setCurrentRow(row);
-                list->scrollToItem(list->item(row), QListWidget::PositionAtCenter);
-            }
-        }
-        return;
-    }
-    QListWidgetItem *item = list->item(target);
-    item->setData(PlayingRole, true);
-    list->setCurrentItem(item);
-    list->scrollToItem(item, QListWidget::EnsureVisible);
+    if (target < 0)
+        return; // 定位失败（停止态 / 正播项已不在本表）不置标记
+    list->item(target)->setData(PlayingRole, true);
 }
 
 // N30：四步式唯一入口——pause 只有一处读取点，四处入口（刷新与切入的"其它"分支、
@@ -2549,7 +2644,9 @@ void PlaylistWidget::pumpDeferredNotices() {
 void PlaylistWidget::applySourceRetired(const QUuid &retiredUuid, const QString &retiredName,
                                         bool stopAlreadyDone) {
     PlaylistListView *def = viewAt(0);
-    if (!def)
+    // 忙时整段放弃（调用点已在模态返回处复核）：removeRowsLocal 忙时不删，
+    // 先停播或入队告知会留下与实际相反的处置
+    if (!def || m_busy)
         return;
     QList<int> rows;
     for (int r = 0; r < def->count(); ++r) {
@@ -2726,16 +2823,9 @@ static void assertProviderOutputWellFormed(const PlaylistProvider::Enumeration &
 // 不可能与任务线程的 enumerate() 并发。跨线程只带 shared_ptr 与实体快照：
 // QPointer 禁止在任务线程读写，有效性由任务槽判定。
 // N45 §2.10：枚举目标 = (list, parent) 二维——任务体与续作一律按 parent 读写层缓存
-void PlaylistWidget::startLoadAsync(PlaylistListView *list) {
+void PlaylistWidget::startLoadAsync(PlaylistListView *list, Intent intent) {
     if (!list)
         return;
-    // 意图在发起处定死并按值随任务走（异步边界不靠成员承载）。m_pendingLoad 只作
-    // 发起期意图来源：一次性消费 + 清空，失配残留一并清掉，杜绝污染后续首载
-    const PendingLoad pend = (m_pendingLoad.list == list) ? m_pendingLoad : PendingLoad{};
-    m_pendingLoad = PendingLoad{};
-    const Intent intent = pend.refresh
-                              ? Intent::Refresh
-                              : (pend.selectFirst ? Intent::SwitchSource : Intent::InitialLoad);
     // N64：整树形态恒对根层发起（契约义务②：初载与刷新都落根层，保证是视图层的
     // 义务）——浏览路径可能停在持久化的深层队列根（会话恢复）或旧深层，在此钉根
     // 即覆盖首载 / 换源 / 刷新全部常规通路；收尾按形态整树重建并归位根层
@@ -2944,13 +3034,8 @@ void PlaylistWidget::onLoadFinished(const JobContext &ctx,
     if (ctx.intent == Intent::Refresh)
         out.oldKeys = wholeTreeLanding ? std::move(rootOldKeys) : keysOf(list);
     out.snap = captureViewSnapshot(list);
-    out.snap.selectFirst = (ctx.intent == Intent::SwitchSource);
-    // N30 行级换入（applyEntitiesToRows）只适用于同层换入：它保住的是本层行的选中
-    // 与滚动连续。跨层换入（首钻成功，行对象原属别层）连续性不存在——紧随的
-    // restoreLayerSelection 即按本层记忆改选，行级换入的唯一收益当场作废，只剩
-    // 副作用：行上挂的 PlayingRole 随换绑漏到本层某一行（父层正播行的标记平移到
-    // 本层同实体序位置），而本层非队列根层，restorePlayingState 按 §2.9 守卫不清它
-    // ——表现为子层级把某个不相干文件标成正在播放
+    // 跨层换入不能走行级换入：行对象原属别层，PlayingRole 会随换绑漏到本层同实体序
+    // 的行上，而 syncPlayingMarks 对非队列根层不清标记，会把无关文件标成正在播放
     // N45：跨层换入按层 clear 重建；同层换入不动（行级换绑已保住选中，恢复反而打扰）
     const bool rowsWereElsewhere = (list->displayedIds() != ctx.parent);
     if (rowsWereElsewhere) {
@@ -2961,7 +3046,6 @@ void PlaylistWidget::onLoadFinished(const JobContext &ctx,
         for (auto &e : enumeration.entities)
             lvl.entities.push_back({std::move(e), 0});
         rebuildRowsForLevel(list, lvl, ctx.parent); // 内部 clear 幂等，并落显示层记录
-        restoreLayerSelection(list, lvl);
     } else {
         applyEntitiesToRows(list, std::move(enumeration.entities));
     }
@@ -2980,7 +3064,7 @@ void PlaylistWidget::onLoadFinished(const JobContext &ctx,
 // 作为其续作（预读成功后置"本表该类已读"标志，再次进入必然落到收尾步，天然终止）；
 // 不要就做收尾。fromMetaScan 为真表示本轮预读已跑过，绝不再入预读分支——取消/失配时
 // "已读"标志未置位，若再判一次会立刻重起一轮，用户刚取消又被弹回遮罩。
-// 收尾顺序照搬现状：排序 → 视图恢复 → 比对与播放同步（含落盘）→ 播放态归位 → contentsChanged
+// 收尾顺序不可交换：排序后才修正记忆，标记同步后才分派选中
 void PlaylistWidget::advanceTab(JobContext ctx, bool fromMetaScan) {
     PlaylistListView *list = ctx.list;
     if (!list)
@@ -3010,15 +3094,19 @@ void PlaylistWidget::advanceTab(JobContext ctx, bool fromMetaScan) {
     }
 
     if (isSort) {
-        // 排序规则写点只此一处（且取消即不写）；applySort 内部自带播放表的四步式
+        // 排序规则写点只此一处（且取消即不写）；Sort 段不调 syncPlayingMarks——
+        // runFourStep 刚发 stop/重推，mpv 属性仍是旧值时按它点标记会误判
         applySort(list, rule, /*writeRule=*/true);
+        applyCompletionSelection(list, tab, Intent::Sort);
         emit contentsChanged();
         return;
     }
 
     if (rule.key != SortKey::None)
         sortListItems(list, rule);
-    restoreViewState(list, tab, ctx.snap);
+    // 记忆修正须在重排后的实体序上进行；换源记忆已清，跳过
+    if (ctx.intent != Intent::SwitchSource)
+        restoreMemoryPath(list, ctx.snap.memoryPath, ctx.snap.hadMemory);
 
     bool fourStep = false;
     if (ctx.intent == Intent::Refresh) {
@@ -3031,7 +3119,8 @@ void PlaylistWidget::advanceTab(JobContext ctx, bool fromMetaScan) {
             fourStep = syncAfterRefresh(list, tab, ctx.oldKeys);
     }
     if (!fourStep)
-        restorePlayingState(list, tab);
+        syncPlayingMarks(list, tab);
+    applyCompletionSelection(list, tab, ctx.intent);
     emit contentsChanged(); // 末位补发一次（该信号契约幂等）
 }
 
@@ -3150,10 +3239,7 @@ void PlaylistWidget::onMetaScanFinished(JobContext ctx, const std::shared_ptr<Me
     advanceTab(std::move(ctx), /*fromMetaScan=*/true);
 }
 
-// N32：取消收尾——按意图分支，不可一刀切。枚举 / 刷新 / 重读侧有 ViewSnapshot
-// （行已换入或记忆待修正）→ 做视图恢复再归位；Sort 侧无快照 → 一律不动：
-// 给 Sort 补一次视图恢复会经 restoreViewState 的 tab == currentIndex() &&
-// tab != playingTabIndex() 分支调 activateTab，产生重新选中与滚动的可见副作用
+// N32：按意图分支——Sort 侧无快照，取消时一律不动选中与记忆
 void PlaylistWidget::finishCanceled(const JobContext &ctx) {
     PlaylistListView *list = ctx.list;
     if (!list || ctx.intent == Intent::Sort)
@@ -3166,8 +3252,11 @@ void PlaylistWidget::finishCanceled(const JobContext &ctx) {
     ViewSnapshot snap = ctx.snap;
     if (ctx.intent == Intent::Reactivate)
         snap = captureViewSnapshot(list);
-    restoreViewState(list, tab, snap);
-    restorePlayingState(list, tab);
+    // 换源记忆已作废，不回灌旧快照
+    if (ctx.intent != Intent::SwitchSource)
+        restoreMemoryPath(list, snap.memoryPath, snap.hadMemory);
+    syncPlayingMarks(list, tab);
+    applyCompletionSelection(list, tab, ctx.intent);
     emit contentsChanged(); // 末位补发一次
 }
 
@@ -3183,7 +3272,6 @@ void PlaylistWidget::abandonJob() {
     m_job.future = QFuture<void>();
     m_job.watcher = nullptr; // watcher 的 finished 路径自会销它（早退分支同样 deleteLater）
     m_job.onAbandon = nullptr;
-    m_pendingLoad = PendingLoad{};
     // N37：作废即丢弃待弹警告——内容可能指向已不存在 / 已换源的 tab
     m_enumWarnings.clear();
     if (m_busy)
@@ -3627,13 +3715,14 @@ void PlaylistWidget::executeRemoval(const QList<int> &rowsIn) {
     }
 
     restoreMemoryPath(list, captured, hadMemory);
+    resetSelectionToPlayingOrMemory(list);
     emit contentsChanged(); // A17：本地删/清条目数已变
 }
 
 // N25：播放中 tab 的本地先行删行（供"删除选中"走逐行 playlist-remove 同步通道时用）。
 // 不含四步式的停止/重推——删除不需要中断播放，mpv 逐个移除后推送的最终序列即本地序列
 void PlaylistWidget::removeRowsLocal(PlaylistListView *list, const QList<int> &rowsIn) {
-    if (!list || rowsIn.isEmpty())
+    if (!list || rowsIn.isEmpty() || m_busy)
         return;
     // N45 §2.4.3：容器行 / 上一级行不参与删除——过滤掉非实体行
     QList<int> rows;
@@ -3659,6 +3748,7 @@ void PlaylistWidget::removeRowsLocal(PlaylistListView *list, const QList<int> &r
             delete list->takeItem(row);
     }
     restoreMemoryPath(list, captured, hadMemory);
+    resetSelectionToPlayingOrMemory(list);
     // N60 §2.4：不再登记在途回显。本函数有两个调用点，对 mpv 侧的处置正好相反：
     // 四步式那支（右键"删除选中"在 isPlayingTab && queueLayer 分支内）随后 emit
     // removeRequested，会话由喂入侧 MainWindow::onRemoveRequested 的守卫开闭；
@@ -3706,7 +3796,7 @@ void PlaylistWidget::removeDuplicateItems() {
 
 // ——右键菜单动作（N4 第七节）——
 
-// N30：静态与动态同路——一律回推后重枚举，收尾走统一的三单元 + 比对三分支。
+// N30：静态与动态同路——一律回推后重枚举
 // 静态表刷新同样吸收提供者侧变化（旧路径对本表实体逐个 refresh 后重绘，不吸收外部新增）
 void PlaylistWidget::refreshCurrentTab() {
     PlaylistListView *list = viewAt(currentIndex());
@@ -3785,10 +3875,7 @@ void PlaylistWidget::refreshCurrentTab() {
     // N64：驱逐层显式给定——整树批次的目标层是根层，按显示行取会摸到深层旧行
     evictListKeys(list, wholeTree ? QStringList{} : list->browsePathIds());
     // ④ 登记意图 + ⑤ 发起（收尾见 onLoadFinished：换入 → 推进函数）
-    m_pendingLoad = PendingLoad{};
-    m_pendingLoad.list = list;
-    m_pendingLoad.refresh = true;
-    startLoadAsync(list);
+    startLoadAsync(list, Intent::Refresh);
 }
 
 // N20/N26：按表精确驱逐。遍历指定层的实体，按实体 key 逐个删 m_duration；
@@ -4036,10 +4123,12 @@ void PlaylistWidget::locatePlayingItem() {
     PlaylistListView *list = viewAt(playingTab);
     if (!list)
         return;
-    if (list->displayedIds() == list->queueRootIds())
-        restorePlayingState(list, playingTab); // 已是队列根层：只补选中与滚动，不重建行
-    else
-        revealQueueRoot(list); // 下钻后的子层：归位队列根层（内部已含选中与滚动）
+    if (list->displayedIds() == list->queueRootIds()) {
+        syncPlayingMarks(list, playingTab);
+        resetSelectionToPlayingOrMemory(list);
+    } else {
+        revealQueueRoot(list); // 下钻后的子层：归位队列根层
+    }
 }
 
 // 可匹配行谓词（§2.5）：容器行参与——它是列表里实际显示的名字，也是层级浏览下最想跳转
@@ -4091,9 +4180,7 @@ void PlaylistWidget::searchNextInCurrentList() {
     }
     if (hit < 0)
         return; // 全表无命中：选中与滚动一概不动，锚点保持原值（下次回车等价重试）
-    QListWidgetItem *item = list->item(hit);
-    list->setCurrentItem(item); // 不夺焦——焦点留在搜索框，故可连按回车
-    list->scrollToItem(item, QListWidget::PositionAtCenter);
+    selectOnlyRow(list, hit, QListWidget::PositionAtCenter); // 不夺焦——焦点留在搜索框，故可连按回车
     m_search.query = query;
     m_search.anchorList = list;
     m_search.anchorRow = hit;
@@ -4235,55 +4322,77 @@ void PlaylistWidget::showTabBarContextMenu(QContextMenuEvent *event) {
         openListSettings(hitTab);
 }
 
+std::optional<PlaylistWidget::MenuSingleTarget>
+PlaylistWidget::singleMenuTarget(const PlaylistListView *list) const {
+    if (!list || !list->selectionModel() || list->selectionModel()->selectedRows(0).size() != 1)
+        return std::nullopt;
+    const QList<int> rows = selectedRowsInOrder(list);
+    if (rows.size() != 1)
+        return std::nullopt;
+    const int r = rows.first();
+    const QListWidgetItem *item = list->item(r);
+    if (!item)
+        return std::nullopt;
+    MenuSingleTarget target;
+    if (isEntityRow(item)) {
+        target.entity = entityPtrAt(list, r);
+        if (!target.entity)
+            return std::nullopt;
+        return target;
+    }
+    if (isContainerRow(item)) {
+        target.container = containerAt(list, r);
+        if (!target.container)
+            return std::nullopt;
+        return target;
+    }
+    return std::nullopt;
+}
+
+// 本地形态判定看 path 本体（目录绝对路径天然本地，WebDAV 完整 URL 天然网络），
+// 不引入提供者身份接口；存在性以点击时刻为准
+bool PlaylistWidget::isRevealableTarget(const MenuSingleTarget &target) {
+    if (target.entity)
+        return target.entity->isLocalFile() && target.entity->exists();
+    if (target.container) {
+        const QString &path = target.container->path;
+        return !path.isEmpty() && !Util::Url::isNetworkStream(path) && QDir(path).exists();
+    }
+    return false;
+}
+
+QStringList PlaylistWidget::selectedCopyPaths(const PlaylistListView *list) const {
+    QStringList paths;
+    if (!list)
+        return paths;
+    for (const int r : selectedRowsInOrder(list)) {
+        const QListWidgetItem *item = list->item(r);
+        if (!item)
+            continue;
+        if (isEntityRow(item)) {
+            if (const PlaylistEntity *e = entityFromItem(item); e && !e->path().isEmpty())
+                paths << e->path();
+        } else if (isContainerRow(item)) {
+            if (const auto container = containerAt(list, r);
+                container && !container->path.isEmpty())
+                paths << container->path;
+        }
+    }
+    return paths;
+}
+
 void PlaylistWidget::showListContextMenu(QContextMenuEvent *event) {
-    QWidget *underMouse = childAt(event->pos());
     // ——列表主体菜单（原全量菜单剔除新建/删除/重命名三项）——
     PlaylistListView *list = viewAt(currentIndex());
     const int tab = currentIndex();
     const bool isPlayingTab = (tab == playingTabIndex());
     const bool modifiable = isModifiableTab(tab);
 
-    // 右键落点命中检测：条目级操作以命中的行为作用对象。
-    // 注意 childAt 命中的是 QListWidget 的 viewport（孙级），需回溯一级
-    PlaylistListView *menuTargetList = nullptr; // 右键命中的列表与行（空白处为空）
-    int menuTargetRow = -1;
-    PlaylistListView *hitList = underMouse ? qobject_cast<PlaylistListView *>(underMouse) : nullptr;
-    if (!hitList && underMouse)
-        hitList = qobject_cast<PlaylistListView *>(underMouse->parentWidget());
-    if (hitList) {
-        const int row =
-            hitList->indexAt(hitList->viewport()->mapFromGlobal(event->globalPos())).row();
-        if (row >= 0) {
-            menuTargetList = hitList;
-            menuTargetRow = row;
-        }
-    }
-    // N19/N45：占位行 / 上一级行不是文件——命中即视为空目标
-    // （复制/属性/定位全禁用，仅保留刷新与排序）。
-    // N47：容器行不再视为空目标（属性 / 复制 / 本地打开按 §2.4 启停）
-    if (menuTargetList && menuTargetRow >= 0 && !isEntityRow(menuTargetList->item(menuTargetRow)) &&
-        !isContainerRow(menuTargetList->item(menuTargetRow))) {
-        menuTargetList = nullptr;
-        menuTargetRow = -1;
-    }
-    // N26：目标行实体的共享计数副本——menu.exec() 的嵌套事件循环可能处理 mpv 推送，
-    // 触发收编重建默认 tab（实体被整体释放），裸指针/引用届时即悬空；
-    // 副本保活到分发结束，对话框读取的是存活实体（内容与右键时刻一致）
-    PlaylistEntity::Ptr targetEntity =
-        menuTargetList ? entityPtrAt(menuTargetList, menuTargetRow) : nullptr;
-    const QString targetUrl = targetEntity ? targetEntity->path() : QString();
-    // N47：容器目标的按值副本（实体行为空；菜单 exec 期间持有安全，见 containerAt）。
-    // 展示路径取 path，缺失回退相对路径（标题拼接，与 tooltip 同口径，§2.2）；
-    // 复制 / 打开只用 path 本体，不用回退值
-    const std::optional<PlaylistProvider::Container> targetContainer =
-        menuTargetList ? containerAt(menuTargetList, menuTargetRow) : std::nullopt;
-    const QString containerPath = targetContainer ? targetContainer->path : QString();
-    QString containerFallback;
-    if (targetContainer) {
-        QStringList titles;
-        for (const PathSeg &seg : menuTargetList->browsePath())
-            titles << seg.title;
-        containerFallback = relativePathText(titles + QStringList{targetContainer->title});
+    // 鼠标来源菜单只认列表视口内落点，滚动条留白不弹主体菜单；键盘菜单不受落点限制
+    if (event->reason() != QContextMenuEvent::Keyboard) {
+        if (!list ||
+            !list->viewport()->rect().contains(list->viewport()->mapFrom(this, event->pos())))
+            return;
     }
 
     // 弹层父指针挂顶层窗口（原因见表头菜单分支注释）
@@ -4388,7 +4497,17 @@ void PlaylistWidget::showListContextMenu(QContextMenuEvent *event) {
     // （refreshAction 无额外限制，此处不调用 setEnabled）
     // N9：不可修改的 tab 移除子菜单整组禁用（失效清理走刷新）
     removeMenu->setEnabled(hasList && modifiable && !loadFailed);
-    removeSelAction->setEnabled(hasList && !list->selectedItems().isEmpty());
+    // 至少含一个实体行才可删；不可修改或加载失败时禁用
+    bool hasSelectedEntityRow = false;
+    if (list) {
+        for (const int r : selectedRowsInOrder(list)) {
+            if (isEntityRow(list->item(r))) {
+                hasSelectedEntityRow = true;
+                break;
+            }
+        }
+    }
+    removeSelAction->setEnabled(hasList && modifiable && !loadFailed && hasSelectedEntityRow);
     clearAction->setEnabled(itemCount > 0);
     // N79/N80 启用判据（exec() 前一次算好，两动作共用一份表达式）：有当前列表、
     // 当前层已加载且未失败、有实体、本列表非转接形态（N52 §2.8 三态表的唯一有效
@@ -4408,20 +4527,25 @@ void PlaylistWidget::showListContextMenu(QContextMenuEvent *event) {
     // 菜单入口既有 m_busy 守卫统一挡住
     importListAction->setEnabled(hasList && modifiable && list->layerLoaded(list->browsePathIds()));
 
-    // N26：启用真值统一绑定实体（占位 / 上一级行已在命中检测时挡掉，此处指针即真相）。
-    // N47：容器目标绑定容器副本——属性恒启用；复制需 path 非空；打开需本地且存在
-    const bool hasTarget = targetEntity != nullptr;
-    // 本地形态判定看 path 本体（目录绝对路径天然本地，WebDAV 完整 URL 天然网络），
-    // 不引入提供者身份接口；存在性以点击时刻为准
-    const bool containerLocalExists = targetContainer && !containerPath.isEmpty() &&
-                                      !Util::Url::isNetworkStream(containerPath) &&
-                                      QDir(containerPath).exists();
-    // 能力位取代字符串前缀猜测——定位仅对本地存在项启用
-    openLocationAction->setEnabled(
-        (targetEntity && targetEntity->isLocalFile() && targetEntity->exists()) ||
-        containerLocalExists);
-    copyPathAction->setEnabled(hasTarget || (targetContainer && !containerPath.isEmpty()));
-    propsAction->setEnabled(hasTarget || targetContainer.has_value());
+    // 启用态按弹出时刻的选中集算一次；点击后动作处理函数现场重取，不跨 exec() 持有目标
+    bool singleLegalTarget = false;
+    bool revealableTarget = false;
+    if (const auto target = singleMenuTarget(list)) {
+        singleLegalTarget = true;
+        revealableTarget = isRevealableTarget(*target);
+    }
+    openLocationAction->setEnabled(singleLegalTarget && revealableTarget);
+    copyPathAction->setEnabled(!selectedCopyPaths(list).isEmpty());
+    propsAction->setEnabled(singleLegalTarget);
+
+    // 可编辑列表恒平铺根层，混入容器 / 「上一级」行即层模型违约；Release 不编入这趟扫描
+#ifndef QT_NO_DEBUG
+    if (list && modifiable) {
+        for (const int r : selectedRowsInOrder(list)) {
+            Q_ASSERT(!isContainerRow(list->item(r)) && !isParentLinkRow(list->item(r)));
+        }
+    }
+#endif
 
     // N26：依赖实体元数据的排序项按本层可得者启用（N178：可算或已有值）；其余排序项不受影响
     if (list) {
@@ -4471,36 +4595,60 @@ void PlaylistWidget::showListContextMenu(QContextMenuEvent *event) {
     } else if (chosen == exportListAction) {
         exportListAs(tab);
     } else if (chosen == openLocationAction) {
-        // N47：容器目标打开其 path（本地目录本身）；实体走原身份串
-        Util::openFileLocation(targetContainer ? containerPath : targetUrl, this);
+        // 现场重取选中集；期间选中集变化则按点击时刻的单选目标执行，不合法即早退
+        const auto target = singleMenuTarget(list);
+        if (target && isRevealableTarget(*target)) {
+            const QString path = target->entity
+                                     ? target->entity->path()
+                                     : (target->container ? target->container->path : QString());
+            Util::openFileLocation(path, this);
+        }
     } else if (chosen == copyPathAction) {
-        // N47：容器目标复制其 path（无凭据形态）；实体走原身份串
-        copyPathToClipboard(targetContainer ? containerPath : targetUrl);
+        // 现场重取选中集；空路径不覆写剪贴板
+        const QStringList paths = selectedCopyPaths(list);
+        if (!paths.isEmpty())
+            copyPathToClipboard(paths.join(QLatin1Char('\n')));
     } else if (chosen == propsAction) {
-        if (targetContainer)
-            showContainerPropertiesDialog(*targetContainer, containerFallback);
-        else if (targetEntity)
-            showPropertiesDialog(targetEntity); // N35：传共享计数副本（异步对话框持有实体）
-    } else if (chosen == removeSelAction && list && modifiable) {
-        QList<int> rows;
-        for (QListWidgetItem *sel : list->selectedItems())
-            rows.append(list->row(sel));
-        // N45 §2.6：只有显示层即队列根层时，删除才同步进 mpv（逐行 playlist-remove）
-        const bool queueLayer = list->browsePathIds() == list->queueRootIds();
-        if (isPlayingTab && queueLayer) {
-            // N25：本地先行删行，再走既有同步通道——mpv 侧按实体序（队列序）移除，
-            // 行序先行换算；逐个移除推送的中间态落在喂入侧会话的吞域内（N60），
-            // 最终序列与本地一致由屏障终值对账兜住
-            QList<int> entityIdxs;
-            for (int r : rows) {
-                const int idx = rowToEntityIndex(list, r);
-                if (idx >= 0)
-                    entityIdxs << idx;
+        // 现场解析单选目标：实体副本跨属性对话框嵌套循环保活，容器按值传递
+        const auto target = singleMenuTarget(list);
+        if (target && target->container) {
+            QStringList titles;
+            for (const PathSeg &seg : list->browsePath())
+                titles << seg.title;
+            const QString fallback =
+                relativePathText(titles + QStringList{target->container->title});
+            showContainerPropertiesDialog(*target->container, fallback);
+        } else if (target && target->entity) {
+            showPropertiesDialog(target->entity); // N35：传共享计数副本（异步对话框持有实体）
+        }
+    } else if (chosen == removeSelAction) {
+        // 菜单在幕期间本表可能被外部变更重建，行号失效，须现场复核并重采选中集；
+        // 还须确认当前 tab 未漂移，否则 executeRemoval 会作用到别的列表
+        const int tabNow = list ? indexOf(list) : -1;
+        if (list && tabNow >= 0 && currentIndex() == tabNow && !m_busy && isModifiableTab(tabNow)) {
+            QList<int> rows;
+            for (const int r : selectedRowsInOrder(list))
+                if (rowToEntityIndex(list, r) >= 0)
+                    rows.append(r);
+            if (!rows.isEmpty()) {
+                // N45：只有显示层即队列根层时，删除才同步进 mpv（逐行 playlist-remove）
+                const bool queueLayer = list->browsePathIds() == list->queueRootIds();
+                if (tabNow == playingTabIndex() && queueLayer) {
+                    // N25：本地先行删行，再走既有同步通道——mpv 侧按实体序（队列序）移除，
+                    // 行序先行换算；逐个移除推送的中间态落在喂入侧会话的吞域内（N60），
+                    // 最终序列与本地一致由屏障终值对账兜住
+                    QList<int> entityIdxs;
+                    for (const int r : rows) {
+                        const int idx = rowToEntityIndex(list, r);
+                        if (idx >= 0)
+                            entityIdxs << idx;
+                    }
+                    removeRowsLocal(list, rows);
+                    emit removeRequested(entityIdxs);
+                } else {
+                    executeRemoval(rows);
+                }
             }
-            removeRowsLocal(list, rows);
-            emit removeRequested(entityIdxs);
-        } else {
-            executeRemoval(rows);
         }
     } else if (chosen == clearAction && list && modifiable) {
         QList<int> all;
@@ -4563,6 +4711,9 @@ void PlaylistWidget::removeTabAt(int tabIndex) {
         box.setDefaultButton(QMessageBox::No);
         if (box.exec() != QMessageBox::Yes)
             return;
+        // 确认框是嵌套事件循环，期间外部事件可能起任务；与入口忙时守卫同口径放弃
+        if (m_busy)
+            return;
     }
     PlaylistListView *closing = viewAt(idx);
     QUuid gone; // 待摘除列表的身份；无页面即无列表可摘
@@ -4584,8 +4735,6 @@ void PlaylistWidget::removeTabAt(int tabIndex) {
         // ①（§2.7 关闭定序）在途批次若目标即本表，先作废
         if (m_job.target == closing)
             abandonJob();
-        if (m_pendingLoad.list == closing)
-            m_pendingLoad = PendingLoad{};
     }
     // N55 §2.6：清扫与触发点同点同步（正播是 U 时停播已由上方既有块完成，正播在
     // 默认 tab 时由清扫补停），须在 removeTab 之前做——tab 序号此后漂移，而清扫的
@@ -4974,6 +5123,10 @@ void PlaylistWidget::openListSettings(int tabIndex) {
     ListSettingsDialog dlg(this, list->list()->name(), providerOfView(list), occupied, m_registry);
     if (dlg.exec() != QDialog::Accepted)
         return;
+    // 对话框嵌套循环期间外部事件可能起任务；与入口忙时守卫同口径放弃，
+    // 避免改动设置后在既有任务在途时再入 startLoadAsync
+    if (m_busy)
+        return;
     const QString name = dlg.listName();
     auto result = dlg.takeProvider();
 
@@ -5011,9 +5164,6 @@ void PlaylistWidget::openListSettings(int tabIndex) {
     list->resetForNewSource();
     // N28：换源不再区分能力位，一律异步填充；当前 tab 索引未变（onTabChanged
     // 不会触发），显式发起以保留"换源即出内容"的体验，完成后选中首项（不播放）
-    m_pendingLoad = PendingLoad{};
-    m_pendingLoad.list = list;
-    m_pendingLoad.selectFirst = true;
-    startLoadAsync(list);
+    startLoadAsync(list, Intent::SwitchSource);
     savePlaylists();
 }

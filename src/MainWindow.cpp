@@ -2383,7 +2383,7 @@ void MainWindow::togglePause() {
         const double restoreTime = m_playlist->lastTimePosOf(cur);
         int idx = m_playlist->resumeEntityIndexOf(cur);
         if (idx < 0) {
-            idx = m_playlist->currentSelectedEntityIndex();
+            idx = m_playlist->playbackTargetEntityIndex();
             if (idx < 0 || idx >= int(entities.size()))
                 idx = 0;
         }

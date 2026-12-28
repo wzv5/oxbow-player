@@ -128,6 +128,11 @@ class PlaylistListView : public QListWidget {
 
   private:
     Playlist *m_list;
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
+    void swallowRelease(QMouseEvent *event);
+    // 位掩码幂等：双击合成按下会重复进入 press，计数会多记
+    Qt::MouseButtons m_swallowedPressButtons = Qt::NoButton;
     // "行变更 → 整表重绘"的接线句柄：析构开头主动断开（原因见 .cpp 构造函数与
     // 析构函数的注释），不等 ~QObject
     QList<QMetaObject::Connection> m_rowRepaints;

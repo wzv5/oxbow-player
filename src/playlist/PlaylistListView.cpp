@@ -26,6 +26,45 @@ PlaylistListView::~PlaylistListView() {
     m_rowRepaints.clear();
 }
 
+// N237：多选右键按下若放行，原生会把 current 移到落点行或收成落点行，破坏菜单目标=选中集
+void PlaylistListView::mousePressEvent(QMouseEvent *event) {
+    if (event->button() == Qt::RightButton) {
+        const QModelIndex index = indexAt(event->position().toPoint());
+        const int selectedCount = selectionModel() ? selectionModel()->selectedRows(0).size() : 0;
+        if (index.isValid() && selectedCount >= 2) {
+            m_swallowedPressButtons |= event->button();
+            event->accept();
+            return;
+        }
+    }
+    QListWidget::mousePressEvent(event);
+}
+
+void PlaylistListView::mouseReleaseEvent(QMouseEvent *event) {
+    if (m_swallowedPressButtons & event->button()) {
+        m_swallowedPressButtons &= ~event->button();
+        swallowRelease(event);
+        return;
+    }
+    // 空白松开原生返回 ClearAndSelect 会清空选中；拖选态须放行，基类算
+    // selectionCommand 时 state 尚未复位，返回 NoUpdate 不清选
+    if ((event->button() == Qt::LeftButton || event->button() == Qt::RightButton) &&
+        !indexAt(event->position().toPoint()).isValid() &&
+        state() != QAbstractItemView::DragSelectingState) {
+        swallowRelease(event);
+        return;
+    }
+    QListWidget::mouseReleaseEvent(event);
+}
+
+// 不调基类松开（会清选或发 clicked），但须补 stopAutoScroll 与 setState(NoState)：
+// 光标贴近视口边缘时 mouseMoveEvent 会启动自动滚动，不补则松开后计时器继续跑
+void PlaylistListView::swallowRelease(QMouseEvent *event) {
+    stopAutoScroll();
+    setState(QAbstractItemView::NoState);
+    event->accept();
+}
+
 // ——层缓存——
 
 // 缺省插入空层；调用点均伴随建行 / 回传 / 直写 / 失败登记（插入即"已加载"）

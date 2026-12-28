@@ -161,8 +161,8 @@ class PlaylistWidget : public QTabWidget {
     // 续播记忆在队列根层的实体序（-1 无）：序号校验优先、失败按路径取首命中。
     // mpv 侧语义（四步式重推、停止态步进起点）一律取本值，不得用行序充数（§2.4.2）
     int resumeEntityIndexOf(int tabIndex) const;
-    // 当前 tab 选中行的实体序（非实体行返回 -1）——停止态起播的选中行回退用
-    int currentSelectedEntityIndex() const;
+    // 停止态起播的目标实体序：最小选中实体行 → current 实体行 → -1
+    int playbackTargetEntityIndex() const;
     // N57：播放目标改持身份（m_playingUuid），本出口是现场换算——扫描个位数条目。
     // 播放中目标由保留身份保证恒可解析；停止 / 空闲后目标已清零（clearPlayingTarget），
     // 返回 -1，调用方按 >= 0 用
@@ -197,8 +197,6 @@ class PlaylistWidget : public QTabWidget {
     void stepPrev();
     void stepNext();
 
-    // 当前 tab 中选中的行号，无选中项返回 -1
-    int currentSelectedRow() const;
     // 转移“正在播放”同步目标到指定 tab（双击条目或会话恢复载入时调用）。
     // B10：异 tab 转移时清空原 tab 的播放标记，防残留；同 tab 早退防闪烁
     void markPlayingTab(int tabIndex);
@@ -210,8 +208,6 @@ class PlaylistWidget : public QTabWidget {
 
     // B9：清除某 tab 的续播进度记忆（保留最后播放项）；整表自然播完后调用
     void clearResumeProgress(int tabIndex);
-    // N9：续播行统一解析——序号处路径与记忆一致则用之；否则按路径取首命中；无命中 -1
-    int resolveResumeRow(int tabIndex) const;
     // 某 tab 记忆的播放进度，无记录返回 -1.0
     double lastTimePosOf(int tabIndex) const;
     // N57 §2.6：原 `indexOfName` 退场——按名反查全仓唯一调用点（会话恢复）已改按
@@ -334,18 +330,18 @@ class PlaylistWidget : public QTabWidget {
     // 入队。useResume 为真（回车一支）时，若该行正是本 tab 的续播记忆项，把记忆进度
     // 一并递上去；双击不带进度（N45 §2.4.3 的整层入队语义照原样）
     void activateItem(QListWidgetItem *item, bool useResume);
-    // 回车一支的入口：取当前 tab 视图的选中行（焦点在列表或在 tab 条都走这里）
+    int activationTargetRow() const;
+    // 回车一支的入口（焦点在列表或 tab 条均走这里）
     void activateCurrentRow();
 
-    // N30：换入前的视图快照（换入后行号语义失效，按记忆行 key 复原）
+    // N30：换入前的记忆快照——换入后行号语义失效，按记忆行 key 复原
     struct ViewSnapshot {
         QString memoryPath;
         bool hadMemory = false;
-        bool selectFirst = false;
     };
 
     // ——N32 单任务槽：意图 / 判定 / 上下文 / 结果 / 槽位——
-    // 意图枚举取代原 pend.refresh / pend.selectFirst 两个布尔：在发起处定死并按值随任务走
+    // 意图枚举：在发起处定死并按值随 JobContext 走（异步边界不靠成员承载）
     enum class Intent { InitialLoad, SwitchSource, Refresh, Reactivate, Sort };
     // 唯一出口的判定。Discarded = 批次已作废（watcher 已非当前槽位项，什么都不碰）；
     // Cancelled = 用户取消；Ok = 正常。原 RescanResult 的 Ok/Cancelled/Stale 三态
@@ -461,9 +457,18 @@ class PlaylistWidget : public QTabWidget {
                           const QList<PlaylistProvider::Container> &containers);
     // 实体行构造（不入仓——所有权已在 Level）：makeItem 的视图侧孪生
     QListWidgetItem *makeEntityRow(PlaylistListView *list, const PlaylistEntity::Ptr &entity);
-    // 层选中项记忆：离开该层前保存（实体 key 或容器 id），换入时按层恢复
+    // 层选中项记忆：离开该层前保存实体 key 或容器 id，换入时按层恢复；
+    // 锚点无效时清空旧记忆，切回不复活过期选中
     void saveLayerSelection(PlaylistListView *list, const QStringList &ids);
     void restoreLayerSelection(PlaylistListView *list, const Level &lvl);
+
+    // N237：程序性选中的出口与扫描
+    void selectOnlyRow(PlaylistListView *list, int row,
+                       std::optional<QAbstractItemView::ScrollHint> hint = std::nullopt);
+    void resetSelectionToPlayingOrMemory(PlaylistListView *list);
+    static QList<int> selectedRowsInOrder(const PlaylistListView *list);
+    static int selectionAnchorRow(const PlaylistListView *list);
+    void applyCompletionSelection(PlaylistListView *list, int tab, Intent intent);
     // 非显示层的数据重排（§2.6 规则变更时队列根层一并重排）：容器组内排 +
     // 实体组内排，不动任何行
     static void sortLevelData(Level &lvl, SortRule rule);
@@ -518,6 +523,8 @@ class PlaylistWidget : public QTabWidget {
     void step(bool next);
     // N232：记忆寻位内核（序号处 key 校验优先，否则 lastPath 首命中），无命中 -1
     static int resolveMemoryEntityIndex(const PlaylistEntity::List &entities, const Memory &mem);
+    // N9：按记忆解析续播行号，无命中返回 -1
+    int resolveResumeRow(int tabIndex) const;
     // N45：归位——显示层切回队列根层并滚动到正播项（不动 mpv 队列）。
     // 手动"定位到正在播放"与切曲归位（applyPlayingPos 换条目时调用）共用；
     // 忙时延后（m_pendingReveal，busy 结束补执行），在途期浏览路径不得被搬移
@@ -525,12 +532,8 @@ class PlaylistWidget : public QTabWidget {
     // 元数据回填后触发所有列表行重绘
     void repaintAllLists();
 
-    // ——N30 统一收尾三单元（首载 / 刷新 / 切入重读共用）——
-    // 记忆修正 + 选中与滚动，幂等。selectFirst 时只选中首项（换源场景无记忆可复）；
-    // 播放表不在此滚动——滚动与选中由归位一次性完成
-    void restoreViewState(PlaylistListView *list, int tab, const ViewSnapshot &snap);
-    // 播放态归位：按 mpv 现状重建本表 PlayingRole 与选中，是标记的唯一权威出口
-    void restorePlayingState(PlaylistListView *list, int tab);
+    // N30：按 mpv 现状重建或清除本表 PlayingRole
+    void syncPlayingMarks(PlaylistListView *list, int tab);
     // N30：清除本表全部 PlayingRole（四步式第 3 步与祖先层刷新前置处置共用——
     // 都已下发 stop，属性查询读到的是发起前的旧值，不可按归位判断。
     // N53：枚举失败路径不再调用——失败即整行重建，重建行天然无标记）
@@ -543,7 +546,7 @@ class PlaylistWidget : public QTabWidget {
     bool syncAfterRefresh(PlaylistListView *list, int tab, const QStringList &oldKeys);
 
     // ——N19 异步加载与忙时（N32：统一到 QtConcurrent + 单任务槽）——
-    void activateTab(int index); // 原 onTabChanged 体：选中记忆行/播放行滚动
+    void activateTab(int index); // 普通切 tab 的滚动定位，不改选中集
     // 唯一出口（六步、顺序不可交换）：① 取判定；② 身份校验——本 watcher 已非当前槽位项
     // 即什么都不碰；③ 腾出槽位并销 watcher；④ 调续作（可能起下一轮任务并占用槽位）；
     // ⑤ 槽位仍空才隐藏遮罩 + setBusy(false)；⑥ N37 枚举警告弹框（零延时投递，
@@ -552,8 +555,8 @@ class PlaylistWidget : public QTabWidget {
     void runJob(const JobContext &ctx, LoadingOverlay::Mode mode, int total, bool cancelable,
                 std::function<void(QPromise<void> &)> body, std::function<void(JobVerdict)> cont,
                 std::function<void()> onAbandon = {});
-    // 枚举发起（意图由发起处经 m_pendingLoad 定死）：清占位、递增代际、记目标表、置忙、起遮罩
-    void startLoadAsync(PlaylistListView *list);
+    // 枚举发起：意图显式传入并按值随 JobContext 传递
+    void startLoadAsync(PlaylistListView *list, Intent intent);
     // 枚举续作：失败分支就地收尾；成功则警告入库、换入 → 推进函数
     // （结果按移动语义换入，故非 const；N37 起结果类型为 Enumeration）
     void onLoadFinished(const JobContext &ctx,
@@ -633,12 +636,13 @@ class PlaylistWidget : public QTabWidget {
     // ——N26 实体所有权——
     // 行实体读取：占位行 / 无实体行返回 nullptr
     static const PlaylistEntity *entityFromItem(const QListWidgetItem *item);
-    // 行实体的共享计数副本：跨嵌套事件循环（右键菜单 exec）持有，
-    // 防菜单期间回刷收编重建表致悬空；行无实体返回 nullptr
-    PlaylistEntity::Ptr entityPtrAt(PlaylistListView *list, int row) const;
-    // N47：行容器的按值副本：跨嵌套事件循环（右键菜单 exec）持有，防菜单期间
-    // 刷新重建层致悬空；行无容器返回 nullopt（Container 为小值类型，按值拷贝）
-    std::optional<PlaylistProvider::Container> containerAt(PlaylistListView *list, int row) const;
+    // 行实体的共享计数副本：跨右键菜单 exec() 持有，防收编重建致悬空；
+    // 实体序 == 实体行序定位容器下标，并与行 EntityRole 交叉校验
+    PlaylistEntity::Ptr entityPtrAt(const PlaylistListView *list, int row) const;
+    // N47：行容器的按值副本，跨菜单 exec() 持有安全；
+    // 按容器序定位并与 ContainerRole 交叉校验（不变式被破坏即拒绝）
+    std::optional<PlaylistProvider::Container> containerAt(const PlaylistListView *list,
+                                                           int row) const;
     // 按行序批量删除实体（rows 必须降序；须在删行前调用）。
     // 单遍前缀计数定位各行容器下标后降序批量 erase，避免逐行 O(n·k) 重扫
     void eraseEntitiesAt(PlaylistListView *list, const QList<int> &rows);
@@ -700,6 +704,15 @@ class PlaylistWidget : public QTabWidget {
     // N120：右键菜单按落点分派的两条支路（contextMenuEvent 只做守卫与分派）
     void showTabBarContextMenu(QContextMenuEvent *event);
     void showListContextMenu(QContextMenuEvent *event);
+    // N237：右键菜单动作的现场查询——不跨 menu.exec() 保存目标；启用态在弹出前按当前
+    // 选中集计算，点击后重新解析，期间选中集变化则按点击时刻选中集执行或早退
+    struct MenuSingleTarget {
+        PlaylistEntity::Ptr entity;
+        std::optional<PlaylistProvider::Container> container;
+    };
+    std::optional<MenuSingleTarget> singleMenuTarget(const PlaylistListView *list) const;
+    static bool isRevealableTarget(const MenuSingleTarget &target);
+    QStringList selectedCopyPaths(const PlaylistListView *list) const;
     // 右键菜单动作实现（第七节）
     void refreshCurrentTab();
     // N62 §2.2：改序——先动权威（m_lists->moveList，toTab - 1 换算持久域）再动镜像
@@ -828,13 +841,6 @@ class PlaylistWidget : public QTabWidget {
     LoadingOverlay::Mode m_overlayMode = LoadingOverlay::Mode::Loading;
     int m_overlayTotal = 0;
     QTimer m_overlayTimer; // 遮罩 300ms 延迟显示（可取消）
-    // ——N19 收尾挂起（N32：只作发起期意图来源；任务的一切上下文随 JobContext 按值走）——
-    struct PendingLoad {
-        QPointer<PlaylistListView> list;
-        bool selectFirst = false; // 完成后选中首项（列表设置换源）
-        bool refresh = false;     // 刷新批次：收尾需比对与播放同步
-    };
-    PendingLoad m_pendingLoad;
     // ——N60 推送会话（§2.2）——
     // 世代号自 1 起（0 留作"非世代"防御值）；在册的世代即吞域窗口，集合非空 = 有批次在途
     quint64 m_pushGenCounter = 0;
