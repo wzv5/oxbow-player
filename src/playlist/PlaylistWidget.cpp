@@ -7,6 +7,7 @@
 #include "Logging.h"
 #include "PlaylistDelegate.h"
 #include "PlaylistListView.h" // N57 §2.2：视图即状态载体，本页所有列表页由 createView 出生
+#include "PlaylistMovePlan.h"
 #include "PlaylistRegistry.h" // N57 §2.3：默认 tab 的列表与默认名出口
 #include "ServiceRegistry.h"
 #include "Util.h"
@@ -3967,19 +3968,7 @@ void PlaylistWidget::moveCurrentSelection(MoveOp op) {
     }
 
     if (syncToMpv) {
-        // 逐位落位：from 恒大于 to，顺序下发即到达 target
-        QVector<int> sim(n);
-        for (int i = 0; i < n; ++i)
-            sim[i] = i;
-        QList<QPair<int, int>> moves;
-        for (int t = 0; t < n; ++t) {
-            if (sim.at(t) == target.at(t))
-                continue;
-            const int from = sim.indexOf(target.at(t));
-            moves.append({from, t});
-            sim.removeAt(from);
-            sim.insert(t, target.at(t));
-        }
+        const QList<QPair<int, int>> moves = buildPlaylistMovePlan(target);
         if (!moves.isEmpty())
             emit moveRequested(moves);
     }

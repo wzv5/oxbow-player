@@ -332,6 +332,7 @@ add_library(oxbowcore MODULE
     src/playlist/PlaylistFile.h
     src/playlist/PlaylistListView.cpp
     src/playlist/PlaylistListView.h
+    src/playlist/PlaylistMovePlan.h
     src/playlist/PlaylistRegistry.cpp
     src/playlist/PlaylistRegistry.h
     src/playlist/PlaylistWidget.cpp
@@ -877,6 +878,7 @@ if(OXBOW_BUILD_TESTS)
     oxbow_add_test(InputConf)
     oxbow_add_test(PlaylistEntity)
     oxbow_add_test(PlaylistFile)
+    oxbow_add_test(PlaylistMovePlan)
     oxbow_add_test(HttpClient)
     oxbow_add_test(DirProvider)
     oxbow_add_test(WebDavProvider)
