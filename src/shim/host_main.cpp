@@ -17,9 +17,10 @@
 #define _WIN32_WINNT 0x0A00
 #include <windows.h>
 
-// shellapi / shlobj 依赖 windows.h 先就位，故另起一块，不让 clang-format 按名重排
+// shellapi / shlobj / shobjidl 依赖 windows.h 先就位，故另起一块，不让 clang-format 按名重排
 #include <shellapi.h>
 #include <shlobj.h>
+#include <shobjidl.h> // SetCurrentProcessExplicitAppUserModelID（N239）
 #else
 #include <dlfcn.h>
 #include <unistd.h>
@@ -249,6 +250,9 @@ static int runHost(const std::vector<std::string> &rawArgs) {
 #endif
 
 #if defined(_WIN32)
+    // 进程 AUMID（N239）：须早于进程内任何窗口，mpv 的隐式 SMTC 窗在 mpv_initialize 内创建
+    SetCurrentProcessExplicitAppUserModelID(App::Common::kAppUserModelId);
+
     // 与加载壳同款：Qt 插件目录与运行库同位时指给 Qt（静态形态无运行库，不设）
 #if !defined(OXBOW_STATIC)
     const std::wstring dir = exeDir().wstring();
@@ -347,6 +351,8 @@ static int runHost(const std::vector<std::string> &rawArgs) {
     // [libmpv] 档设 osc=no，而停止态的空闲画面（logo + 拖放提示，N103）由内置 osc 画；
     // 与 CLI 档行为对齐，宿主显式打开
     mpvSetOption(handle, "osc", "yes");
+    // [libmpv] 档把 media-controls 钉在 no，独立形态显式归回（N239）
+    mpvSetOption(handle, "media-controls", "yes");
     mpvSetOption(handle, "load-console", "yes");
     mpvSetOption(handle, "load-context-menu", "yes");
     // [libmpv] 档关了 terminal 与 input-terminal，控制台形态按缺省归回；用户值仍由下面的遍历覆盖

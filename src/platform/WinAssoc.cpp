@@ -1,13 +1,19 @@
 // 文件关联唯一实现（N212）。一个扩展名一个 ProgID，文件图标才挂得上 ProgID 的 DefaultIcon；
-// 关联不要求播放栈可用，本 TU 因此不碰任何 mpv 符号。根键按进程令牌判定
-// （CheckTokenMembership 认到 Administrators 才写 HKLM），未提权的进程一律 HKCU。Windows 8
-// 起 UserChoice 带哈希校验，程序化设默认关联做不通，落到「打开方式」可选项即上限。
+// 关联不要求播放栈可用，本 TU 因此不碰任何 mpv 符号。根键与快捷方式范围按同一进程令牌
+// 判定（isAdmin()：CheckTokenMembership 认到 Administrators），未提权的进程一律 HKCU 与
+// 用户开始菜单。Windows 8 起 UserChoice 带哈希校验，程序化设默认关联做不通，落到
+// 「打开方式」可选项即上限。
+// N239 起同 TU 承载开始菜单快捷方式身份：媒体浮层按 AUMID 命中带
+// System.AppUserModel.ID 属性的快捷方式，不写 AppUserModelId 注册表键。
 
 #include "pch.h"
 
 #include "Constants.h" // App::defaultMediaExtensions
 
 #include <mpv/client.h> // MPV_EXPORT
+
+#include <propkey.h>
+#include <propsys.h>
 
 namespace {
 
@@ -22,19 +28,19 @@ constexpr wchar_t kRegisteredApplications[] = L"Software\\RegisteredApplications
 constexpr int kDefaultIconId = 100;
 constexpr int kIconIdBase = 101;
 
-// mpv 语义的 is_admin：提权后才写 HKLM
-HKEY tokenRoot() {
+// mpv 语义的 is_admin：提权才写 HKLM 与公共开始菜单
+bool isAdmin() {
     PSID sid = nullptr;
     SID_IDENTIFIER_AUTHORITY authority = SECURITY_NT_AUTHORITY;
-    HKEY root = HKEY_CURRENT_USER;
+    bool admin = false;
     if (AllocateAndInitializeSid(&authority, 2, SECURITY_BUILTIN_DOMAIN_RID,
                                  DOMAIN_ALIAS_RID_ADMINS, 0, 0, 0, 0, 0, 0, &sid)) {
         BOOL member = FALSE;
         if (CheckTokenMembership(nullptr, sid, &member) && member)
-            root = HKEY_LOCAL_MACHINE;
+            admin = true;
         FreeSid(sid);
     }
-    return root;
+    return admin;
 }
 
 const wchar_t *rootName(HKEY root) { return root == HKEY_LOCAL_MACHINE ? L"HKLM" : L"HKCU"; }
@@ -71,6 +77,101 @@ std::filesystem::path selfPath() {
         buf.resize(buf.size() * 2);
     buf.resize(len);
     return {std::move(buf)};
+}
+
+// ——开始菜单快捷方式身份（N239）——
+
+// System.AppUserModel.ID：INIT 宏就地初始化，不引 propsys 导入库
+constexpr PROPERTYKEY kAppUserModelIdKey = INIT_PKEY_AppUserModel_ID;
+
+std::filesystem::path shortcutPath(bool common) {
+    PWSTR raw = nullptr;
+    if (FAILED(SHGetKnownFolderPath(common ? FOLDERID_CommonPrograms : FOLDERID_Programs, 0,
+                                    nullptr, &raw)))
+        return {};
+    std::filesystem::path dir = std::filesystem::path(raw) / (App::name().toStdWString() + L".lnk");
+    CoTaskMemFree(raw);
+    return dir;
+}
+
+// 创建 / 覆盖带 AUMID 属性的快捷方式
+bool writeShortcut(const std::filesystem::path &lnk, const std::filesystem::path &target) {
+    if (lnk.empty()) {
+        writeLogLine(L"Failed to resolve start menu folder");
+        return false;
+    }
+
+    // 调用方未初始化 COM：SUCCEEDED 才配对反初始化，RPC_E_CHANGED_MODE 照用、不配对
+    bool comOwned = false;
+    const HRESULT co = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    if (SUCCEEDED(co)) {
+        comOwned = true;
+    } else if (co != RPC_E_CHANGED_MODE) {
+        writeLogLine(L"Failed to initialize COM (error " + std::to_wstring(co) + L")");
+        return false;
+    }
+
+    IShellLinkW *link = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER,
+                                IID_PPV_ARGS(&link))) ||
+        !link) {
+        if (comOwned)
+            CoUninitialize();
+        writeLogLine(L"Failed to create shell link object");
+        return false;
+    }
+
+    bool ok = SUCCEEDED(link->SetPath(target.c_str()));
+
+    if (ok) {
+        IPropertyStore *store = nullptr;
+        if (SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&store))) && store) {
+            PROPVARIANT value;
+            PropVariantInit(&value);
+            value.vt = VT_LPWSTR;
+            value.pwszVal = const_cast<PWSTR>(App::Common::kAppUserModelId);
+            // 属性先 Commit 再落盘：只 Save 不提交，壳不认身份
+            ok =
+                SUCCEEDED(store->SetValue(kAppUserModelIdKey, value)) && SUCCEEDED(store->Commit());
+            store->Release();
+        } else {
+            ok = false;
+        }
+    }
+
+    if (ok) {
+        IPersistFile *persist = nullptr;
+        if (SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&persist))) && persist) {
+            ok = SUCCEEDED(persist->Save(lnk.c_str(), TRUE));
+            persist->Release();
+        } else {
+            ok = false;
+        }
+    }
+
+    link->Release();
+    if (comOwned)
+        CoUninitialize();
+
+    if (!ok)
+        writeLogLine(L"Failed to write shortcut: " + lnk.wstring());
+    return ok;
+}
+
+// 反注册删对应范围的快捷方式
+bool deleteShortcut(const std::filesystem::path &lnk) {
+    if (lnk.empty()) {
+        writeLogLine(L"Failed to resolve start menu folder");
+        return false;
+    }
+    if (DeleteFileW(lnk.c_str()))
+        return true;
+    const DWORD err = GetLastError();
+    if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND)
+        return true;
+    writeLogLine(L"Failed to delete shortcut: " + lnk.wstring() + L" (error " +
+                 std::to_wstring(err) + L")");
+    return false;
 }
 
 bool writeValue(HKEY root, const wchar_t *subKey, const wchar_t *name, DWORD type, const void *data,
@@ -131,9 +232,7 @@ std::wstring progIdOf(const QString &ext) {
 
 // 一步失败立刻收手：半套键面（部分类型换了图标、部分没有）比整套缺失更难收，整轮作废后
 // 由调用方按反注册清掉
-bool writeKeys(HKEY root) {
-    // 打开命令恒指 GUI 宿主：经 oxbow.com 注册时进程自路径带 .com，归一扩展名写 oxbow.exe（N231）
-    const std::filesystem::path exe = selfPath().replace_extension(L".exe");
+bool writeKeys(HKEY root, const std::filesystem::path &exe) {
     const std::wstring exeQuoted = L'"' + exe.wstring() + L'"';
     // 命令串带 -- 终止符（N211）：文件名以 -- 开头也不会被当成选项吞掉
     const std::wstring command = exeQuoted + L" -- \"%L\"";
@@ -205,21 +304,45 @@ bool deleteKeys(HKEY root) {
 }
 
 bool registerAssoc(bool unregister) {
-    const HKEY root = tokenRoot();
+    const bool admin = isAdmin();
+    const HKEY root = admin ? HKEY_LOCAL_MACHINE : HKEY_CURRENT_USER;
     const std::wstring scope = rootName(root);
     if (unregister)
         writeLogLine(L"Unregistering Oxbow Player file associations (" + scope + L")...");
     else
         writeLogLine(L"Registering Oxbow Player file associations (" + scope + L")...");
 
+    // 打开命令与快捷方式目标恒指 GUI 宿主：经 oxbow.com 注册时进程自路径带 .com，
+    // 归一扩展名写 oxbow.exe（N231）
+    const std::filesystem::path exe = selfPath().replace_extension(L".exe");
+
     bool ok = true;
     if (unregister) {
         ok = deleteKeys(root);
-    } else if (!writeKeys(root)) {
-        // 写失败即按反注册清掉这一轮可能落下的键面，退出码照旧报失败
-        writeLogLine(L"Cleaning up partially written keys...");
-        deleteKeys(root);
-        ok = false;
+        // 提权删公共那条，可能删掉安装器创建的，接受；非提权只删用户级
+        if (!deleteShortcut(shortcutPath(admin)))
+            ok = false;
+    } else {
+        ok = writeKeys(root, exe);
+        if (!ok) {
+            // 写失败即按反注册清掉这一轮可能落下的键面，退出码照旧报失败
+            writeLogLine(L"Cleaning up partially written keys...");
+            deleteKeys(root);
+        } else {
+            // 快捷方式写失败只告警，不撤销键面；只清本轮新建的半成品，
+            // 原有 lnk（如安装器创建的那条）保留
+            const std::filesystem::path lnk = shortcutPath(admin);
+            std::error_code ec;
+            const bool lnkExisted = !lnk.empty() && std::filesystem::is_regular_file(lnk, ec);
+            if (writeShortcut(lnk, exe)) {
+                writeLogLine(L"Start menu shortcut written: " + lnk.wstring());
+            } else {
+                if (!lnkExisted && !lnk.empty())
+                    deleteShortcut(lnk);
+                writeLogLine(L"Warning: start menu shortcut not written; SMTC will not show the "
+                             L"app name and icon");
+            }
+        }
     }
 
     // 不发这个，资源管理器要等下次登录才换图标

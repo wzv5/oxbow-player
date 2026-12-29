@@ -55,7 +55,8 @@ Source: "{#StageDir}\oxbow-register.bat"; DestDir: "{app}"
 Source: "{#StageDir}\oxbow-unregister.bat"; DestDir: "{app}"
 
 [Icons]
-Name: "{commonprograms}\{#MyAppName}"; Filename: "{app}\oxbow.exe"
+; AppUserModelID 与 src/core_shim_common.h 的 App::Common::kAppUserModelId 同值，两处同改
+Name: "{commonprograms}\{#MyAppName}"; Filename: "{app}\oxbow.exe"; AppUserModelID: "io.github.wzv5.oxbow-player"
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"

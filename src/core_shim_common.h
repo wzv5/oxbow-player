@@ -19,6 +19,9 @@ inline constexpr int kErrorConfigUnavailable = 2;
 // 外部 ASCII 身份：配置目录落点与错误框标题；部署目录名等既成字面不随它走
 inline constexpr char kExternalName[] = "oxbow-player";
 
+// 应用身份 AUMID（N239），与 macOS 的 MACOSX_BUNDLE_GUI_IDENTIFIER 同串，两处同改
+inline constexpr wchar_t kAppUserModelId[] = L"io.github.wzv5.oxbow-player";
+
 // 平台用户配置目录：Windows 取 FOLDERID_LocalAppData，POSIX / macOS 走 XDG_CONFIG_HOME，
 // 未设置或为空才回落 $HOME/.config；根取不到返回空 path
 inline std::filesystem::path userConfigDir() {
