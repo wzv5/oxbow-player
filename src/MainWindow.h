@@ -166,6 +166,7 @@ class MainWindow : public QMainWindow, public WindowStateHost {
                          PlaylistWidget::PlayMode mode = PlaylistWidget::PlayMode::Rebuild);
     void onFilesAdded(const PlaylistEntity::List &entities);
     void onRemoveRequested(QList<int> rows);
+    void onMoveRequested(const QList<QPair<int, int>> &moves);
     void onClearRequested();
     void onMpvShutdown();
     // N54：书签层级定位的两种结局（PlaylistWidget 只切层与定位，播放与报错在此决定）。

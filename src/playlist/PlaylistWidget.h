@@ -187,6 +187,8 @@ class PlaylistWidget : public QTabWidget {
                        bool keepPaused);
     void appendToPlayingQueue(const PlaylistEntity::List &entities);
     void removeFromPlayingQueue(QList<int> rows);
+    // 批量下发 playlist-move：每项为实体序 (from, to)
+    void moveInPlayingQueue(const QList<QPair<int, int>> &moves);
     void clearPlayingQueue();
     // 挂起 seek 的三个显式操作
     void armPendingSeek(int row, double time);
@@ -263,9 +265,8 @@ class PlaylistWidget : public QTabWidget {
     Q_ENUM(PlayMode)
 
   protected:
-    // N5：ShortcutOverride 认领导航键——焦点在列表上时 ↑↓←→/PgUp/PgDn/Home/End
-    // 走列表原生导航，全局音量动作（↑/↓）本次不触发。
-    // 该事件定向投递焦点控件、不沿父链冒泡，故过滤器必须装在每个列表自身
+    // 认领导航键与移动快捷键（纯 Ctrl+↑↓HomeEnd），挡掉全局快捷键；
+    // ShortcutOverride 定向投递焦点控件、不沿父链冒泡，过滤器须逐列表安装
     bool eventFilter(QObject *watched, QEvent *event) override;
 
   signals:
@@ -278,9 +279,11 @@ class PlaylistWidget : public QTabWidget {
                        PlayMode mode = PlayMode::Rebuild);
     // 当前 tab 收到新文件（菜单添加或拖放），携建好的实体表
     void filesAdded(const PlaylistEntity::List &entities);
-    // "正在播放"tab 请求移除指定行 / 清空（需同步到 mpv 播放列表，由 MainWindow 执行；
+    // "正在播放"tab 的移除 / 移动 / 清空请求（需同步 mpv 播放列表，由 MainWindow 执行；
     // 本地 tab 的删除直接在界面完成，不发信号）
     void removeRequested(const QList<int> &rows);
+    // moves 为实体序 (from, to) 命令表
+    void moveRequested(const QList<QPair<int, int>> &moves);
     void clearRequested();
     // 四步式第一步（N4）：排序/清理播放中 tab 前，由 MainWindow 下发 stop
     void stopRequested();
@@ -465,6 +468,7 @@ class PlaylistWidget : public QTabWidget {
     // N237：程序性选中的出口与扫描
     void selectOnlyRow(PlaylistListView *list, int row,
                        std::optional<QAbstractItemView::ScrollHint> hint = std::nullopt);
+    void selectRowsAndCurrent(PlaylistListView *list, const QList<int> &rows, int currentRow);
     void resetSelectionToPlayingOrMemory(PlaylistListView *list);
     static QList<int> selectedRowsInOrder(const PlaylistListView *list);
     static int selectionAnchorRow(const PlaylistListView *list);
@@ -670,6 +674,8 @@ class PlaylistWidget : public QTabWidget {
     void sortCurrent(SortRule rule);
     // 未知值恒归末尾组
 
+    enum class MoveOp { Up, Down, Top, Bottom };
+    void moveCurrentSelection(MoveOp op);
     // 移除无效项 / 重复项（含四步式与本地直删两条路由）
     void removeInvalidItems();
     void removeDuplicateItems();

@@ -41,6 +41,7 @@ class ScriptPortStub : public MpvApiPort {
     InputBindingTiers inputBindings() const override { return {}; }
     QList<MenuDataItem> menuData() const override { return {}; }
     QList<TrackInfo> readTracks() const override { return {}; }
+    QList<ChapterInfo> readChapters() const override { return {}; }
 
     QString mpvConfPath() const override { return {}; }
     QString inputConfPath() const override { return {}; }

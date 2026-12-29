@@ -163,6 +163,7 @@ class MpvController : public QObject, public MpvApiPort {
     // selected 取当前音轨的 ffIndex 用）。复用既有解析；读失败交空表。GUI 线程直读
     // （与 propertyString 同一线程口径），不观察——反查时机由调用方自定
     QList<TrackInfo> readTracks() const override;
+    QList<ChapterInfo> readChapters() const override;
 
   signals:
     void timePosChanged(double seconds);

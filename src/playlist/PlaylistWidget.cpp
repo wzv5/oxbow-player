@@ -38,8 +38,8 @@
 //   不得触碰 mpv 队列与会话镜像。
 //   主要符号：showLayer、navigateDown / navigateUp、revealQueueRoot、rebuildRowsForLevel、
 //   buildSpecialRows、makeEntityRow、saveLayerSelection / restoreLayerSelection、
-//   selectOnlyRow / resetSelectionToPlayingOrMemory / selectedRowsInOrder /
-//   selectionAnchorRow / applyCompletionSelection、
+//   selectOnlyRow / selectRowsAndCurrent / resetSelectionToPlayingOrMemory /
+//   selectedRowsInOrder / selectionAnchorRow / applyCompletionSelection、
 //   sortLevelData、applyEntitiesToRows、makeItem / setItemEntity、syncPlayingMarks、
 //   clearPlayingMarks。
 //
@@ -54,11 +54,12 @@
 //   主要符号：playingPos / playingQueueCount /
 //   playedThisSession、applyPlayingPos、clearPlayingTarget、
 //   recordPlaybackProgress、startPlayback、appendToPlayingQueue / removeFromPlayingQueue /
-//   clearPlayingQueue、armPendingSeek / discardPendingSeek / runPendingSeekIfReady、
+//   moveInPlayingQueue / clearPlayingQueue、armPendingSeek / discardPendingSeek /
+//   runPendingSeekIfReady、
 //   setPlaylist / onPushBarrier、resolveMemoryEntityIndex、playbackTargetEntityIndex、
 //   markPlayingTab / playingTabIndex、stepPrev / stepNext / step、activationTargetRow、
 //   recordPlayback / clearResumeProgress、revealPlayingItem、appendToDefaultTab、runFourStep、
-//   syncAfterRefresh、removeRowsLocal / executeRemoval。
+//   syncAfterRefresh、removeRowsLocal / executeRemoval、moveCurrentSelection。
 //
 // 【右键菜单与属性】菜单构建 / 分派、属性对话框薄包装。
 //   不得改列表内容，既有动作除外。
@@ -234,11 +235,10 @@ Playlist *PlaylistWidget::listOfView(const PlaylistListView *view) const {
     return listView ? listView->list() : nullptr;
 }
 
-// 列表持焦时认领 ↑↓/PgUp/PgDn/Home/End，抑制全局音量动作（↑/↓）；←/→ 不认领（N201）——
-// 列表横向没有原生命令，须留给 seek 快捷键匹配。认领限无修饰键，组合键归快捷键系统与 mpv。
-// accept 只挡快捷键匹配，事件本身仍须返回 false 放行，按键才作为普通键事件送达列表。
-// 回车也在此认领，但由下方 KeyPress 自己消费（播选中项）：不认领会被用户写进
-// [shortcuts] 的 Return 顶掉——Qt6 的快捷键匹配先于键事件。
+// 列表持焦时认领导航键与移动快捷键（纯 Ctrl+↑↓HomeEnd），挡掉全局快捷键；
+// ←/→ 不认领：列表横向没有原生命令，留给 seek 快捷键匹配（N201）。
+// accept 只挡快捷键匹配，事件仍须返回 false 放行；回车也认领但由下方 KeyPress 自己消费，
+// 否则会被用户写进 [shortcuts] 的 Return 顶掉——Qt6 的快捷键匹配先于键事件。
 bool PlaylistWidget::eventFilter(QObject *watched, QEvent *event) {
     // 认领与下方的 KeyPress 转投豁免共用这一集合，两处口径须一致
     constexpr auto isNavigationKey = [](int key) {
@@ -267,8 +267,11 @@ bool PlaylistWidget::eventFilter(QObject *watched, QEvent *event) {
         // QTabBar::keyPressEvent 就收不到
         const bool tabBarNav =
             onTabBar && plain && (ke->key() == Qt::Key_Left || ke->key() == Qt::Key_Right);
+        const bool moveShortcut = onList && ke->modifiers() == Qt::ControlModifier &&
+                                  (ke->key() == Qt::Key_Up || ke->key() == Qt::Key_Down ||
+                                   ke->key() == Qt::Key_Home || ke->key() == Qt::Key_End);
         if (isActivateKey(ke->key()) || (onList && plain && isNavigationKey(ke->key())) ||
-            tabBarNav)
+            tabBarNav || moveShortcut)
             event->accept();
     }
     // N49 §2.7：焦点在搜索框时认领无修饰键的按键——全局单键动作（空格暂停、
@@ -290,11 +293,36 @@ bool PlaylistWidget::eventFilter(QObject *watched, QEvent *event) {
             return true;
         }
     }
-    // N90：QAbstractItemView 对有文本的可打印键走 keyboardSearch 并整键消费（不冒泡），
-    // "未认领按键冒泡到主窗兜底转发 mpv"的两层契约在列表持焦时断链——console 的 `
-    // 开关首当其冲。列表只认领上方那组导航键，其余可打印键（无 Ctrl/Alt/Meta；
-    // Tab/Backtab 文本非可打印故天然排除）在此转投主窗，走 keyPressEvent 的兜底单点
-    // 转发；组合键照旧归快捷键系统
+    // 命中即消费：否则基类按 moveCursor 只挪 current；软禁用也吞掉
+    if (onList && event->type() == QEvent::KeyPress) {
+        auto *ke = static_cast<QKeyEvent *>(event);
+        if (ke->modifiers() == Qt::ControlModifier) {
+            std::optional<MoveOp> op;
+            switch (ke->key()) {
+            case Qt::Key_Up:
+                op = MoveOp::Up;
+                break;
+            case Qt::Key_Down:
+                op = MoveOp::Down;
+                break;
+            case Qt::Key_Home:
+                op = MoveOp::Top;
+                break;
+            case Qt::Key_End:
+                op = MoveOp::Bottom;
+                break;
+            default:
+                break;
+            }
+            if (op) {
+                moveCurrentSelection(*op);
+                event->accept();
+                return true;
+            }
+        }
+    }
+    // N90：QAbstractItemView 对可打印键走 keyboardSearch 并整键消费，会截断"未认领
+    // 按键转投主窗兜底给 mpv"的链路，故可打印键在此转投主窗；其余组合键仍走快捷键系统
     if (onList && event->type() == QEvent::KeyPress) {
         auto *ke = static_cast<QKeyEvent *>(event);
         if (!isNavigationKey(ke->key()) && !ke->text().isEmpty() && ke->text().at(0).isPrint() &&
@@ -558,6 +586,17 @@ void PlaylistWidget::removeFromPlayingQueue(QList<int> rows) {
         m_mpv->command({QStringLiteral("playlist-remove"), QString::number(row)});
 }
 
+// 一批多命令，PushSession 须覆盖整段下发循环，屏障才等在全部命令之后
+void PlaylistWidget::moveInPlayingQueue(const QList<QPair<int, int>> &moves) {
+    if (!m_mpv || moves.isEmpty())
+        return; // 空清单 / 无控制器：早退先于开批
+    const PushSession session(this);
+    for (const auto &move : moves) {
+        m_mpv->command({QStringLiteral("playlist-move"), QString::number(move.first),
+                        QString::number(move.second)});
+    }
+}
+
 void PlaylistWidget::clearPlayingQueue() {
     // N60：恒喂 stop→playlist-clear，无空情形；关批后的屏障终值恒为空列表，
     // 由对账走既有"空列表忽略"兜住。先 stop，否则当前播放的条目会被保留
@@ -759,6 +798,24 @@ void PlaylistWidget::selectOnlyRow(PlaylistListView *list, int row,
     list->setCurrentRow(row, QItemSelectionModel::ClearAndSelect);
     if (hint)
         list->scrollToItem(list->item(row), *hint);
+}
+
+void PlaylistWidget::selectRowsAndCurrent(PlaylistListView *list, const QList<int> &rows,
+                                          int currentRow) {
+    if (!list || !list->selectionModel())
+        return;
+    QItemSelection selection;
+    for (const int r : rows) {
+        if (r >= 0 && r < list->count() && list->model()->index(r, 0).isValid())
+            selection << QItemSelectionRange(list->model()->index(r, 0));
+    }
+    list->selectionModel()->select(selection, QItemSelectionModel::ClearAndSelect);
+    if (currentRow >= 0 && currentRow < list->count()) {
+        // NoUpdate：只落 current，不改上面的选中集
+        list->selectionModel()->setCurrentIndex(list->model()->index(currentRow, 0),
+                                                QItemSelectionModel::NoUpdate);
+        list->scrollToItem(list->item(currentRow), QAbstractItemView::EnsureVisible);
+    }
 }
 
 void PlaylistWidget::resetSelectionToPlayingOrMemory(PlaylistListView *list) {
@@ -3757,6 +3814,177 @@ void PlaylistWidget::removeRowsLocal(PlaylistListView *list, const QList<int> &r
     emit contentsChanged(); // A17：本地删行条目数已变
 }
 
+// 刚性平移：选中集内部顺序、间隔与未选中项相对顺序不变；任一项触及端点即整次不动。
+// 前置条件不满足或无变化时静默早退（软禁用），不产生副作用。
+void PlaylistWidget::moveCurrentSelection(MoveOp op) {
+    PlaylistListView *list = viewAt(currentIndex());
+    const int tab = currentIndex();
+    if (!list || tab < 0 || indexOf(list) != tab || m_busy)
+        return;
+    PlaylistProvider *p = providerOfView(list);
+    if (!p || !p->supportsSort())
+        return;
+    // 行须属于当前浏览层（层切换在途时行还停在上一层），且该层已加载成功
+    if (list->displayedIds() != list->browsePathIds() || !list->layerLoaded(list->browsePathIds()))
+        return;
+    Level *lvl = list->findLevel(list->browsePathIds()); // 只取不插
+    if (!lvl)
+        return;
+    const int n = int(lvl->entities.size());
+
+    // 非实体行（容器 / 上一级 / 占位）不参与移动
+    QList<int> selPos;
+    for (const int r : selectedRowsInOrder(list)) {
+        if (const int idx = rowToEntityIndex(list, r); idx >= 0)
+            selPos << idx;
+    }
+    if (selPos.isEmpty() || n == 0)
+        return;
+
+    QList<int> newPos;
+    newPos.reserve(selPos.size());
+    switch (op) {
+    case MoveOp::Up:
+        if (selPos.contains(0))
+            return;
+        for (const int pos : selPos)
+            newPos << pos - 1;
+        break;
+    case MoveOp::Down:
+        if (selPos.contains(n - 1))
+            return;
+        for (const int pos : selPos)
+            newPos << pos + 1;
+        break;
+    case MoveOp::Top: {
+        if (selPos.contains(0))
+            return;
+        const int d = *std::min_element(selPos.begin(), selPos.end());
+        for (const int pos : selPos)
+            newPos << pos - d;
+        break;
+    }
+    case MoveOp::Bottom: {
+        if (selPos.contains(n - 1))
+            return;
+        const int d = (n - 1) - *std::max_element(selPos.begin(), selPos.end());
+        for (const int pos : selPos)
+            newPos << pos + d;
+        break;
+    }
+    }
+
+    // target[新位置] = 旧实体下标
+    QVector<int> target(n, -1);
+    for (int i = 0; i < selPos.size(); ++i)
+        target[newPos.at(i)] = selPos.at(i);
+    int fill = 0;
+    for (int oldIdx = 0; oldIdx < n; ++oldIdx) {
+        if (selPos.contains(oldIdx))
+            continue;
+        while (target.at(fill) >= 0)
+            ++fill;
+        target[fill] = oldIdx;
+    }
+    bool unchanged = true;
+    QVector<int> newIndexOfOld(n);
+    for (int i = 0; i < n; ++i) {
+        newIndexOfOld[target.at(i)] = i;
+        unchanged = unchanged && target.at(i) == i;
+    }
+    if (unchanged)
+        return;
+
+    const bool hadMemory = list->memory().lastPos >= 0;
+    const QString captured = captureMemoryPath(list);
+    const int curRow = list->currentRow();
+    const int curEntity = curRow >= 0 ? rowToEntityIndex(list, curRow) : -1;
+    const bool syncToMpv = tab == playingTabIndex() &&
+                           list->browsePathIds() == list->queueRootIds() && playingRowOf(list) >= 0;
+
+    // 实体数组与行对象同置换重排；行对象复用，PlayingRole 随行走
+    {
+        QList<Level::EntityEntry> sortedEntities;
+        sortedEntities.reserve(n);
+        for (const int oldIdx : target)
+            sortedEntities.push_back(std::move(lvl->entities[oldIdx]));
+        lvl->entities = std::move(sortedEntities);
+    }
+    {
+        QList<QListWidgetItem *> containerRows, entityRows, placeholderRows;
+        for (int i = 0; i < list->count(); ++i) {
+            QListWidgetItem *item = list->item(i);
+            if (isContainerRow(item))
+                containerRows << item;
+            else if (isParentLinkRow(item))
+                continue;
+            else if (isPlaceholderRow(item))
+                placeholderRows << item;
+            else
+                entityRows << item;
+        }
+        Q_ASSERT(containerRows.size() == int(lvl->containers.size()));
+        Q_ASSERT(entityRows.size() == n);
+        const int total = list->count();
+        QList<QListWidgetItem *> taken;
+        taken.reserve(total);
+        for (int i = 0; i < total; ++i)
+            taken.append(list->takeItem(0));
+        for (QListWidgetItem *item : taken)
+            if (isParentLinkRow(item))
+                list->addItem(item);
+        for (QListWidgetItem *item : containerRows)
+            list->addItem(item);
+        for (const int oldIdx : target)
+            list->addItem(entityRows.at(oldIdx));
+        for (QListWidgetItem *item : placeholderRows)
+            list->addItem(item);
+    }
+
+    restoreMemoryPath(list, captured, hadMemory);
+    // 留着生效排序键，下次刷新 / 重载会把顺序排回去
+    if (p->sortRule().key != SortKey::None)
+        p->setSortRule({SortKey::None, p->sortRule().ascending});
+
+    // current 跟随实体；非实体 current 留在原行，无效 current 取选中集首行
+    QList<int> newRows;
+    for (const int oldIdx : selPos)
+        newRows << entityIndexToRow(list, newIndexOfOld.at(oldIdx));
+    int newCurrent;
+    if (curEntity >= 0)
+        newCurrent = entityIndexToRow(list, newIndexOfOld.at(curEntity));
+    else if (curRow >= 0)
+        newCurrent = curRow;
+    else
+        newCurrent = *std::min_element(newRows.begin(), newRows.end());
+    selectRowsAndCurrent(list, newRows, newCurrent);
+
+    if (p->supportsModify()) {
+        if (Playlist *pl = list->list())
+            backfillItems(pl);
+        if (tab > 0 && tab != playingTabIndex())
+            savePlaylists(); // 默认 / 播放中 tab 不落盘，只改内存
+    }
+
+    if (syncToMpv) {
+        // 逐位落位：from 恒大于 to，顺序下发即到达 target
+        QVector<int> sim(n);
+        for (int i = 0; i < n; ++i)
+            sim[i] = i;
+        QList<QPair<int, int>> moves;
+        for (int t = 0; t < n; ++t) {
+            if (sim.at(t) == target.at(t))
+                continue;
+            const int from = sim.indexOf(target.at(t));
+            moves.append({from, t});
+            sim.removeAt(from);
+            sim.insert(t, target.at(t));
+        }
+        if (!moves.isEmpty())
+            emit moveRequested(moves);
+    }
+}
+
 void PlaylistWidget::removeInvalidItems() {
     PlaylistListView *list = viewAt(currentIndex());
     if (!list)
@@ -4458,6 +4686,16 @@ void PlaylistWidget::showListContextMenu(QContextMenuEvent *event) {
     ascAction->setChecked(cur.ascending);
     descAction->setChecked(!cur.ascending);
 
+    QMenu *moveMenu = menu.addMenu(tr("Move"));
+    // \t 后缀由菜单右对齐绘制、不入翻译串；不绑 shortcut，触发走 eventFilter
+    QAction *moveUpAction = moveMenu->addAction(tr("Move Up") + QStringLiteral("\t  Ctrl+Up"));
+    QAction *moveDownAction =
+        moveMenu->addAction(tr("Move Down") + QStringLiteral("\t  Ctrl+Down"));
+    QAction *moveTopAction =
+        moveMenu->addAction(tr("Move to Top") + QStringLiteral("\t  Ctrl+Home"));
+    QAction *moveBottomAction =
+        moveMenu->addAction(tr("Move to Bottom") + QStringLiteral("\t  Ctrl+End"));
+
     QMenu *removeMenu = menu.addMenu(tr("Remove"));
     QAction *removeSelAction = removeMenu->addAction(tr("Remove Selected"));
     QAction *clearAction = removeMenu->addAction(tr("Clear Current Playlist"));
@@ -4493,6 +4731,8 @@ void PlaylistWidget::showListContextMenu(QContextMenuEvent *event) {
     auto *menuProvider =
         providerOfView(viewAt(tab)); // 排序能力遵从提供者（单项目录亦可持久化规则）
     sortMenu->setEnabled(hasList && menuProvider && menuProvider->supportsSort());
+    // 与 Sort 同判据启用；四项恒可点，非法在执行入口静默拦截
+    moveMenu->setEnabled(hasList && menuProvider && menuProvider->supportsSort());
     // N30：统一后静态表刷新同样走枚举，"静态空表禁刷新"的前提已不成立，保持默认启用
     // （refreshAction 无额外限制，此处不调用 setEnabled）
     // N9：不可修改的 tab 移除子菜单整组禁用（失效清理走刷新）
@@ -4667,6 +4907,17 @@ void PlaylistWidget::showListContextMenu(QContextMenuEvent *event) {
         removeInvalidItems();
     } else if (chosen == removeDupAction && modifiable) {
         removeDuplicateItems();
+    } else if (chosen == moveUpAction || chosen == moveDownAction || chosen == moveTopAction ||
+               chosen == moveBottomAction) {
+        // 移动动作不写 data，按指针判定（toInt() 默认 0 会误入末尾排序分支）；
+        // 菜单期间当前 tab 漂移则整段放弃，选中集由执行入口现场重取
+        if (list && indexOf(list) == currentIndex()) {
+            const MoveOp op = chosen == moveUpAction     ? MoveOp::Up
+                              : chosen == moveDownAction ? MoveOp::Down
+                              : chosen == moveTopAction  ? MoveOp::Top
+                                                         : MoveOp::Bottom;
+            moveCurrentSelection(op);
+        }
     } else if (chosen == ascAction || chosen == descAction) {
         // 切向即时重排：有生效规则立即按新方向执行；无规则仅记录方向；
         // N19：失败占位态只写规则不执行（无内容可排，下次加载成功后生效）

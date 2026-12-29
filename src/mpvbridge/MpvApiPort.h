@@ -116,6 +116,8 @@ class MpvApiPort {
     virtual InputBindingTiers inputBindings() const = 0;
     virtual QList<MenuDataItem> menuData() const = 0;
     virtual QList<TrackInfo> readTracks() const = 0;
+    // 读失败返回空表
+    virtual QList<ChapterInfo> readChapters() const = 0;
 
     // 配置路径：构造期求值后只读
     virtual QString mpvConfPath() const = 0;

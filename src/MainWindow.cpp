@@ -1805,6 +1805,7 @@ void MainWindow::connectController() {
     connect(m_playlist, &PlaylistWidget::levelItemFailed, this, &MainWindow::onLevelItemFailed);
     connect(m_playlist, &PlaylistWidget::filesAdded, this, &MainWindow::onFilesAdded);
     connect(m_playlist, &PlaylistWidget::removeRequested, this, &MainWindow::onRemoveRequested);
+    connect(m_playlist, &PlaylistWidget::moveRequested, this, &MainWindow::onMoveRequested);
     connect(m_playlist, &PlaylistWidget::clearRequested, this, &MainWindow::onClearRequested);
     // N104：失败显影的标与清——按串口收在 PlaylistWidget（unwrap 在口内做），
     // 发射方在事件线程，AutoConnection 落 queued 到 GUI 线程
@@ -1860,10 +1861,13 @@ void MainWindow::connectController() {
     // （聚合器有缓存、菜单未展开时 actions 为空，代价可忽略）
     connect(m_controller, &MpvController::timePosChanged, this,
             [this](double) { updateChapterMenuChecked(); });
-    connect(m_controller, &MpvController::playlistPosChanged, this, [this](int) {
-        // 换行即换文件：章节随文件走，先清除防旧文件章节残留
-        // （新文件 chapter-list 装载后经 chaptersChanged 回填；spec §4.2）
-        m_marks->setChapters({});
+    connect(m_controller, &MpvController::playlistPosChanged, this, [this](int pos) {
+        // pos 平移未必换文件（移动 / 删除正播前条目也会触发）；chapter-list 只在
+        // FILE_LOADED 推送，无条件清空后同曲不会回填，故按 pos 现读或清空
+        if (pos >= 0)
+            m_marks->setChapters(m_controller->readChapters());
+        else
+            m_marks->setChapters({});
         updateChapterMenuState();
         updateChapterSlider();
     });
@@ -4628,6 +4632,10 @@ void MainWindow::onPlayRequested(const PlaylistEntity::List &entities, int tab, 
 
 void MainWindow::onRemoveRequested(QList<int> rows) {
     m_playlist->removeFromPlayingQueue(std::move(rows));
+}
+
+void MainWindow::onMoveRequested(const QList<QPair<int, int>> &moves) {
+    m_playlist->moveInPlayingQueue(moves);
 }
 
 void MainWindow::onClearRequested() { m_playlist->clearPlayingQueue(); }
