@@ -4651,6 +4651,10 @@ void PlaylistWidget::showListContextMenu(QContextMenuEvent *event) {
             }
         }
     } else if (chosen == clearAction && list && modifiable) {
+        // 菜单嵌套循环期间外部事件可置忙；先停播后不删行会失配，整段放弃。
+        // 复核留在分支体内，落入分支条件会让忙时点击顺落到末尾排序键分支
+        if (m_busy)
+            return;
         QList<int> all;
         for (int i = 0; i < list->count(); ++i)
             all.append(i);
@@ -4667,6 +4671,9 @@ void PlaylistWidget::showListContextMenu(QContextMenuEvent *event) {
         // 切向即时重排：有生效规则立即按新方向执行；无规则仅记录方向；
         // N19：失败占位态只写规则不执行（无内容可排，下次加载成功后生效）
         const bool ascending = (chosen == ascAction);
+        // 菜单嵌套循环期间外部事件可置忙；写规则属忙时敏感改动，整段放弃
+        if (m_busy)
+            return;
         if (auto *p = providerOfView(viewAt(tab))) {
             p->setSortRule({p->sortRule().key, ascending});
             if (!loadFailed && p->sortRule().key != SortKey::None)
@@ -4677,6 +4684,9 @@ void PlaylistWidget::showListContextMenu(QContextMenuEvent *event) {
         // N18：从 action data 取 SortKey 而非数组下标 +1（避免菜单顺序与枚举序耦合）
         const int keyInt = chosen->data().toInt();
         if (keyInt > int(SortKey::None)) {
+            // 失败占位态绕过 sortCurrent 直写规则，忙态须在此拦截
+            if (m_busy)
+                return;
             const SortRule picked{static_cast<SortKey>(keyInt), cur.ascending};
             if (loadFailed) {
                 if (auto *p = providerOfView(viewAt(tab)))
@@ -4775,6 +4785,9 @@ void PlaylistWidget::createNewList() {
     ListSettingsDialog dlg(this, tr("Playlist %1").arg(nextN), nullptr, occupied, m_registry);
     if (dlg.exec() != QDialog::Accepted)
         return;
+    // 对话框嵌套循环期间外部事件可能起预读任务；忙时整段放弃，不消费输入
+    if (m_busy)
+        return;
     const QString name = dlg.listName();
 
     // 新建必产出提供者（对话框入口 m_current 为 null，不会走"未变更"分支）；
@@ -4792,11 +4805,12 @@ void PlaylistWidget::createNewList() {
     savePlaylists();
 }
 
-// N62 §2.2：改序内核——前移（toTab = fromTab - 1）与后移（+1）共用。断言的是调用方
-// 菜单判据（hitTab > 0、方向步进一档）已排除的违约情形
+// 改序内核：前移（toTab = fromTab - 1）与后移（+1）共用。断言的是调用方菜单判据
+// 已排除的违约情形；忙时表头菜单已禁用，入口忙态守卫属兜底
 void PlaylistWidget::reorderList(int fromTab, int toTab) {
     Q_ASSERT(fromTab > 0 && toTab > 0 && fromTab != toTab && fromTab < count() && toTab < count());
-    if (fromTab <= 0 || toTab <= 0 || fromTab == toTab || fromTab >= count() || toTab >= count())
+    if (m_busy || fromTab <= 0 || toTab <= 0 || fromTab == toTab || fromTab >= count() ||
+        toTab >= count())
         return;
     PlaylistListView *view = viewAt(fromTab);
     if (!view || !view->list())
