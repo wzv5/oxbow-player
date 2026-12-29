@@ -8,7 +8,20 @@ on:
 permissions:
   contents: read
 
+env:
+  # Whether to build macOS artifacts (arm64 / x64); disabled by default
+  OXBOW_BUILD_MACOS: 'false'
+
 jobs:
+  # job 级 if 读不到 env 上下文，由这个最便宜的 job 把全局开关转成 output
+  config:
+    runs-on: ubuntu-latest
+    outputs:
+      build_macos: ${{ steps.flags.outputs.build_macos }}
+    steps:
+      - id: flags
+        run: echo "build_macos=$OXBOW_BUILD_MACOS" >> "$GITHUB_OUTPUT"
+
   build-windows:
     runs-on: windows-2025-vs2026
     env:
@@ -170,6 +183,8 @@ jobs:
 
   build-macos-26:
     runs-on: macos-26
+    needs: config
+    if: needs.config.outputs.build_macos == 'true'
     steps:
       - uses: actions/checkout@v7
 
@@ -198,6 +213,8 @@ jobs:
 
   build-macos-26-intel:
     runs-on: macos-26-intel
+    needs: config
+    if: needs.config.outputs.build_macos == 'true'
     env:
       MACPORTS_PKG: https://github.com/macports/macports-base/releases/download/v2.12.7/MacPorts-2.12.7-26-Tahoe.pkg
     steps:
@@ -240,8 +257,8 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [build-windows, build-linux, build-macos-26, build-macos-26-intel]
-    if: github.event_name == 'push'
+    needs: [config, build-windows, build-linux, build-macos-26, build-macos-26-intel]
+    if: ${{ !failure() && !cancelled() && github.event_name == 'push' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -265,17 +282,25 @@ jobs:
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
+          BUILD_MACOS: ${{ needs.config.outputs.build_macos }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
-            dist/oxbow-windows-x64-plugin.7z dist/oxbow-windows-x64-portable.7z dist/oxbow-windows-x64-setup.exe \
-            dist/oxbow-linux-x64-plugin.tar.gz dist/oxbow-linux-x64-plugin-no-rclone-crypt.tar.gz \
-            dist/oxbow-linux-x64.AppImage \
-            dist/oxbow-macos-arm64.zip dist/oxbow-macos-x64.zip \
+          files=(
+            dist/oxbow-windows-x64-plugin.7z
+            dist/oxbow-windows-x64-portable.7z
+            dist/oxbow-windows-x64-setup.exe
+            dist/oxbow-linux-x64-plugin.tar.gz
+            dist/oxbow-linux-x64-plugin-no-rclone-crypt.tar.gz
+            dist/oxbow-linux-x64.AppImage
+          )
+          if [ "$BUILD_MACOS" = "true" ]; then
+            files+=(dist/oxbow-macos-arm64.zip dist/oxbow-macos-x64.zip)
+          fi
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" \
             --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes-file release-notes.md
 
   nightly:
-    needs: [build-windows, build-linux, build-macos-26, build-macos-26-intel]
-    if: github.event_name == 'workflow_dispatch'
+    needs: [config, build-windows, build-linux, build-macos-26, build-macos-26-intel]
+    if: ${{ !failure() && !cancelled() && github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -295,12 +320,20 @@ jobs:
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
+          BUILD_MACOS: ${{ needs.config.outputs.build_macos }}
         run: |
+          files=(
+            dist/oxbow-windows-x64-plugin.7z
+            dist/oxbow-windows-x64-portable.7z
+            dist/oxbow-windows-x64-setup.exe
+            dist/oxbow-linux-x64-plugin.tar.gz
+            dist/oxbow-linux-x64-plugin-no-rclone-crypt.tar.gz
+            dist/oxbow-linux-x64.AppImage
+          )
+          if [ "$BUILD_MACOS" = "true" ]; then
+            files+=(dist/oxbow-macos-arm64.zip dist/oxbow-macos-x64.zip)
+          fi
           gh release delete nightly --yes >/dev/null 2>&1 || true
-          gh release create nightly \
-            dist/oxbow-windows-x64-plugin.7z dist/oxbow-windows-x64-portable.7z dist/oxbow-windows-x64-setup.exe \
-            dist/oxbow-linux-x64-plugin.tar.gz dist/oxbow-linux-x64-plugin-no-rclone-crypt.tar.gz \
-            dist/oxbow-linux-x64.AppImage \
-            dist/oxbow-macos-arm64.zip dist/oxbow-macos-x64.zip \
+          gh release create nightly "${files[@]}" \
             --repo "$GITHUB_REPOSITORY" --title nightly \
             --notes "Automated nightly build from the latest main." --prerelease
