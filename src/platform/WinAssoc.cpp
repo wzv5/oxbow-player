@@ -1,8 +1,8 @@
 // 文件关联唯一实现（N212）。一个扩展名一个 ProgID，文件图标才挂得上 ProgID 的 DefaultIcon；
-// 关联不要求播放栈可用，本 TU 因此不碰任何 mpv 符号。根键与快捷方式范围按同一进程令牌
-// 判定（isAdmin()：CheckTokenMembership 认到 Administrators），未提权的进程一律 HKCU 与
-// 用户开始菜单。Windows 8 起 UserChoice 带哈希校验，程序化设默认关联做不通，落到
-// 「打开方式」可选项即上限。
+// 关联不要求播放栈可用，本 TU 因此不碰任何 mpv 符号。注册的根键与快捷方式范围按 isAdmin()
+// 进程令牌选定；提权反注册清 HKLM 与 HKCU 两套键及两范围快捷方式，未提权反注册只清 HKCU 与
+// 用户快捷方式，HKLM 残留仅告警（N242）。Windows 8 起 UserChoice 带哈希校验，程序化设默认
+// 关联做不通，落到「打开方式」可选项即上限。
 // N239 起同 TU 承载开始菜单快捷方式身份：媒体浮层按 AUMID 命中带
 // System.AppUserModel.ID 属性的快捷方式，不写 AppUserModelId 注册表键。
 
@@ -158,7 +158,7 @@ bool writeShortcut(const std::filesystem::path &lnk, const std::filesystem::path
     return ok;
 }
 
-// 反注册删对应范围的快捷方式
+// 删除指定快捷方式；文件或父路径不存在视同成功
 bool deleteShortcut(const std::filesystem::path &lnk) {
     if (lnk.empty()) {
         writeLogLine(L"Failed to resolve start menu folder");
@@ -303,10 +303,23 @@ bool deleteKeys(HKEY root) {
     return ok;
 }
 
+// N242：只读探测系统级注册的代理键；缺键与异常状态都不打错误行，按未确认到残留处理
+bool hasMachineRegistration() {
+    HKEY key = nullptr;
+    const LSTATUS status =
+        RegOpenKeyExW(HKEY_LOCAL_MACHINE, kClientsKeyName, 0, KEY_QUERY_VALUE, &key);
+    if (status != ERROR_SUCCESS)
+        return false;
+    RegCloseKey(key);
+    return true;
+}
+
 bool registerAssoc(bool unregister) {
     const bool admin = isAdmin();
     const HKEY root = admin ? HKEY_LOCAL_MACHINE : HKEY_CURRENT_USER;
-    const std::wstring scope = rootName(root);
+    std::wstring scope = rootName(root);
+    if (unregister && admin)
+        scope = L"HKLM and HKCU";
     if (unregister)
         writeLogLine(L"Unregistering Oxbow Player file associations (" + scope + L")...");
     else
@@ -318,10 +331,23 @@ bool registerAssoc(bool unregister) {
 
     bool ok = true;
     if (unregister) {
-        ok = deleteKeys(root);
-        // 提权删公共那条，可能删掉安装器创建的，接受；非提权只删用户级
-        if (!deleteShortcut(shortcutPath(admin)))
-            ok = false;
+        if (admin) {
+            // 提权同时收两范围；结果先各自落地再汇总，任何一项失败都不截断后续清理
+            const bool hklmOk = deleteKeys(HKEY_LOCAL_MACHINE);
+            const bool hkcuOk = deleteKeys(HKEY_CURRENT_USER);
+            const bool commonShortcutOk = deleteShortcut(shortcutPath(true));
+            const bool userShortcutOk = deleteShortcut(shortcutPath(false));
+            ok = hklmOk && hkcuOk && commonShortcutOk && userShortcutOk;
+        } else {
+            // 非提权不动 HKLM 与公共快捷方式；HKLM 残留只告警，不影响本轮成功结果
+            const bool hkcuOk = deleteKeys(HKEY_CURRENT_USER);
+            const bool userShortcutOk = deleteShortcut(shortcutPath(false));
+            ok = hkcuOk && userShortcutOk;
+            if (hasMachineRegistration()) {
+                writeLogLine(L"Warning: file associations for all users (HKLM) still exist. "
+                             L"Re-run as administrator to remove them.");
+            }
+        }
     } else {
         ok = writeKeys(root, exe);
         if (!ok) {
