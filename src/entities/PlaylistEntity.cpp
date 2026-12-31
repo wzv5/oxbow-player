@@ -2,6 +2,7 @@
 
 #include "PlaylistEntity.h"
 
+#include "entities/EmbyEntity.h"
 #include "entities/HttpEntity.h"
 #include "entities/JellyfinEntity.h"
 #include "entities/LocalFileEntity.h"
@@ -64,6 +65,8 @@ PlaylistEntity::Ptr PlaylistEntity::fromPath(const QString &path,
     if (Util::Url::isNetworkStream(path)) {
         if (path.startsWith(QLatin1String(kJellyfinScheme)))
             return std::make_shared<JellyfinEntity>(path, registry);
+        if (path.startsWith(QLatin1String(kEmbyScheme)))
+            return std::make_shared<EmbyEntity>(path, registry);
         // crypt 关闭时无此分派，走 UnknownEntity 兜底
 #if defined(OXBOW_WITH_RCLONE_CRYPT)
         if (path.startsWith(QLatin1String(kRcloneCryptScheme)))

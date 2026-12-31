@@ -297,6 +297,7 @@ add_library(oxbowcore MODULE
     src/streams/StreamTransit.cpp
     src/streams/StreamTransit.h
 
+    src/entities/EmbyEntity.h
     src/entities/HttpEntity.h
     src/entities/JellyfinEntity.h
     src/entities/LocalFileEntity.h
@@ -307,6 +308,8 @@ add_library(oxbowcore MODULE
 
     src/providers/DirProvider.cpp
     src/providers/DirProvider.h
+    src/providers/EmbyProvider.cpp
+    src/providers/EmbyProvider.h
     src/providers/ExternalProvider.cpp
     src/providers/ExternalProvider.h
     src/providers/JellyfinProvider.cpp
@@ -736,6 +739,7 @@ if(OXBOW_BUILD_TESTS)
         src/streams/StreamTransit.cpp
         src/streams/StreamTransit.h
 
+        src/entities/EmbyEntity.h
         src/entities/HttpEntity.h
         src/entities/JellyfinEntity.h
         src/entities/LocalFileEntity.h
@@ -746,6 +750,8 @@ if(OXBOW_BUILD_TESTS)
 
         src/providers/DirProvider.cpp
         src/providers/DirProvider.h
+        src/providers/EmbyProvider.cpp
+        src/providers/EmbyProvider.h
         src/providers/ExternalProvider.cpp
         src/providers/ExternalProvider.h
         src/providers/JellyfinProvider.cpp

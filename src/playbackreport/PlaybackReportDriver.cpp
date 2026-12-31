@@ -153,11 +153,8 @@ void PlaybackReportDriver::setKeyEnabled(const QString &key, bool enabled) {
     if (g == Gate::Dead)
         return;                         // 单向不可回：表改动随 Dead 吸收，闸门绝不再动
     m_enableTable.insert(key, enabled); // 仅工作线程读写，无需加锁
-    // 聚合与主窗启动判据同调（N99：anyEnabled 随账目单点，"同口径"从验收约束变成
-    // 编译期事实）——表内任一为真，或注册表里存在未登记的键（未登记即算启用）。
-    // 只看表的话，第二家报告者（不进设置目录、因而不在表里的那种）会被别家键的
-    // 关闭一起判成"全关"而误置 Gated。registeredKeys 取**未经任何过滤**的取表结果
-    // ——启用表过滤吃的正是这条规则，用它过滤出的子集反推会自指
+    // 聚合与主窗启动判据共用 anyEnabled：按在册键逐键判断，表内无在册列表的键不参与，
+    // 未登记的键按启用处理；registeredKeys 取未经任何过滤的全部在册键
     std::vector<QString> registeredKeys;
     for (const auto &entry : m_reporters->snapshot())
         registeredKeys.push_back(entry.key);

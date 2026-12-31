@@ -750,13 +750,12 @@ const QList<SettingCategory> &settingCatalog() {
                               .widget = WidgetKind::CheckBox,
                               .iniKey =
                                   jellyfinSwitch().iniKey, // 键名与缺省同引上报账目行（N99 单点）
-                              .fallback = jellyfinSwitch().defaultValue,
-                              .note = QT_TRANSLATE_NOOP("SettingsDialog",
-                                                        "Sends watch position to the signed-in "
-                                                        "Jellyfin server "
-                                                        "so resume "
-                                                        "points and watched marks stay up to "
-                                                        "date")},
+                              .fallback = jellyfinSwitch().defaultValue},
+                             {.label =
+                                  QT_TRANSLATE_NOOP("SettingsDialog", "Report playback to Emby"),
+                              .widget = WidgetKind::CheckBox,
+                              .iniKey = embySwitch().iniKey,
+                              .fallback = embySwitch().defaultValue},
                          }},
                     // ⑦ 外部工具 —— N142：工具的路径设置。空串 = 自动态（写盘期按"等于默认即删
                     // 键"口径从 ini 移除）

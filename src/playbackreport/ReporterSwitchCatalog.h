@@ -17,6 +17,7 @@ struct ReporterSwitch {
 
 const std::vector<ReporterSwitch> &reporterSwitches(); // 全部行（装配期写定、首次构建时自检）
 const ReporterSwitch &jellyfinSwitch();                // 单行具名出口（设置目录与读值侧同引）
+const ReporterSwitch &embySwitch();
 
 // 现读全部账目行的当前值（键 = reporterKey，与驱动器启用表同键域）：configFile 为空
 // 或 ini 不可读即整表落各行 defaultValue。"怎么把一行账目读成一个 bool"只此一份——
@@ -24,8 +25,7 @@ const ReporterSwitch &jellyfinSwitch();                // 单行具名出口（�
 // （否则读法仍是两处拷贝，而它漂移的表现依旧是"界面上有开关、驱动器收不到"）
 QHash<QString, bool> readReporterSwitchValues(const QString &configFile);
 
-// 启用聚合规则（N74 复验定案的形状）：values 内任一为真，或 registeredKeys 里存在
-// values 之外的键（未登记的键按启用处理，与驱动器 keyEnabled 同口径）。registeredKeys
-// 必须是**未经任何过滤的全部在册键**（调用方从注册表 snapshot() 提取）——启用表过滤
-// 吃的正是这条规则，用它过滤出的子集反推会自指
+// 启用聚合规则：按在册提供者逐键判断——registeredKeys 里任一键在 values 中为真，
+// 或不在 values 中（表外报告者按启用处理，与驱动器 keyEnabled 同口径）；values 里
+// 无在册列表的行不参与。registeredKeys 须是未经任何过滤的全部在册键
 bool anyEnabled(const QHash<QString, bool> &values, const std::vector<QString> &registeredKeys);

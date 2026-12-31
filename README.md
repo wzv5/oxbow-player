@@ -48,10 +48,12 @@ Oxbow Player focuses on improving everyday use, with an interface that is **lean
   - WebDAV (browse directories on a server);
   - External (m3u / txt live sources);
   - Jellyfin (browse media libraries);
+  - Emby (browse media libraries);
   - Rclone Crypt (a folder encrypted by rclone's `crypt` backend — names and content are decrypted on the fly, read-only);
   - Script (a script supplies the items layer by layer, like any other persistent list).
 - **Playback reporting**: report playback progress and pause/stop state to media servers. Currently supported:
-  - Jellyfin — its Continue Watching row, watched marks and resume points update automatically as you play.
+  - Jellyfin
+  - Emby
 - **Resume memory**: each tab remembers the last played item and playback position, so you pick up where you left off next time.
 - **Bookmarks & chapters**: bookmarks can be added with one click and, together with chapters, are marked on the seek bar — click to jump.
 - **Hover thumbnails**: resting the cursor on the seek bar shows the frame at that moment. Supported for local files and Rclone Crypt; remote sources are not supported, as fetching a frame costs too much.

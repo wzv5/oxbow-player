@@ -2134,12 +2134,9 @@ void MainWindow::forwardReportSegment(const QString &path) {
         Qt::QueuedConnection);
 }
 
-// N74：线程启动判据的唯一重查点。判据 = 注册表里有在册报告者 且 账目聚合判"有任一
-// 启用"（ReporterSwitchCatalog::anyEnabled，与驱动器 keyEnabled 同口径——未登记的
-// 键按启用处理，"判据判全关而驱动器按启用投"的分裂从规则单点消除）；两条件齐且闸门
-// 仍是 Unbooted 才起线程——只看键会在人人常驻一条线程（绝大多数用户没配任何 Jellyfin
-// 列表），只看注册表则配置被关的用户也白常驻。起线程后 queued 投一次 beginCollecting，
-// 折叠快照当场收敛成"此刻在播的这一条"，Start 即刻发出。
+// N74：线程启动判据的唯一重查点：有在册报告者，且在册提供者里有一家开着上报
+// （ReporterSwitchCatalog::anyEnabled 与驱动器 keyEnabled 同口径），两条件齐且闸门
+// 仍是 Unbooted 才起线程。起线程后 queued 投一次 beginCollecting。
 // 两条已知且刻意保留的形状：
 // ① 判据读的是工作线程置位的闸门，beginCollecting 又是 queued 的——工作线程还没
 //    处理第一条时连续两次起播，两次都读到 Unbooted、各调一次 start()。不另设本类

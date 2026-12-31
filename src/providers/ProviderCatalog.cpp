@@ -8,6 +8,7 @@
 // displayName 与工厂，故登记表的消费方一律经 ProviderCatalog.h 取用，提供者头只此处包含。
 // 另有一处不属本表口径的包含点：playbackreport/ReporterSwitchCatalog.cpp 只取具体种类键常量。
 #include "DirProvider.h"
+#include "EmbyProvider.h"
 #include "ExternalProvider.h"
 #include "JellyfinProvider.h"
 #include "ProviderSettingsPage.h"
@@ -33,6 +34,8 @@ QList<Entry> buildCatalog() {
          &ExternalProvider::load},
         {kJellyfinProviderKey, &JellyfinProvider::displayName, &createJellyfinSettingsPage,
          &JellyfinProvider::load},
+        {kEmbyProviderKey, &EmbyProvider::displayName, &createEmbySettingsPage,
+         &EmbyProvider::load},
 #if defined(OXBOW_WITH_RCLONE_CRYPT)
         {kRcloneCryptProviderKey, &RcloneCryptProvider::displayName, &createRcloneCryptSettingsPage,
          &RcloneCryptProvider::load},
