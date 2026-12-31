@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.1.10] - 2026-12-31
+
+### Added
+
+- **Playlist multi-select**: several items can now be selected and acted on together.
+- **Move playlist items**: a new **Move** submenu in the playlist context menu.
+- **Windows media controls**: the standalone edition now shows Oxbow Player's name and icon in the Windows media controls once it has registered with the system.
+
+### Changed
+
+- Previous and Next are no longer greyed out at either end of the playlist; pressing them at either end does nothing.
+- macOS builds are disabled by default in CI, so release and nightly builds no longer ship macOS packages unless the macOS build switch is enabled.
+
+### Fixed
+
+- The player no longer crashes on exit when using the OpenGL renderer on Windows.
+- Closing a resized window no longer leaves a ghosting artifact.
+- When unregistration is run as administrator, it now removes entries and shortcuts for both all users and the current user; otherwise it warns about any machine-wide entries that remain.
+- The file association scripts now wait for the operation to finish and show progress and error details in the console.
+- When a list is created, cleared, sorted or reordered while a background load started from the Open dialog is still in progress, a rare race condition no longer leaves the list half-created or stops playback without removing the items.
+- Chapter markers now stay in place after moving items in the play queue or removing items before the currently playing one.
+
 ## [0.1.9] - 2026-12-23
 
 ### Added
