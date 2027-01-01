@@ -23,6 +23,7 @@
 #include "core_shim_common.h"
 #include "mpvbridge/MpvController.h"
 #include "platform/PlatformUtil.h"
+#include "platform/ScreensaverInhibitor.h"
 #ifdef Q_OS_MACOS
 #include "platform/MacAppEvents.h" // N139：应用级打开 / 终止请求
 #endif
@@ -600,6 +601,14 @@ static int run(mpv_handle *handle, const QStringList &launchFiles) {
     auto *window = new MainWindow(controller, &appearance, requestedBackend, std::move(relay));
     controller->setParent(window);
     window->attachInstanceChannel(channel);
+
+    // N245：这里只做装配；事件线程尚未启动、观察初值未到，先同步求初态
+    auto *screensaver = new ScreensaverInhibitor(window);
+    screensaver->setInhibited(controller->shouldInhibitScreensaver());
+    QObject::connect(controller, &MpvController::screensaverInhibitChanged, screensaver,
+                     [screensaver](bool inhibit) { screensaver->setInhibited(inhibit); });
+    QObject::connect(qApp, &QCoreApplication::aboutToQuit, screensaver,
+                     [screensaver] { screensaver->setInhibited(false); });
 
 #ifdef Q_OS_MACOS
     // N139：Finder 打开与 Cmd+Q 落在 QApplication 上，与窗口无关。打开事件经通道

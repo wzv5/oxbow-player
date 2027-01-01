@@ -7,6 +7,7 @@
 #include "Util.h" // N61 §2.3：回显整形（playlist 条目 filename 进判据前唯一一道加工）
 #include "Version.h"
 
+#include "platform/ScreensaverInhibitor.h"
 #include "ui/FilterListWidget.h"
 
 QString MpvController::propertyString(mpv_handle *handle, const char *name) {
@@ -119,6 +120,9 @@ enum ObservedProperty {
     PropMiniWindow,
     // N174：脚本侧可见的版本镜像
     PropScriptVersion,
+    // N245：屏保抑制判据的两项输入
+    PropStopScreensaver,
+    PropCoreIdle,
     // B18：metadata / file-format / chapter-list 三项文件级属性不 observe，
     // 改由 FILE_LOADED 主动读（见 handleFileLoaded）
 };
@@ -504,6 +508,9 @@ MpvController::MpvController(mpv_handle *mpv, QObject *parent) : QObject(parent)
     mpv_observe_property(m_mpv, PropMiniWindow, App::miniWindowProperty, MPV_FORMAT_NODE);
     // N174：版本镜像
     mpv_observe_property(m_mpv, PropScriptVersion, App::versionProperty, MPV_FORMAT_NODE);
+    // N245：stop-screensaver 是 choice 选项，按字符串回读；core-idle 与 mpv 屏保状态机同源
+    mpv_observe_property(m_mpv, PropStopScreensaver, "options/stop-screensaver", MPV_FORMAT_STRING);
+    mpv_observe_property(m_mpv, PropCoreIdle, "core-idle", MPV_FORMAT_FLAG);
     // B18：metadata / file-format / chapter-list 改 FILE_LOADED 主动读
     // （见 handleFileLoaded），不 observe；track-list 见上
 
@@ -1299,6 +1306,11 @@ void MpvController::updateInputYielded() {
     emit consoleOpenChanged(yielded);
 }
 
+bool MpvController::shouldInhibitScreensaver() const {
+    return Screensaver::shouldInhibit(propertyString(QStringLiteral("options/stop-screensaver")),
+                                      propertyFlag(QStringLiteral("core-idle"), true));
+}
+
 void MpvController::handlePropertyChange(const mpv_event *event) {
     auto *prop = static_cast<mpv_event_property *>(event->data);
     if (!prop)
@@ -1456,6 +1468,10 @@ void MpvController::handlePropertyChange(const mpv_event *event) {
         emit versionEcho(stringNode ? QString::fromUtf8(node->u.string) : QString(), stringNode);
         break;
     }
+    case PropStopScreensaver:
+    case PropCoreIdle:
+        emit screensaverInhibitChanged(shouldInhibitScreensaver());
+        break;
     default:
         break;
     }

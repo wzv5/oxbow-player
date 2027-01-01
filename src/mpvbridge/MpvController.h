@@ -165,6 +165,9 @@ class MpvController : public QObject, public MpvApiPort {
     QList<TrackInfo> readTracks() const override;
     QList<ChapterInfo> readChapters() const override;
 
+    // N245：按当前两项属性同步求抑制终判；装配期事件线程未起，靠它定初值
+    bool shouldInhibitScreensaver() const;
+
   signals:
     void timePosChanged(double seconds);
     // timePosChanged 的时间子集：取值同流（含 NONE 归零），距上次发射 ≥ 200 ms 才发射。
@@ -257,6 +260,8 @@ class MpvController : public QObject, public MpvApiPort {
     void clientMessage(const QStringList &args);
     // N174：user-data 版本镜像推送
     void versionEcho(const QString &value, bool available);
+    // N245：屏保抑制终判；观察注册即推初值
+    void screensaverInhibitChanged(bool inhibit);
     void mpvShutdown();
 
   public:

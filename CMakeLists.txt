@@ -79,12 +79,14 @@ if(OXBOW_WITH_RCLONE_CRYPT)
 endif()
 
 if(OXBOW_PLATFORM STREQUAL "linux")
+    find_package(Qt6 6.8 REQUIRED COMPONENTS DBus)
     find_package(X11 REQUIRED COMPONENTS xcb)
 endif()
 
 if(OXBOW_PLATFORM STREQUAL "mac")
     find_library(OXBOW_APPKIT_FRAMEWORK AppKit REQUIRED)
     find_library(OXBOW_FOUNDATION_FRAMEWORK Foundation REQUIRED)
+    find_library(OXBOW_IOKIT_FRAMEWORK IOKit REQUIRED)
 endif()
 
 if(OXBOW_PLATFORM STREQUAL "win" AND NOT OXBOW_STATIC)
@@ -269,6 +271,7 @@ add_library(oxbowcore MODULE
     src/platform/FrameBackend.h
     src/platform/FrameBackendFactory.h
     src/platform/PlatformUtil.h
+    src/platform/ScreensaverInhibitor.h
 
     src/mpvbridge/InputConf.cpp
     src/mpvbridge/InputConf.h
@@ -535,6 +538,7 @@ endif()
 # 与 RegCreateKeyEx 一族、shell32 供 SHChangeNotify（文件关联写键，N212）
 if(OXBOW_PLATFORM STREQUAL "win")
     target_sources(oxbowcore PRIVATE
+        src/platform/ScreensaverInhibitorWin.cpp
         src/platform/TaskbarIntegration.cpp
         src/platform/TaskbarIntegration.h
         src/platform/TaskbarState.h
@@ -549,6 +553,7 @@ endif()
 # 错平台编进来会在缺 X11 头 / 库处直接失败
 if(OXBOW_PLATFORM STREQUAL "linux")
     target_sources(oxbowcore PRIVATE
+        src/platform/ScreensaverInhibitorLinux.cpp
         src/platform/WaylandFrameBackend.cpp
         src/platform/WaylandFrameBackend.h
         src/platform/X11FrameBackend.cpp
@@ -556,7 +561,7 @@ if(OXBOW_PLATFORM STREQUAL "linux")
         src/platform/X11Util.cpp
         src/platform/X11Util.h
     )
-    target_link_libraries(oxbowcore PRIVATE X11::X11 X11::xcb)
+    target_link_libraries(oxbowcore PRIVATE X11::X11 X11::xcb Qt6::DBus)
 endif()
 
 if(OXBOW_PLATFORM STREQUAL "mac")
@@ -565,9 +570,11 @@ if(OXBOW_PLATFORM STREQUAL "mac")
         src/platform/CocoaFrameBackend.h
         src/platform/MacAppEvents.cpp
         src/platform/MacAppEvents.h
+        src/platform/ScreensaverInhibitorMac.cpp
     )
     target_link_libraries(oxbowcore PRIVATE "${OXBOW_APPKIT_FRAMEWORK}"
-                                            "${OXBOW_FOUNDATION_FRAMEWORK}")
+                                            "${OXBOW_FOUNDATION_FRAMEWORK}"
+                                            "${OXBOW_IOKIT_FRAMEWORK}")
     # macOS 的 MODULE 默认 -undefined error，核心仍按未定义符号引用 mpv_*，故保留此例外
     target_link_options(oxbowcore PRIVATE "-Wl,-undefined,dynamic_lookup,-headerpad_max_install_names")
     # macOS SDK 把 OpenGL 整族标为 deprecated；一次性压掉，不散写 #pragma
@@ -907,6 +914,7 @@ if(OXBOW_BUILD_TESTS)
     oxbow_add_test(ReporterSwitchCatalog)
     oxbow_add_test(PlaybackSnapshot)
     oxbow_add_test(TaskbarIntegration)
+    oxbow_add_test(ScreensaverInhibitor)
     oxbow_add_test(ScriptActionSpec)
     oxbow_add_test(ScriptMenuSpec)
     oxbow_add_test(ScriptListSpec)

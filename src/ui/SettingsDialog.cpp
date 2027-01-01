@@ -266,7 +266,7 @@ QList<SettingChoice> translationTargetLangChoices() {
     QList<SettingChoice> choices;
     choices.reserve(AiSubtitleCatalog::targetLanguages().size());
     for (const QString &language : AiSubtitleCatalog::targetLanguages())
-        choices.append({language, language, {}});
+        choices.append(SettingChoice{language, language, {}});
     return choices;
 }
 
@@ -303,7 +303,7 @@ QList<SettingChoice> languageChoices() {
     std::sort(locales.begin(), locales.end(),
               [](const QString &a, const QString &b) { return a < b; });
     for (const QString &loc : locales)
-        l.append({nativeLanguageDisplayName(loc), loc, {}});
+        l.append(SettingChoice{nativeLanguageDisplayName(loc), loc, {}});
     return l;
 }
 
@@ -313,7 +313,7 @@ QList<SettingChoice> styleChoices() {
     QList<SettingChoice> l;
     l.append({QT_TRANSLATE_NOOP("SettingsDialog", "Auto"), QString(), {}}); // 空 data = Auto
     for (const QString &k : AppearanceManager::availableStyles())
-        l.append({k, k, {}});
+        l.append(SettingChoice{k, k, {}});
     return l;
 }
 
